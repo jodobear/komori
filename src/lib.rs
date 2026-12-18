@@ -174,8 +174,22 @@ impl Host {
         source: &str,
         author: &str,
     ) -> Result<(Handle, Peer), Error> {
+        self.bind_with_event_budget(caller, source, author, 8)
+    }
+    /// Trusted setup may reduce retained events to 1..=8 per grant.
+    /// Callers cannot change this budget through their handle.
+    pub fn bind_with_event_budget(
+        &mut self,
+        caller: &str,
+        source: &str,
+        author: &str,
+        event_budget: usize,
+    ) -> Result<(Handle, Peer), Error> {
         if self.stopped {
             return Err(Error::Stopped);
+        }
+        if !(1..=8).contains(&event_budget) {
+            return Err(Error::Capacity);
         }
         if self.grants.len() >= 2 {
             return Err(Error::Capacity);
@@ -184,7 +198,8 @@ impl Host {
             return Err(Error::InvalidBinding);
         }
         let source = RelayIdentity::try_new(source).map_err(|_| Error::InvalidBinding)?;
-        let mut store = EventStore::new().with_event_capacity(Capacity::new(8).expect("nonzero"));
+        let mut store = EventStore::new()
+            .with_event_capacity(Capacity::new(event_budget).expect("validated nonzero budget"));
         let profile = store
             .watch_profile(author)
             .map_err(|_| Error::InvalidBinding)?;
