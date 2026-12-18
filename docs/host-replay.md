@@ -99,3 +99,11 @@ timeout at MAX. Disconnected request mailbox returns PeerClosed; full mailbox
 returns Capacity. Regressions preserve sibling progress and distinct failures.
 Unused direct futures-util removed; SDK still owns its transitive dependency.
 Independent correlation helper integration remains deferred to parent handoff.
+
+Runtime `binding.json` retains actual `build_revision` and `build_inputs`.
+Queued/inflight milestones and both releases retain original A1/request owner.
+Worker reports its actual Request.id at readiness and joined release. Callback
+scheduler retains owner beside original delivery envelope. Adapter journals actual
+callback IDs/counts before normalization. Unknown IDs retain `unexpected:<id>`;
+unchanged oracle rejects them. Failed release assertions preserve attempts/counts
+in raw journal. No extra public API or independent checker added.
