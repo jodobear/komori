@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from sdk_replay_evidence import CASES, validate_case
 from host_binding import ROOT, tree_digest, native_target, metadata_command, metadata_env
 
 if len(sys.argv) != 3 or not re.fullmatch('[0-9a-f]{40}', sys.argv[2]):
@@ -69,11 +70,20 @@ output=command(['cargo','+1.100.1','test','--offline','--locked','--test','host'
 match=re.search(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;',output)
 if not match:
     raise SystemExit('nonzero host suite not observed')
-command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--target',target])
+command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--example','ranks','--target',target])
+compiled=command(['python3','dev/host_binding.py'])
+expected=json.loads(next(line.removeprefix('UZEL_BINDING=') for line in compiled.splitlines() if line.startswith('UZEL_BINDING=')))
+if expected['revision'] != app_sha or expected['sdk']['sha'] != sdk_sha or expected['context'] != context or expected['target'] != target:
+    raise SystemExit('archived source/SDK/target binding mismatch')
 command(['python3','dev/run-host.py','--output',str(work/'e5')])
 command(['python3','dev/check-headless.py','--case','e5-runtime','--trace',str(work/'e5/e5.json'),'--raw',str(work/'e5/raw.json')])
 actual=json.loads((work/'e5/sdk-selection.json').read_text())
 if actual['revision'] != app_sha or actual['sdk']['sha'] != sdk_sha:
     raise SystemExit('runtime revision/SDK binding mismatch')
-(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records},indent=2)+'\n')
-print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; evidence {work}',flush=True)
+# Preserve original E5 execution and summary field. Second adapter uses same oracle.
+command(['python3','dev/run-host.py','--case','conflicting-ranks','--output',str(work/'ranks')])
+command(['python3','dev/check-headless.py','--case','conflicting-ranks','--trace',str(work/'ranks/conflicting-ranks.json'),'--raw',str(work/'ranks/raw.json')])
+runtime_cases={case:validate_case(work/example,case,app,work/'target'/target,expected)
+               for case,example,_ in CASES}
+(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases},indent=2)+'\n')
+print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; evidence {work}',flush=True)
