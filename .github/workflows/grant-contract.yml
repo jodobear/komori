@@ -11,3 +11,7 @@ jobs:
         run: |
           python3 dev/check-grants.py --self-test
           python3 -O dev/check-grants.py --self-test
+      - name: Independent H1 controls only, product coverage missing
+        run: |
+          python3 dev/check-headless.py --self-test
+          python3 -O dev/check-headless.py --self-test

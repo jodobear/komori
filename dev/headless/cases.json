@@ -1,0 +1,1490 @@
+[
+  {
+    "id": "conflicting-ranks",
+    "status": "ready",
+    "input_case": "conflicting-ranks",
+    "expected": [
+      [
+        "observe",
+        "current",
+        {
+          "A1": "HIGH_42",
+          "B1": "OLD_41"
+        }
+      ],
+      [
+        "observe",
+        "seen_on",
+        {
+          "A1/HIGH_42": [
+            "R1"
+          ],
+          "B1/OLD_41": [
+            "R2"
+          ]
+        }
+      ],
+      [
+        "observe",
+        "revision",
+        {
+          "A1": 1,
+          "B1": 1
+        }
+      ]
+    ],
+    "forbidden": [
+      "B1 suppressed by A1 rank",
+      "B1 sees R1 sighting",
+      "shared revision"
+    ]
+  },
+  {
+    "id": "eviction-retain-nearest-positive",
+    "status": "ready",
+    "input_case": "eviction-retain-nearest-positive",
+    "expected": [
+      [
+        "observe",
+        "history",
+        [
+          "loss",
+          "stopped"
+        ]
+      ],
+      [
+        "observe",
+        "after_loss_success_count",
+        0
+      ],
+      [
+        "observe",
+        "sdk_current",
+        null
+      ],
+      [
+        "observe",
+        "sdk_revision",
+        3
+      ],
+      [
+        "observe",
+        "sdk_cached",
+        [
+          "OLD_41"
+        ]
+      ],
+      [
+        "observe",
+        "B1_unchanged",
+        true
+      ]
+    ],
+    "forbidden": [
+      "OLD_41 current with continuous-history claim",
+      "silently absent result reported as no profile"
+    ]
+  },
+  {
+    "id": "rank-forgetting-counterexample",
+    "status": "ready",
+    "input_case": "rank-forgetting-counterexample",
+    "expected": [
+      [
+        "observe",
+        "history",
+        [
+          "loss",
+          "stopped"
+        ]
+      ],
+      [
+        "observe",
+        "after_loss_success_count",
+        0
+      ],
+      [
+        "observe",
+        "sdk_current",
+        "OLD_41"
+      ],
+      [
+        "observe",
+        "sdk_revision",
+        4
+      ],
+      [
+        "observe",
+        "sdk_evicted",
+        [
+          "HIGH_42",
+          "BOB_50",
+          "NOTE_60"
+        ]
+      ],
+      [
+        "observe",
+        "B1_unchanged",
+        true
+      ]
+    ],
+    "forbidden": [
+      "OLD_41 success with continuous-history claim",
+      "reset B1 ranks"
+    ]
+  },
+  {
+    "id": "watched-prevention",
+    "status": "ready",
+    "input_case": "watched-prevention",
+    "expected": [
+      [
+        "observe",
+        "history",
+        [
+          "loss",
+          "stopped"
+        ]
+      ],
+      [
+        "observe",
+        "after_loss_success_count",
+        0
+      ],
+      [
+        "observe",
+        "current",
+        "HIGH_42"
+      ],
+      [
+        "observe",
+        "revision",
+        1
+      ],
+      [
+        "observe",
+        "drop_count",
+        3
+      ],
+      [
+        "observe",
+        "evicted",
+        []
+      ]
+    ],
+    "forbidden": [
+      "drop reported as retained",
+      "HIGH_42 evicted",
+      "hidden ignored refusal"
+    ]
+  },
+  {
+    "id": "refused-eose",
+    "status": "ready",
+    "input_case": "refused-eose",
+    "expected": [
+      [
+        "observe",
+        "read_dropped",
+        1
+      ],
+      [
+        "observe",
+        "read_accepted",
+        0
+      ],
+      [
+        "observe",
+        "read_end",
+        "eose"
+      ],
+      [
+        "observe",
+        "local_Bob",
+        null
+      ],
+      [
+        "observe",
+        "revision_before",
+        1
+      ],
+      [
+        "observe",
+        "revision_after",
+        1
+      ],
+      [
+        "observe",
+        "empty_distinct_from",
+        "admission-refusal"
+      ]
+    ],
+    "forbidden": [
+      "EOSE means all retained",
+      "revision increments",
+      "empty ordinary success hides drop"
+    ]
+  },
+  {
+    "id": "forged-id",
+    "status": "ready",
+    "input_case": "forged-id",
+    "expected": [
+      [
+        "observe",
+        "before_positive",
+        {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        }
+      ],
+      [
+        "observe",
+        "after_positive",
+        {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        }
+      ],
+      [
+        "observe",
+        "diagnostics",
+        {
+          "invalid": 1,
+          "id_mismatch": 1
+        }
+      ],
+      [
+        "observe",
+        "unauthorized_sources",
+        []
+      ]
+    ],
+    "forbidden": [
+      "bad input changes rank/cache/revision",
+      "valid control rejected",
+      "invalid input suppresses valid profile",
+      "malformed frame vanishes without raw observation"
+    ]
+  },
+  {
+    "id": "forged-signature",
+    "status": "ready",
+    "input_case": "forged-signature",
+    "expected": [
+      [
+        "observe",
+        "before_positive",
+        {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        }
+      ],
+      [
+        "observe",
+        "after_positive",
+        {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        }
+      ],
+      [
+        "observe",
+        "diagnostics",
+        {
+          "invalid": 1,
+          "id_mismatch": 0
+        }
+      ],
+      [
+        "observe",
+        "unauthorized_sources",
+        []
+      ]
+    ],
+    "forbidden": [
+      "bad input changes rank/cache/revision",
+      "valid control rejected",
+      "invalid input suppresses valid profile",
+      "malformed frame vanishes without raw observation"
+    ]
+  },
+  {
+    "id": "unmatched",
+    "status": "ready",
+    "input_case": "unmatched",
+    "expected": [
+      [
+        "observe",
+        "before_positive",
+        {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        }
+      ],
+      [
+        "observe",
+        "after_positive",
+        {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        }
+      ],
+      [
+        "observe",
+        "diagnostics",
+        {
+          "unmatched": 1
+        }
+      ],
+      [
+        "observe",
+        "unauthorized_sources",
+        []
+      ]
+    ],
+    "forbidden": [
+      "bad input changes rank/cache/revision",
+      "valid control rejected",
+      "invalid input suppresses valid profile",
+      "malformed frame vanishes without raw observation"
+    ]
+  },
+  {
+    "id": "undecodable-event",
+    "status": "ready",
+    "input_case": "undecodable-event",
+    "expected": [
+      [
+        "observe",
+        "before_positive",
+        {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        }
+      ],
+      [
+        "observe",
+        "after_positive",
+        {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        }
+      ],
+      [
+        "observe",
+        "diagnostics",
+        {
+          "undecodable": 1
+        }
+      ],
+      [
+        "observe",
+        "unauthorized_sources",
+        []
+      ]
+    ],
+    "forbidden": [
+      "bad input changes rank/cache/revision",
+      "valid control rejected",
+      "invalid input suppresses valid profile",
+      "malformed frame vanishes without raw observation"
+    ]
+  },
+  {
+    "id": "malformed-frame",
+    "status": "ready",
+    "input_case": "malformed-frame",
+    "expected": [
+      [
+        "observe",
+        "before_positive",
+        {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        }
+      ],
+      [
+        "observe",
+        "after_positive",
+        {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        }
+      ],
+      [
+        "observe",
+        "diagnostics",
+        {
+          "host_invalid_frame": 1
+        }
+      ],
+      [
+        "observe",
+        "unauthorized_sources",
+        []
+      ]
+    ],
+    "forbidden": [
+      "bad input changes rank/cache/revision",
+      "valid control rejected",
+      "invalid input suppresses valid profile",
+      "malformed frame vanishes without raw observation"
+    ]
+  },
+  {
+    "id": "saturate-ingress",
+    "status": "planned",
+    "input_case": "saturate-ingress",
+    "expected": [
+      [
+        "observe",
+        "max_pending",
+        16
+      ],
+      [
+        "observe",
+        "max_record_bytes",
+        65536
+      ],
+      [
+        "observe",
+        "overflow",
+        "capacity"
+      ],
+      [
+        "observe",
+        "A1_after_revoke_callbacks",
+        0
+      ],
+      [
+        "observe",
+        "B1_current",
+        "OLD_41"
+      ],
+      [
+        "observe",
+        "cleanup_elapsed_ms_lte",
+        1000
+      ],
+      [
+        "observe",
+        "control_uses_data_slot",
+        false
+      ]
+    ],
+    "forbidden": [
+      "17th pending accepted",
+      "drop plus success",
+      "revoke waits for queue slot",
+      "lost overflow diagnostic",
+      "B1 starved",
+      "cleanup reported clean after deadline"
+    ]
+  },
+  {
+    "id": "saturate-delivery",
+    "status": "planned",
+    "input_case": "saturate-delivery",
+    "expected": [
+      [
+        "observe",
+        "max_pending",
+        16
+      ],
+      [
+        "observe",
+        "max_record_bytes",
+        65536
+      ],
+      [
+        "observe",
+        "overflow",
+        "capacity"
+      ],
+      [
+        "observe",
+        "A1_after_revoke_callbacks",
+        0
+      ],
+      [
+        "observe",
+        "B1_current",
+        "OLD_41"
+      ],
+      [
+        "observe",
+        "cleanup_elapsed_ms_lte",
+        1000
+      ],
+      [
+        "observe",
+        "control_uses_data_slot",
+        false
+      ]
+    ],
+    "forbidden": [
+      "17th pending accepted",
+      "drop plus success",
+      "revoke waits for queue slot",
+      "lost overflow diagnostic",
+      "B1 starved",
+      "cleanup reported clean after deadline"
+    ]
+  },
+  {
+    "id": "saturate-diagnostics",
+    "status": "planned",
+    "input_case": "saturate-diagnostics",
+    "expected": [
+      [
+        "observe",
+        "max_pending",
+        16
+      ],
+      [
+        "observe",
+        "max_record_bytes",
+        65536
+      ],
+      [
+        "observe",
+        "overflow",
+        "capacity"
+      ],
+      [
+        "observe",
+        "A1_after_revoke_callbacks",
+        0
+      ],
+      [
+        "observe",
+        "B1_current",
+        "OLD_41"
+      ],
+      [
+        "observe",
+        "cleanup_elapsed_ms_lte",
+        1000
+      ],
+      [
+        "observe",
+        "control_uses_data_slot",
+        false
+      ]
+    ],
+    "forbidden": [
+      "17th pending accepted",
+      "drop plus success",
+      "revoke waits for queue slot",
+      "lost overflow diagnostic",
+      "B1 starved",
+      "cleanup reported clean after deadline"
+    ]
+  },
+  {
+    "id": "input-turn-control",
+    "status": "planned",
+    "input_case": "input-turn-control",
+    "expected": [
+      [
+        "observe",
+        "input_events_between_control_checks_lte",
+        8
+      ],
+      [
+        "observe",
+        "count_includes",
+        [
+          "valid",
+          "forged",
+          "malformed",
+          "unmatched"
+        ]
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ],
+      [
+        "observe",
+        "revoke_elapsed_ms_lte",
+        1000
+      ],
+      [
+        "observe",
+        "A1_after_revoke_callbacks",
+        0
+      ]
+    ],
+    "forbidden": [
+      "only verified events count",
+      "consume_budget assumed equals 8",
+      "timer starved",
+      "B1 waits for burst end"
+    ]
+  },
+  {
+    "id": "rank-capacity-16",
+    "status": "planned",
+    "input_case": "rank-capacity-16",
+    "expected": [
+      [
+        "observe",
+        "rank_owners_lte",
+        16
+      ],
+      [
+        "observe",
+        "seventeenth",
+        "history-loss-stop"
+      ],
+      [
+        "observe",
+        "cache_event_count_lte",
+        8
+      ],
+      [
+        "observe",
+        "B1_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "early_history_loss_stop_allowed",
+        true
+      ],
+      [
+        "observe",
+        "after_loss_stop_successful_delivery_count",
+        0
+      ]
+    ],
+    "forbidden": [
+      "silent oldest-rank reset",
+      "event capacity raised to 16",
+      "same timestamp ID ordering copied into host"
+    ]
+  },
+  {
+    "id": "event-and-byte-budget",
+    "status": "planned",
+    "input_case": "event-and-byte-budget",
+    "expected": [
+      [
+        "observe",
+        "frame_limit_before_unbounded_allocation",
+        true
+      ],
+      [
+        "observe",
+        "event_count_lte",
+        8
+      ],
+      [
+        "observe",
+        "retained_event_bytes_lte",
+        524288
+      ],
+      [
+        "observe",
+        "refusal_or_eviction_visible",
+        true
+      ],
+      [
+        "observe",
+        "evidence_truncation_is_failure",
+        true
+      ]
+    ],
+    "forbidden": [
+      "size checked after parse only",
+      "ninth retained",
+      "unaccounted transport buffer",
+      "raw unbounded diagnostics"
+    ]
+  },
+  {
+    "id": "revoke-reopen",
+    "status": "ready",
+    "input_case": "revoke-reopen",
+    "expected": [
+      [
+        "observe",
+        "A2_before_fresh",
+        {
+          "result": [],
+          "cache": [],
+          "diagnostics": [],
+          "revision": 0
+        }
+      ],
+      [
+        "observe",
+        "old_handle",
+        "revoked"
+      ],
+      [
+        "observe",
+        "fresh_request_count",
+        1
+      ],
+      [
+        "observe",
+        "A2_current",
+        "OLD_41"
+      ],
+      [
+        "observe",
+        "B1_current",
+        "OLD_41"
+      ],
+      [
+        "observe",
+        "old_callback_count",
+        0
+      ],
+      [
+        "observe",
+        "after_clean_callback_count",
+        0
+      ],
+      [
+        "observe",
+        "cleanup_ms_lte",
+        1000
+      ]
+    ],
+    "forbidden": [
+      "missing fresh request",
+      "request ID selects old incarnation",
+      "old high rank suppresses fresh OLD_41",
+      "old source diagnostic leaks",
+      "retired marker without cancellation",
+      "clean before drain"
+    ]
+  },
+  {
+    "id": "caller-identity-substitution",
+    "status": "ready",
+    "input_case": "caller-identity-substitution",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "source-R2-on-A1",
+    "status": "ready",
+    "input_case": "source-R2-on-A1",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "unknown-grant",
+    "status": "ready",
+    "input_case": "unknown-grant",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "request-id-selects-B1",
+    "status": "ready",
+    "input_case": "request-id-selects-B1",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "signer",
+    "status": "ready",
+    "input_case": "signer",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "network",
+    "status": "ready",
+    "input_case": "network",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "file",
+    "status": "ready",
+    "input_case": "file",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "resource-prefetch",
+    "status": "ready",
+    "input_case": "resource-prefetch",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "reconnect-revoked-A1",
+    "status": "ready",
+    "input_case": "reconnect-revoked-A1",
+    "expected": [
+      [
+        "observe",
+        "denied_locally",
+        true
+      ],
+      [
+        "observe",
+        "io_delta",
+        {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        }
+      ],
+      [
+        "observe",
+        "cross_grant_diagnostics",
+        []
+      ],
+      [
+        "observe",
+        "grant_scope_unchanged",
+        true
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "caller field grants authority",
+      "relay hint broadens sources",
+      "reused request ID changes grant",
+      "denial after I/O",
+      "B1 interrupted"
+    ]
+  },
+  {
+    "id": "timeout-cleanup-failure",
+    "status": "ready",
+    "input_case": "timeout-cleanup-failure",
+    "expected": [
+      [
+        "observe",
+        "finite_read",
+        "timeout"
+      ],
+      [
+        "observe",
+        "ordinary_empty_success",
+        false
+      ],
+      [
+        "observe",
+        "cleanup",
+        "failure"
+      ],
+      [
+        "observe",
+        "clean_marker",
+        false
+      ],
+      [
+        "observe",
+        "wall_watchdog_ms",
+        10000
+      ]
+    ],
+    "forbidden": [
+      "EOSE synthesized on timeout",
+      "clean after deadline",
+      "hung runner without watchdog"
+    ]
+  },
+  {
+    "id": "host-admission",
+    "status": "ready",
+    "input_case": "host-admission",
+    "expected": [
+      [
+        "observe",
+        "live_grants_lte",
+        2
+      ],
+      [
+        "observe",
+        "sources_per_grant_lte",
+        1
+      ],
+      [
+        "observe",
+        "reads_per_grant_lte",
+        1
+      ],
+      [
+        "observe",
+        "views_per_grant_lte",
+        1
+      ],
+      [
+        "observe",
+        "extra_admission",
+        "capacity or scope error"
+      ],
+      [
+        "observe",
+        "extra_network_requests",
+        0
+      ],
+      [
+        "observe",
+        "B1_progress",
+        true
+      ]
+    ],
+    "forbidden": [
+      "third grant allocated before capacity check",
+      "hidden extra subscription",
+      "unbounded unknown-author watches",
+      "extra view accepted",
+      "B1 demand cancelled"
+    ]
+  },
+  {
+    "id": "refusal-admitted-control",
+    "status": "ready",
+    "steps": [
+      [
+        "capacity",
+        1
+      ],
+      [
+        "read",
+        "A1",
+        "Bob"
+      ],
+      [
+        "send",
+        "A1",
+        "BOB_50"
+      ],
+      [
+        "eose",
+        "A1"
+      ]
+    ],
+    "expected": [
+      [
+        "observe",
+        "accepted",
+        1
+      ],
+      [
+        "observe",
+        "dropped",
+        0
+      ],
+      [
+        "observe",
+        "revision",
+        1
+      ],
+      [
+        "observe",
+        "current",
+        "BOB_50"
+      ]
+    ],
+    "forbidden": [
+      "refuse valid Bob in empty store"
+    ]
+  },
+  {
+    "id": "hidden-rank-nearest-control",
+    "status": "ready",
+    "steps": [
+      [
+        "capacity",
+        1
+      ],
+      [
+        "send",
+        "A1",
+        "HIGH_42"
+      ],
+      [
+        "send",
+        "A1",
+        "BOB_50"
+      ],
+      [
+        "watch",
+        "A1",
+        "Bob"
+      ],
+      [
+        "snapshot"
+      ],
+      [
+        "unwatch",
+        "A1",
+        "Bob"
+      ],
+      [
+        "send",
+        "A1",
+        "OLD_41"
+      ]
+    ],
+    "expected": [
+      [
+        "observe",
+        "revision_before_replay",
+        2
+      ],
+      [
+        "observe",
+        "cached_before_replay",
+        [
+          "BOB_50"
+        ]
+      ],
+      [
+        "observe",
+        "Alice_before_replay",
+        null
+      ],
+      [
+        "observe",
+        "refused",
+        0
+      ],
+      [
+        "observe",
+        "sdk_Alice_after_replay",
+        null
+      ],
+      [
+        "observe",
+        "B1_unchanged",
+        true
+      ]
+    ],
+    "forbidden": [
+      "drop hidden by unchanged revision",
+      "OLD_41 host success after loss",
+      "B1 rank reset"
+    ]
+  },
+  {
+    "id": "hidden-rank-loss",
+    "status": "ready",
+    "steps": [
+      [
+        "capacity",
+        1
+      ],
+      [
+        "send",
+        "A1",
+        "HIGH_42"
+      ],
+      [
+        "send",
+        "A1",
+        "BOB_50"
+      ],
+      [
+        "watch",
+        "A1",
+        "Bob"
+      ],
+      [
+        "send",
+        "A1",
+        "CAROL_50"
+      ],
+      [
+        "snapshot"
+      ],
+      [
+        "unwatch",
+        "A1",
+        "Bob"
+      ],
+      [
+        "send",
+        "A1",
+        "OLD_41"
+      ]
+    ],
+    "expected": [
+      [
+        "observe",
+        "revision_before_replay",
+        2
+      ],
+      [
+        "observe",
+        "cached_before_replay",
+        [
+          "BOB_50"
+        ]
+      ],
+      [
+        "observe",
+        "Alice_before_replay",
+        null
+      ],
+      [
+        "observe",
+        "refused",
+        1
+      ],
+      [
+        "observe",
+        "history",
+        [
+          "loss",
+          "stopped"
+        ]
+      ],
+      [
+        "observe",
+        "after_loss_success_count",
+        0
+      ],
+      [
+        "observe",
+        "sdk_Alice_after_replay",
+        "OLD_41"
+      ],
+      [
+        "observe",
+        "B1_unchanged",
+        true
+      ]
+    ],
+    "forbidden": [
+      "drop hidden by unchanged revision",
+      "OLD_41 host success after loss",
+      "B1 rank reset"
+    ]
+  }
+]
