@@ -27,16 +27,33 @@ exactly `['request','A2','R1']` immediately after reopen, before either old rele
 All original 18 rows retain order. Missing, wrong, early/late or duplicate fresh
 request fails. Any extra row fails. Never remove observations to pass legacy E5.
 
-Extra cases use ordered arrays `['observe', field, value]`; field order and values
-live in [cases.json](../dev/headless/cases.json). Inputs and independent
-requirements live in [h1-extra-cases.json](../dev/headless/h1-extra-cases.json). These rows summarize scoped observations, not SDK return
-values or implementation calls. Case stimuli come from matching preflight `steps`, or local case `steps`.
-Default setup and fixture labels remain preflight-owned. `sdk_*` observations
-require separate SDK replay, never continuing stopped host work.
-Numeric bound fields preserve preflight names;
-values report boundary probes on controlled schedule. Exact equality intentional.
-Different valid schedules need separately reviewed expectations, never auto-refresh.
-Before/after fields require snapshots at named milestones, not retrospective state.
+Extra cases use ordered arrays `['observe', field, value]`. Pinned
+[h1-extra-cases.json](../dev/headless/h1-extra-cases.json) owns shared expectations,
+stimuli and forbidden behaviors. [cases.json](../dev/headless/cases.json) owns
+statuses, four compact policy groups and three local cases. Policies select
+loss/stop or capacity outcomes; unchanged values resolve directly from preflight.
+No second copy of shared expectations or forbidden lists. Duplicate IDs, omitted
+statuses/additions and missing/repeated policy references fail. Fixture labels
+and preflight files remain unchanged. `sdk_*` observations require separate SDK
+replay, never continuing stopped host work.
+
+Observed maxima and elapsed times use inclusive integer ranges. Limits come from
+resolved preflight expectations. [Checker](../dev/check-headless.py)
+`OBSERVED_MINIMA` owns schedule minima. Accepted examples: 8 of 16 rank owners,
+4 of 8 inputs between control checks, 100 of 1000 ms cleanup/revoke. Above-bound,
+negative, bool, float, string and null measurements fail. Elapsed zero allowed.
+
+Exercised minima: one rank owner, cached event, event, retained byte, input between
+control checks and record byte. Host admission opens two grants, exercises one
+source/read/view per grant; measured counts require those minima. Queue probes
+explicitly fill 16 slots, so `max_pending` remains exactly 16. `max_record_bytes`
+is measured in 1..65536; fixtures need not fill each record. `wall_watchdog_ms`
+remains exact 10000 configuration. Limit values configure tests; observed fields
+report actual measurements, never substitute configured ceilings.
+
+Order, categories, empty arrays, zero-loss/post-stop counts, snapshots, fixed
+revisions and other schedule/config facts remain exact. Before/after snapshots
+must occur at named milestones. No auto-refresh or adapter normalization to pass.
 
 Raw evidence mandatory, separate from trace. JSON object has exactly `provenance`,
 `observations`, `complete`, `truncated`. Provenance has exactly nonempty strings
@@ -53,6 +70,11 @@ It cannot infer truthful absence from `complete=true`. Raw extras stay raw;
 summary extras fail. Checker does not yet correlate raw payloads with summaries;
 independent adapter review remains required. Adapter may normalize labels, never discard forbidden data.
 
+All new JSON inputs use strict decoding, including manifest, policy, specs,
+all fixture sets, supplied trace and raw evidence. Recursive duplicate keys,
+including decoded escapes, non-finite constants and float overflow fail before
+structural checks. Normal and optimized CLI regressions preserve these failures.
+
 Preflight input files copied byte-for-byte from supplied H2 artifacts.
 [inputs.json](../dev/headless/inputs.json) hashes fixtures and case specs. Checker rejects corrupt/missing
 inputs. Signed labels are inputs only; future runtime must use SDK verified
@@ -60,9 +82,10 @@ ingestion. Python does no signature verification. No handwritten rank comparator
 
 ## Cases and gaps
 
-`cases.json` lists runnable observation contracts, exact ordered expectations and
-forbidden behaviors. Controls vary each expected leaf independently,
-including zero I/O counts, cache/source leaks, hidden drops and sibling state. It reuses 28 preflight groups plus refusal admission
+Resolved cases define ordered observations, bounds and forbidden behaviors.
+Controls vary exact leaves and exercise below/at/above-bound CLI inputs,
+including zero I/O counts, cache/source leaks, hidden drops and sibling state.
+Acceptance reuses 28 preflight groups plus refusal admission
 control and hidden-rank-loss pair. All have executable checker controls. None
 has Uzel execution. `ready` means observation contract defined for future adapter;
 `planned` means extra wire/allocation/scheduler instrumentation still required.
