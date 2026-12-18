@@ -87,4 +87,3 @@ def correlate(raw, trace, journal, module, fixtures, expected, sdk):
     for index, (actual, fact) in enumerate(zip(records, wanted), 1):
         same(actual, fact, f'raw row {index}')
     same(derive(records, fixtures), trace, 'trace derivation from observed final snapshots')
-
