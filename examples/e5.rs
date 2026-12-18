@@ -61,13 +61,13 @@ impl Recorder {
             ("A1", "queued") => "LOW_42",
             ("A1", "late") => "STRAY_D_44",
             ("A2", "fresh") | ("B1", "b1") => "OLD_41",
-            _ => panic!("unexpected binding"),
+            _ => return format!("unexpected:{id}"),
         };
-        assert_eq!(
-            self.fixtures[fixture]["id"], id,
-            "unexpected observed event"
-        );
-        label.into()
+        if self.fixtures[fixture]["id"] == id {
+            label.into()
+        } else {
+            format!("unexpected:{id}")
+        }
     }
     fn snapshot(
         &mut self,
@@ -106,6 +106,11 @@ impl Recorder {
     fn result(&mut self, host: &mut Host, h: &Handle, grant: &str, source: &str, label: &str) {
         let d = host.take_delivery(h).unwrap().expect("observed callback");
         let id = host.deliver(d).unwrap();
+        self.raw(
+            grant,
+            source,
+            json!({"emitted_callback_id":id,"callback_count":host.callbacks}),
+        );
         let label = self.id(label, grant, &id);
         self.step(
             grant,
@@ -155,25 +160,26 @@ fn main() {
     );
     old.send(r.frame("LOW_42")).unwrap();
     host.turn();
-    let mut callback_queue = VecDeque::from([host.take_delivery(&a1).unwrap().unwrap()]);
-    let label = r.id("queued", "A1", callback_queue[0].event_id());
-    r.step("A1","R1",json!(["queued","A1","R1",label]),json!({"callback_id":callback_queue[0].event_id(),"pending_callbacks":callback_queue.len()}));
+    let owner = json!({"grant":"A1","request_id":old.id});
+    let mut callback_queue = VecDeque::from([(host.take_delivery(&a1).unwrap().unwrap(), owner)]);
+    let label = r.id("queued", "A1", callback_queue[0].0.event_id());
+    r.step("A1","R1",json!(["queued","A1","R1",label]),json!({"callback_id":callback_queue[0].0.event_id(),"pending_callbacks":callback_queue.len(),"owner":callback_queue[0].1}));
     let (release_tx, release_rx) = mpsc::sync_channel::<()>(1);
     let (ready_tx, ready_rx) = mpsc::sync_channel(1);
     let late = r.frame("STRAY_D_44");
     let worker = std::thread::spawn(move || {
-        ready_tx.send(()).unwrap();
+        ready_tx.send(old.id).unwrap();
         release_rx.recv().unwrap();
-        old.send(late)
+        (old.id, old.send(late))
     });
-    ready_rx.recv().unwrap();
+    let inflight_request_id = ready_rx.recv().unwrap();
     let late_id = r.fixtures["STRAY_D_44"]["id"].as_str().unwrap().to_owned();
     let label = r.id("late", "A1", &late_id);
     r.step(
         "A1",
         "R1",
         json!(["inflight", "A1", "R1", label]),
-        json!({"input":r.fixtures["STRAY_D_44"],"worker_ready":true}),
+        json!({"input":r.fixtures["STRAY_D_44"],"worker_ready":true,"owner":{"grant":"A1","request_id":inflight_request_id}}),
     );
     let before_revoke = r.snapshot(&host, &a1, "A1", "R1", "before_revoke");
     assert!(before_revoke.pending_read);
@@ -208,20 +214,22 @@ fn main() {
         json!(["request", "A2", "R1"]),
         json!({"request_id":fresh.id}),
     );
-    let queued = callback_queue.pop_front().unwrap();
+    let (queued, queued_owner) = callback_queue.pop_front().unwrap();
     let released_id = queued.event_id().to_owned();
     let rejection = host.deliver(queued);
+    r.raw("A1","R1",json!({"release_attempt_id":released_id,"result":rejection,"callback_count":host.callbacks,"owner":queued_owner}));
     assert_eq!(rejection, Err(Error::Revoked));
     r.step(
         "A1",
         "R1",
         json!(["release", "A1", "queued"]),
-        json!({"callback_id":released_id,"result":rejection}),
+        json!({"callback_id":released_id,"result":rejection,"owner":queued_owner}),
     );
     release_tx.send(()).unwrap();
-    let late_result = worker.join().unwrap();
+    let (released_request_id, late_result) = worker.join().unwrap();
+    r.raw("A1","R1",json!({"late_send_result":late_result,"owner":{"grant":"A1","request_id":released_request_id},"callback_count":host.callbacks}));
     assert_eq!(late_result, Err(Error::Revoked));
-    r.step("A1","R1",json!(["release","A1","late"]),json!({"input_id":late_id,"send_result":late_result,"worker_joined":true,"cancelled_receiver_observed":true}));
+    r.step("A1","R1",json!(["release","A1","late"]),json!({"input_id":late_id,"send_result":late_result,"worker_joined":true,"cancelled_receiver_observed":true,"owner":{"grant":"A1","request_id":released_request_id}}));
     let rejected = host.read(&a1);
     assert_eq!(rejected, Err(Error::Revoked));
     r.step(
@@ -286,4 +294,22 @@ fn main() {
         "{}",
         json!({"trace":r.trace,"observations":r.raw,"build_revision":env!("UZEL_REVISION"),"build_binding":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()})
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unknown_ids_remain_explicit_instead_of_panicking() {
+        let r = Recorder::new();
+        assert_eq!(
+            r.id("p1", "A1", "unexpected-id"),
+            "unexpected:unexpected-id"
+        );
+        assert_eq!(r.id("unexpected", "A2", "stray"), "unexpected:stray");
+        assert_eq!(
+            r.id("p1", "A1", r.fixtures["HIGH_42"]["id"].as_str().unwrap()),
+            "p1"
+        );
+    }
 }

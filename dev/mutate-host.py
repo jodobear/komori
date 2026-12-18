@@ -22,6 +22,11 @@ MUTANTS = [
 base = Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
 base.mkdir(parents=True, exist_ok=True)
 run_dir=Path(tempfile.mkdtemp(prefix='run-',dir=base))
+if subprocess.check_output(['git','status','--porcelain'],cwd=ROOT).strip():
+    raise SystemExit('mutation archive requires clean checkout')
+unknown=set(sys.argv[1:])-{row[0] for row in MUTANTS}
+if unknown:
+    raise SystemExit(f'unknown mutations: {sorted(unknown)}')
 identity=binding()
 revision=identity['revision']
 archive=subprocess.check_output(['git','archive','--format=tar',revision],cwd=ROOT)

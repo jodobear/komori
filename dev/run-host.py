@@ -47,5 +47,5 @@ raw = {'provenance': {'revision':revision, 'adapter':f'sha256:{adapter}', 'comma
 a.output.mkdir(parents=True, exist_ok=True)
 (a.output/'raw.json').write_text(json.dumps(raw,indent=2)+'\n')
 (a.output/'e5.json').write_text(json.dumps(data['trace'],indent=2)+'\n')
-(a.output/'binding.json').write_text(json.dumps({'revision':revision,'adapter':adapter,'binary_sha256':hashlib.sha256(Path(command[0]).read_bytes()).hexdigest(),'watchdog_seconds':10,'build':actual},indent=2)+'\n')
+(a.output/'binding.json').write_text(json.dumps({'revision':revision,'adapter':adapter,'binary_sha256':hashlib.sha256(Path(command[0]).read_bytes()).hexdigest(),'watchdog_seconds':10,'build':actual,'build_revision':data['build_revision'],'build_inputs':data['build_binding']['inputs']},indent=2)+'\n')
 print(f'host observations written: {len(data["observations"])} raw, {len(data["trace"])} trace; revision {revision}')
