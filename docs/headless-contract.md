@@ -1,6 +1,7 @@
 # First headless caller contract
 
-H1, private Uzel issue #1. Specification only, before runtime implementation.
+H1, private Uzel issue #1. Contract for scripted host and future extensions.
+[Host replay](host-replay.md#limits-and-remaining-work) owns tested scope and gaps.
 [Grant acceptance](grant-acceptance.md) owns existing E5 scenario and literal
 trace expectations. Preserve checker, controls and CI unchanged. This contract
 adds implementation planning and separate future checks, not new protocol rules.
@@ -137,7 +138,7 @@ empty arrays. Keep adapter provenance and raw observations beside normalized tra
 
 Before runtime implementation, retain E5 unchanged. Separate
 [executable acceptance](headless-acceptance.md) now defines independent
-fixtures/observations for cases below. Controls run; product coverage absent:
+fixtures/observations for cases below. Controls cover these contracts; runtime coverage follows the host replay scope:
 
 - Give A and B conflicting Alice ranks. Evict A's winner bytes, replay older A
   candidate; check retained A rank, unaffected B result/rank/revision. Refused
@@ -150,9 +151,8 @@ fixtures/observations for cases below. Controls run; product coverage absent:
   forbidden signer/network/file operations and reconnect after revoke. Observe
   denial without extra I/O or cross-grant diagnostics.
 
-Remaining implementation decisions: SDK revision and supported public operations;
-headless authentication fixture; observation hooks and complete cache/diagnostic
-inspection; exact budget enforcement and scheduler; runtime observation adapter.
+Remaining extensions follow the host replay gaps. Existing scripted setup,
+SDK selection, observations and budgets do not establish broader H1 coverage.
 Any protocol projection later needs separate compatibility review, including
 RESOURCE identity mismatch and full offered-domain duties. This document and
 checker controls establish no conforming runtime, SDK parity or platform support.

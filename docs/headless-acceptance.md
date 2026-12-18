@@ -1,8 +1,8 @@
-# Pre-runtime independent acceptance
+# Independent headless acceptance
 
-Contract only. No runtime, SDK change, crypto implementation or product coverage.
-Original E5 checker remains permanent. New stdlib checker owns fresh-request
-regression and H1 case observations. Future product must run these same checks.
+Original E5 checker remains permanent. Stdlib checker owns fresh-request
+regression and H1 observations. [Host replay](host-replay.md#limits-and-remaining-work)
+owns current tested scope and gaps; synthetic controls alone prove no runtime coverage.
 
 ## Commands
 
@@ -86,8 +86,8 @@ Resolved cases define ordered observations, bounds and forbidden behaviors.
 Controls vary exact leaves and exercise below/at/above-bound CLI inputs,
 including zero I/O counts, cache/source leaks, hidden drops and sibling state.
 Acceptance reuses 28 preflight groups plus refusal admission
-control and hidden-rank-loss pair. All have executable checker controls. None
-has Uzel execution. `ready` means observation contract defined for future adapter;
+control and hidden-rank-loss pair. All have executable checker controls. Current Uzel execution
+is limited to the host replay scope linked above. `ready` means observation contract defined for future adapter;
 `planned` means extra wire/allocation/scheduler instrumentation still required.
 Read status per case; synthetic pass cannot close planned gap.
 

@@ -59,8 +59,17 @@ old source send fails after fresh request admission. SDK public `Filter`,
 No SDK Client/RelayPool driver is created, so cleanup joins only scripted worker
 and drops host-owned requests/stores. No SDK driver-cancellation claim.
 
+Tested scope: E5 and conflicting-ranks adapters, public Host regressions including
+budget-1 refusal/eviction, stale callbacks and populated sibling isolation. The
+`retention_loss_preserves_populated_sibling_history` test seeds B1/R2 OLD_41 and
+delivers its callback before A1/R1 invalid input and HIGH_42-to-LOW_42 eviction.
+Complete B snapshots stay unchanged through A loss and A2 reopen; B then accepts
+its own HIGH_42. This regression is native test evidence, not another H1 adapter.
+
 Wire fragmentation, real socket allocation, suspend/reconnect, broad author/rank
-saturation and separate H1 cases remain planned. No browser/NAP conformance claim.
+saturation and separate H1 cases remain planned. Phase I still requires public-handle
+suspend/reconnect/shutdown checks and cancellation/timer progress under verification
+bursts before desktop work. No SDK driver or real-network support claim. No browser/NAP conformance claim.
 No independent acceptance until parent replay, correlation, review and hosted CI.
 
 ## Exact SDK downstream replay
