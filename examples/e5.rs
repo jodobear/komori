@@ -120,8 +120,8 @@ fn main() {
     let mut r = Recorder::new();
     let mut host = Host::new(100);
     let alice = r.fixtures["HIGH_42"]["pubkey"].as_str().unwrap().to_owned();
-    let (a1, p1) = host.bind("wss://r1.example/", &alice).unwrap();
-    let (b1, p2) = host.bind("wss://r2.example/", &alice).unwrap();
+    let (a1, p1) = host.bind("caller-a", "wss://r1.example/", &alice).unwrap();
+    let (b1, p2) = host.bind("caller-b", "wss://r2.example/", &alice).unwrap();
     r.raw("host","host",json!({"bindings":[["A1","R1","wss://r1.example/"],["B1","R2","wss://r2.example/"]],"author":alice,"limits":{"grants":2,"sources":1,"reads":1,"profile_owners":1,"cache_events":8,"commits":8,"ingress":16,"delivery":16,"diagnostics":16,"record_bytes":65536,"inputs_per_control":8,"evidence_records":256,"evidence_bytes":2097152,"watchdog_ms":10000},"sdk":"abca682bb9deedab0e4b907c29dbcd75ecc7df1c"}));
     host.read(&a1).unwrap();
     let old = p1.request().unwrap();
@@ -193,7 +193,7 @@ fn main() {
         json!({"old_snapshot_error":"Revoked","revoke_us":started.elapsed().as_micros()}),
     );
     assert!(started.elapsed().as_millis() < 1000);
-    let (a2, pfresh) = host.bind("wss://r1.example/", &alice).unwrap();
+    let (a2, pfresh) = host.bind("caller-a", "wss://r1.example/", &alice).unwrap();
     r.step(
         "A2",
         "R1",

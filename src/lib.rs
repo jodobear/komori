@@ -93,6 +93,7 @@ pub struct Snapshot {
     pub revision: u64,
     pub diagnostics: Vec<Error>,
     pub source: String,
+    pub caller: String,
     pub pending_read: bool,
     pub queued_callbacks: usize,
     pub terminal: Option<Error>,
@@ -116,6 +117,7 @@ struct Pending {
 }
 struct Grant {
     id: u64,
+    caller: String,
     source: RelayIdentity,
     author: String,
     store: EventStore,
@@ -166,14 +168,19 @@ impl Host {
         }
     }
     /// Trusted authentication setup binds one source and one author permanently.
-    pub fn bind(&mut self, source: &str, author: &str) -> Result<(Handle, Peer), Error> {
+    pub fn bind(
+        &mut self,
+        caller: &str,
+        source: &str,
+        author: &str,
+    ) -> Result<(Handle, Peer), Error> {
         if self.stopped {
             return Err(Error::Stopped);
         }
         if self.grants.len() >= 2 {
             return Err(Error::Capacity);
         }
-        if source.len() > 256 || author.len() != 64 {
+        if caller.is_empty() || caller.len() > 64 || source.len() > 256 || author.len() != 64 {
             return Err(Error::InvalidBinding);
         }
         let source = RelayIdentity::try_new(source).map_err(|_| Error::InvalidBinding)?;
@@ -186,6 +193,7 @@ impl Host {
         let (tx, rx) = mpsc::sync_channel(1);
         self.grants.push(Grant {
             id,
+            caller: caller.into(),
             source,
             author: author.into(),
             store,
@@ -387,6 +395,7 @@ impl Host {
             revision: g.store.revision(),
             diagnostics: g.diagnostics.clone(),
             source: g.source.as_str().into(),
+            caller: g.caller.clone(),
             pending_read: g.pending.is_some(),
             queued_callbacks: g.deliveries.len(),
             terminal: g.terminal,

@@ -9,6 +9,7 @@ fn setup() -> (Host, applecider_uzel::Handle, applecider_uzel::Peer) {
     let mut host = Host::new(100);
     let (h, peer) = host
         .bind(
+            "caller-a",
             "wss://r1.example/",
             f["HIGH_42"]["pubkey"].as_str().unwrap(),
         )
@@ -24,6 +25,7 @@ fn revoke_cancels_pending_and_rejects_queued_delivery_fresh_sibling_succeeds() {
     let f = fixtures();
     let (b, pb) = host
         .bind(
+            "caller-b",
             "wss://r2.example/",
             f["HIGH_42"]["pubkey"].as_str().unwrap(),
         )
@@ -38,6 +40,7 @@ fn revoke_cancels_pending_and_rejects_queued_delivery_fresh_sibling_succeeds() {
     host.revoke(&a).unwrap();
     let (fresh, pf) = host
         .bind(
+            "caller-a",
             "wss://r1.example/",
             f["HIGH_42"]["pubkey"].as_str().unwrap(),
         )
@@ -127,12 +130,14 @@ fn control_turn_fairness_deadline_and_binding_admission() {
     let f = fixtures();
     let (b, pb) = host
         .bind(
+            "caller-b",
             "wss://r2.example/",
             f["HIGH_42"]["pubkey"].as_str().unwrap(),
         )
         .unwrap();
     assert!(matches!(
         host.bind(
+            "caller-c",
             "wss://r3.example/",
             f["HIGH_42"]["pubkey"].as_str().unwrap()
         ),
