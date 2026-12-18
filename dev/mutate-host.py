@@ -11,6 +11,9 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('loss-stop', 'matches!(error, Error::HistoryLost | Error::Capacity)', 'matches!(error, Error::Capacity)', 'retention_loss'),
+    ('success-after-loss', 'if let Some(e) = self.grants[i].terminal', 'if let Some(e) = self.grants[i].terminal.filter(|e| *e != Error::HistoryLost)', 'retention_loss'),
+    ('cross-grant-suppression', 'count += 1;', 'count += 1; if g.caller == "caller-b" { continue; }', 'conflicting_ranks'),
     ('incarnation', 'g.id == h.id', 'true', 'revoke_cancels_pending'),
     ('original-filter', '!filter.matches(&event)', 'false', 'forged_unmatched'),
     ('endpoint-owner', '!Rc::ptr_eq(&self.owner, &h.owner)', 'false', 'same_numeric_id'),
@@ -19,7 +22,7 @@ MUTANTS = [
     ('peer-disconnected', 'TrySendError::Disconnected(_) => Error::PeerClosed', 'TrySendError::Disconnected(_) => Error::Capacity', 'disconnected_admission'),
     ('commit-ceiling', 'g.commits >= 8', 'false', 'commit_budget'),
 ]
-base = Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
+base = Path(os.environ['UZEL_MUTATION_ROOT']) if 'UZEL_MUTATION_ROOT' in os.environ else Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
 base.mkdir(parents=True, exist_ok=True)
 run_dir=Path(tempfile.mkdtemp(prefix='run-',dir=base))
 if subprocess.check_output(['git','status','--porcelain'],cwd=ROOT).strip():

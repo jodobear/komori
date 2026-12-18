@@ -156,3 +156,48 @@ jobserver descriptor propagation. Reduced-cache trial independently copies Cargo
 cache without r-efi 7.2.0, retains unfiltered failure, then runs filtered native
 build/runtime. No archive fetch or prefetch. Keep each trial's Cargo target
 separate. Original helper, lock, pin and acceptance expectations remain unchanged.
+
+
+## Scoped rank and retention slice
+
+[Acceptance](scoped-rank-retention.md) defines this local Phase H step. Existing
+`bind` keeps eight retained events. Trusted `bind_with_event_budget` accepts 1..8
+before allocating any grant. Budget belongs to host setup, never caller handles.
+Same Alice/kind-0 filter, SDK verification, watched profile and loss-stop path stay.
+
+From clean committed checkout with separate Cargo target and scratch env:
+
+```sh
+cargo +1.100.1 build --offline --locked --examples
+python3 dev/run-host.py --case conflicting-ranks --output "$TMPDIR/conflicting-ranks"
+python3 dev/check-headless.py --case conflicting-ranks --trace "$TMPDIR/conflicting-ranks/conflicting-ranks.json" --raw "$TMPDIR/conflicting-ranks/raw.json"
+cargo +1.100.1 test --offline --locked --test host retention -- --nocapture
+python3 dev/mutate-host.py loss-stop success-after-loss cross-grant-suppression
+```
+
+Conflicting-ranks adapter reads sealed signed fixtures and calls real public Host.
+Raw retains authenticated source binding, admitted request IDs, exact input events,
+public cache/current/revision/diagnostic snapshots, actual callback results and
+cleanup drain. Summary maps every final cache entry/source, current ID and revision;
+unknown IDs/sources remain explicit. B absence snapshot precedes B signed input.
+Raw extra observations stay raw. Existing runner provides dirty-checkout rejection,
+compile/source/SDK binding, runtime watchdog and partial failed-run journal. Binding
+adds ranks adapter SHA-256 while original six Git blob fields remain compatible.
+Existing independent helper accepts E5 only; ranks still needs parent correlation.
+
+Native retention regression runs each actual budget-1 refusal and eviction twice,
+with queued and held callback schedules. Captured output retains public signed
+cache snapshots, actual held release and old-profile replay errors, sibling and
+fresh snapshots. HIGH_42 then OLD_41 refuses old input, leaves revision 1. HIGH_42
+then LOW_42 evicts HIGH_42, revision 2. Both report terminal HistoryLost before
+later A callback. Held/queued work invalidates; request receiver closes. B remains
+independent. Revoke then A2 starts empty and accepts signed OLD_41. Budget-8
+positive control stores older input without changing current HIGH_42. No separate
+SDK replay is presented as host execution; no rank policy added.
+
+These narrower regressions do not execute sealed multi-author eviction,
+rank-forgetting, watched-prevention, hidden-rank or refused-EOSE cases. Those need
+broader author authority or EOSE support. Alice-only bound retains one rank owner;
+16-rank saturation and general retained-rank guarantees remain unsupported. E5,
+fixture seals, all independent checkers, SDK pin and lock remain unchanged. CI keeps
+native tests, real conflicting-ranks checker and three focused mutation kills.

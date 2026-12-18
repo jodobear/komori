@@ -252,3 +252,166 @@ fn disconnected_admission_reports_peer_closed_without_affecting_sibling() {
     assert_eq!(host.snapshot(&b).unwrap().revision, 1);
     assert_eq!(host.snapshot(&b).unwrap().results.len(), 1);
 }
+
+#[test]
+fn conflicting_ranks_are_source_and_revision_isolated() {
+    let (mut host, a, pa) = setup();
+    let f = fixtures();
+    let (b, pb) = host
+        .bind(
+            "caller-b",
+            "wss://r2.example/",
+            f["HIGH_42"]["pubkey"].as_str().unwrap(),
+        )
+        .unwrap();
+    host.read(&a).unwrap();
+    host.read(&b).unwrap();
+    let ra = pa.request().unwrap();
+    let rb = pb.request().unwrap();
+    ra.send(frame(&f["HIGH_42"])).unwrap();
+    host.turn();
+    let empty = host.snapshot(&b).unwrap();
+    assert!(empty.cache.is_empty() && empty.results.is_empty() && empty.diagnostics.is_empty());
+    assert_eq!(empty.revision, 0);
+    rb.send(frame(&f["OLD_41"])).unwrap();
+    host.turn();
+    for (h, label, source) in [
+        (&a, "HIGH_42", "wss://r1.example/"),
+        (&b, "OLD_41", "wss://r2.example/"),
+    ] {
+        let d = host.take_delivery(h).unwrap().unwrap();
+        assert_eq!(host.deliver(d).unwrap(), f[label]["id"].as_str().unwrap());
+        let s = host.snapshot(h).unwrap();
+        assert_eq!(s.current.as_deref(), f[label]["id"].as_str());
+        assert_eq!(s.revision, 1);
+        assert_eq!(s.cache.len(), 1);
+        assert_eq!(s.cache[0].1, [source]);
+        assert_eq!(s.cache[0].0.id, f[label]["id"].as_str().unwrap());
+        assert_eq!(s.results, [f[label]["id"].as_str().unwrap()]);
+        assert!(s.diagnostics.is_empty());
+        assert_eq!(s.terminal, None);
+    }
+}
+
+#[test]
+fn retention_loss_invalidates_held_and_queued_sibling_and_fresh_continue() {
+    for label in ["OLD_41", "LOW_42"] {
+        for hold in [false, true] {
+            let f = fixtures();
+            let author = f["HIGH_42"]["pubkey"].as_str().unwrap();
+            let mut host = Host::new(100);
+            let (a, pa) = host
+                .bind_with_event_budget("caller-a", "wss://r1.example/", author, 1)
+                .unwrap();
+            let (b, pb) = host.bind("caller-b", "wss://r2.example/", author).unwrap();
+            host.read(&a).unwrap();
+            host.read(&b).unwrap();
+            let ra = pa.request().unwrap();
+            let rb = pb.request().unwrap();
+            ra.send(frame(&f["HIGH_42"])).unwrap();
+            host.turn();
+            eprintln!(
+                "retention before label={label} held={hold} request_id={} snapshot={}",
+                ra.id,
+                serde_json::to_string(&host.snapshot(&a).unwrap()).unwrap()
+            );
+            let held = if hold {
+                host.take_delivery(&a).unwrap()
+            } else {
+                None
+            };
+            ra.send(frame(&f[label])).unwrap();
+            host.turn();
+            let s = host.snapshot(&a).unwrap();
+            eprintln!(
+                "retention label={label} held={hold} snapshot={}",
+                serde_json::to_string(&s).unwrap()
+            );
+            assert_eq!(s.terminal, Some(Error::HistoryLost));
+            assert_eq!(s.revision, if label == "OLD_41" { 1 } else { 2 });
+            assert_eq!(s.cache.len(), 1);
+            assert_eq!(
+                s.current.as_deref(),
+                f[if label == "OLD_41" { "HIGH_42" } else { label }]["id"].as_str()
+            );
+            assert_eq!(s.queued_callbacks, 0);
+            assert!(!s.pending_read);
+            assert!(s.results.is_empty());
+            if let Some(d) = held {
+                let id = d.event_id().to_owned();
+                let result = host.deliver(d);
+                eprintln!(
+                    "held release id={id} result={result:?} callbacks={}",
+                    host.callbacks
+                );
+                assert_eq!(result, Err(Error::HistoryLost));
+            }
+            assert!(matches!(host.take_delivery(&a), Err(Error::HistoryLost)));
+            assert_eq!(host.read(&a), Err(Error::HistoryLost));
+            let late = ra.send(frame(&f["OLD_41"]));
+            eprintln!(
+                "old-profile replay request_id={} result={late:?} callbacks={}",
+                ra.id, host.callbacks
+            );
+            assert_eq!(late, Err(Error::Revoked));
+            rb.send(frame(&f["OLD_41"])).unwrap();
+            host.turn();
+            let d = host.take_delivery(&b).unwrap().unwrap();
+            host.deliver(d).unwrap();
+            assert_eq!(host.snapshot(&b).unwrap().revision, 1);
+            host.revoke(&a).unwrap();
+            let (fresh, pf) = host
+                .bind_with_event_budget("caller-a", "wss://r1.example/", author, 1)
+                .unwrap();
+            let s = host.snapshot(&fresh).unwrap();
+            assert!(s.cache.is_empty() && s.results.is_empty() && s.diagnostics.is_empty());
+            assert_eq!(s.current, None);
+            assert_eq!(s.revision, 0);
+            host.read(&fresh).unwrap();
+            let rf = pf.request().unwrap();
+            rf.send(frame(&f["OLD_41"])).unwrap();
+            host.turn();
+            let d = host.take_delivery(&fresh).unwrap().unwrap();
+            assert_eq!(
+                host.deliver(d).unwrap(),
+                f["OLD_41"]["id"].as_str().unwrap()
+            );
+            assert_eq!(host.snapshot(&fresh).unwrap().revision, 1);
+            eprintln!(
+                "retention final sibling={} fresh={} callbacks={}",
+                serde_json::to_string(&host.snapshot(&b).unwrap()).unwrap(),
+                serde_json::to_string(&host.snapshot(&fresh).unwrap()).unwrap(),
+                host.callbacks
+            );
+            assert_eq!(host.callbacks, 2);
+        }
+    }
+}
+
+#[test]
+fn retention_budget_default_positive_and_invalid_admission() {
+    let f = fixtures();
+    let author = f["HIGH_42"]["pubkey"].as_str().unwrap();
+    let mut host = Host::new(100);
+    for budget in [0, 9, usize::MAX] {
+        assert!(matches!(
+            host.bind_with_event_budget("a", "wss://r1.example/", author, budget),
+            Err(Error::Capacity)
+        ));
+        assert_eq!(host.active_grants(), 0);
+    }
+    let (a, pa) = host.bind("a", "wss://r1.example/", author).unwrap();
+    host.read(&a).unwrap();
+    let ra = pa.request().unwrap();
+    for label in ["HIGH_42", "OLD_41"] {
+        ra.send(frame(&f[label])).unwrap();
+        host.turn();
+    }
+    let s = host.snapshot(&a).unwrap();
+    assert_eq!(s.terminal, None);
+    assert_eq!(s.revision, 2);
+    assert_eq!(s.cache.len(), 2);
+    assert_eq!(s.current.as_deref(), f["HIGH_42"]["id"].as_str());
+    let d = host.take_delivery(&a).unwrap().unwrap();
+    host.deliver(d).unwrap();
+}

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUTS = ['src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock',
+INPUTS = ['examples/ranks.rs', 'src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock',
           'dev/run-host.py', 'dev/host_binding.py', 'build.rs',
           'dev/headless/signed-fixtures.json']
 
