@@ -208,3 +208,47 @@ fn overflow_invalidates_already_queued_delivery_before_next_turn() {
     assert_eq!(host.deliver(d), Err(Error::Capacity));
     assert_eq!(host.callbacks, 0);
 }
+
+#[test]
+fn deadline_overflow_has_no_pending_or_request_boundary_control_times_out() {
+    let (mut host, h, p) = setup();
+    host.advance(Duration::MAX).unwrap();
+    assert_eq!(host.read(&h), Err(Error::Capacity));
+    assert!(!host.snapshot(&h).unwrap().pending_read);
+    assert!(p.request().is_err(), "overflow must not enqueue a request");
+    let (mut host, h, p) = setup();
+    host.advance(Duration::MAX - Duration::from_secs(5))
+        .unwrap();
+    host.read(&h).unwrap();
+    let _request = p.request().unwrap();
+    host.advance(Duration::MAX - Duration::from_nanos(1))
+        .unwrap();
+    assert_eq!(host.snapshot(&h).unwrap().terminal, None);
+    host.advance(Duration::MAX).unwrap();
+    assert_eq!(host.snapshot(&h).unwrap().terminal, Some(Error::Timeout));
+}
+#[test]
+fn disconnected_admission_reports_peer_closed_without_affecting_sibling() {
+    let (mut host, a, pa) = setup();
+    let f = fixtures();
+    let (b, pb) = host
+        .bind(
+            "caller-b",
+            "wss://r2.example/",
+            f["HIGH_42"]["pubkey"].as_str().unwrap(),
+        )
+        .unwrap();
+    drop(pa);
+    assert_eq!(host.read(&a), Err(Error::PeerClosed));
+    assert!(!host.snapshot(&a).unwrap().pending_read);
+    assert_eq!(host.snapshot(&a).unwrap().revision, 0);
+    host.read(&b).unwrap();
+    let r = pb.request().unwrap();
+    assert_eq!(host.read(&b), Err(Error::Capacity));
+    r.send(frame(&f["OLD_41"])).unwrap();
+    host.turn();
+    let d = host.take_delivery(&b).unwrap().unwrap();
+    host.deliver(d).unwrap();
+    assert_eq!(host.snapshot(&b).unwrap().revision, 1);
+    assert_eq!(host.snapshot(&b).unwrap().results.len(), 1);
+}

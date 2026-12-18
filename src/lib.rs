@@ -243,6 +243,10 @@ impl Host {
         if g.pending.is_some() {
             return Err(Error::Capacity);
         }
+        let deadline = self
+            .now
+            .checked_add(Duration::from_secs(5))
+            .ok_or(Error::Capacity)?;
         let (tx, rx) = mpsc::sync_channel(QUEUE_RECORDS);
         let overflow = Arc::new(AtomicBool::new(false));
         g.requests
@@ -251,10 +255,13 @@ impl Host {
                 tx,
                 overflow: overflow.clone(),
             })
-            .map_err(|_| Error::Capacity)?;
+            .map_err(|error| match error {
+                TrySendError::Full(_) => Error::Capacity,
+                TrySendError::Disconnected(_) => Error::PeerClosed,
+            })?;
         g.pending = Some(Pending {
             rx,
-            deadline: self.now + Duration::from_secs(5),
+            deadline,
             overflow,
         });
         Ok(())

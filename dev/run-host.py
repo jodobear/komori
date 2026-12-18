@@ -7,15 +7,17 @@ import os
 from pathlib import Path
 import subprocess
 
+from host_binding import binding
 ROOT = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--output', type=Path, required=True)
 a = p.parse_args()
 def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
-if git('status', '--porcelain'):
+actual = binding()
+if actual['context']['mode'] == 'git-checkout' and git('status', '--porcelain'):
     raise SystemExit('dirty checkout: commit before evidence replay')
-revision = git('rev-parse', 'HEAD')
+revision = actual['revision']
 adapter = hashlib.sha256((ROOT / 'examples/e5.rs').read_bytes() + Path(__file__).read_bytes()).hexdigest()
 target = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target'))
 command = [str(target.resolve() / 'debug/examples/e5')]
@@ -38,15 +40,12 @@ if result.returncode:
 if len(result.stdout) > 3*1024*1024 or result.stderr:
     raise SystemExit('oversized output or unexpected stderr')
 data = json.loads(result.stdout)
-compiled_inputs = git('hash-object', 'src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock', 'dev/run-host.py', 'build.rs').replace('\n', ',')
-if data['build_inputs'] != compiled_inputs:
-    raise SystemExit('binary source binding mismatch: rebuild')
-if data['build_revision'] != revision:
-    raise SystemExit('binary revision mismatch: rebuild on current commit')
+if data['build_binding'] != actual or data['build_revision'] != revision:
+    raise SystemExit('binary source/SDK/revision binding mismatch: rebuild')
 raw = {'provenance': {'revision':revision, 'adapter':f'sha256:{adapter}', 'command':json.dumps(command), 'case':'e5-runtime'},
        'observations':data['observations'], 'complete':True, 'truncated':False}
 a.output.mkdir(parents=True, exist_ok=True)
 (a.output/'raw.json').write_text(json.dumps(raw,indent=2)+'\n')
 (a.output/'e5.json').write_text(json.dumps(data['trace'],indent=2)+'\n')
-(a.output/'binding.json').write_text(json.dumps({'revision':revision,'adapter':adapter,'binary_sha256':hashlib.sha256(Path(command[0]).read_bytes()).hexdigest(),'watchdog_seconds':10},indent=2)+'\n')
+(a.output/'binding.json').write_text(json.dumps({'revision':revision,'adapter':adapter,'binary_sha256':hashlib.sha256(Path(command[0]).read_bytes()).hexdigest(),'watchdog_seconds':10,'build':actual},indent=2)+'\n')
 print(f'host observations written: {len(data["observations"])} raw, {len(data["trace"])} trace; revision {revision}')
