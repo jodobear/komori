@@ -63,13 +63,39 @@ Wire fragmentation, real socket allocation, suspend/reconnect, broad author/rank
 saturation and separate H1 cases remain planned. No browser/NAP conformance claim.
 No independent acceptance until parent replay, correlation, review and hosted CI.
 
-Downstream replay: clean checkout, same fixtures/checkers, replace only reviewed
-SDK pin on separate branch, record both revisions, build then run same commands.
+## Exact SDK downstream replay
+
+From clean app checkout, preserve original manifest pin and lock:
+
+```sh
+dev/check-sdk /path/to/public-sdk abca682bb9deedab0e4b907c29dbcd75ecc7df1c
+dev/check-sdk /path/to/public-sdk f0e4ad5d59eb73f18efc53b3d61a586fb1cbc7bb
+```
+
+Same scratch/Rust/offline env as above. Each command archives exact app HEAD and
+full SDK commit into fresh `h2c-sdk` directory. No checkout writes, network or
+copied `.git`. Scratch manifest uses archived SDK path. Regenerated scratch lock
+must preserve every other selected package/version. Cargo metadata verifies
+actual direct SDK selection, archived path and SDK tree digest. Build embeds
+selection, source hashes and explicit archive context. Runtime raw evidence
+retains original app SHA, actual SDK SHA, archive digests and build inputs.
+`binding.json`, metadata and command logs retain same provenance. No fabricated
+git history in scratch. Real nonzero host suite, E5 run and unchanged checker
+must pass. Runtime alone has external 10-second watchdog; builds excluded.
+Evidence under printed fresh directory. Parent reruns both on released app SHA.
 Never infer candidate parity from identical source or compilation alone.
 
 Targeted mutations remove incarnation match, original filter, endpoint owner,
-ingress overflow and commit ceiling. Each must fail selected nonzero regression
-selection. Copies and Cargo targets stay separate under scratch. Mutation logs
-remain under `h2b-host/mutations`. This is regression sensitivity, not independent
+ingress overflow, commit ceiling, checked deadline and disconnected-peer mapping. Each must fail selected nonzero regression
+selection. Git archives and fresh empty Cargo targets stay separate under scratch. No
+copied `.git` or target reuse. Mutation logs remain under printed fresh
+`h2c-mutations` run directory. Optional positional names select mutations. This is regression sensitivity, not independent
 security acceptance. Separate H1 revoke/reopen input has no adapter yet; E5 inputs
 remain distinct. No H1 expected values or fixture pins changed.
+
+Read admission checks representable deadline before allocation/enqueue. Overflow
+returns Capacity with no pending read/request. MAX-5 seconds remains valid,
+timeout at MAX. Disconnected request mailbox returns PeerClosed; full mailbox
+returns Capacity. Regressions preserve sibling progress and distinct failures.
+Unused direct futures-util removed; SDK still owns its transitive dependency.
+Independent correlation helper integration remains deferred to parent handoff.
