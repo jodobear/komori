@@ -1,0 +1,13 @@
+name: Grant oracle controls (runtime coverage gap)
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checker-controls-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Synthetic controls only, Uzel runtime coverage missing
+        run: |
+          python3 dev/check-grants.py --self-test
+          python3 -O dev/check-grants.py --self-test
