@@ -1,4 +1,4 @@
-name: Grant oracle controls (runtime coverage gap)
+name: Grant controls and hosted E5 evidence
 on: [push, pull_request]
 permissions:
   contents: read
@@ -15,3 +15,39 @@ jobs:
         run: |
           python3 dev/check-headless.py --self-test
           python3 -O dev/check-headless.py --self-test
+
+  hosted-slice:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Hosted regressions and strict checks
+        run: |
+          python3 dev/test_host_binding.py
+          python3 -O dev/test_host_binding.py
+          cargo +1.100.1 fmt --check
+          cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.100.1 test --locked --all-targets
+          cargo +1.100.1 test --locked --doc
+          RUSTDOCFLAGS="-D warnings" cargo +1.100.1 doc --locked --no-deps
+          cargo +1.100.1 build --locked --example e5
+      - name: Real runtime observations, external watchdog
+        run: |
+          python3 dev/run-host.py --output "$RUNNER_TEMP/uzel-e5"
+          python3 dev/check-headless.py --case e5-runtime --trace "$RUNNER_TEMP/uzel-e5/e5.json" --raw "$RUNNER_TEMP/uzel-e5/raw.json"
+
+      - name: Independent correlation controls and pinned runtime evidence
+        env:
+          PYTHONDONTWRITEBYTECODE: 1
+        run: |
+          app_sha=$(git rev-parse HEAD)
+          sdk_sha=abca682bb9deedab0e4b907c29dbcd75ecc7df1c
+          mkdir -p "$RUNNER_TEMP/correlation-controls"
+          python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
+          python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
+          python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/uzel-e5"
+          python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/uzel-e5"

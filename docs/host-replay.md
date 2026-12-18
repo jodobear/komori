@@ -1,0 +1,158 @@
+# Scripted host replay
+
+First slice exposes host-bound Alice profile reads, snapshots, queued callbacks,
+revoke and stop. Trusted setup binds caller/source before opaque handles exist.
+No socket, arbitrary-author query, publication, signing, file or resource API.
+Each grant owns SDK store, pinned Alice profile and request receiver. SDK verifies
+signatures, matches original filter, orders profiles and records source provenance.
+One synchronous owner checks control between at most eight inputs. Explicit host
+clock advances finite deadlines; caller cannot set clock or source bindings.
+
+## Replay
+
+Rust 1.100.1. Build separately from external 10-second runtime watchdog:
+
+```sh
+export TMPDIR=$HOME/.cache/tmp TMP=$HOME/.cache/tmp TEMP=$HOME/.cache/tmp
+export CARGO_TARGET_DIR=$HOME/.cache/tmp/applecider-coordination/h2b-host/target
+export CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true
+cargo +1.100.1 build --offline --locked --example e5
+python3 dev/run-host.py --output "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay"
+python3 dev/check-headless.py --case e5-runtime --trace "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay/e5.json" --raw "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay/raw.json"
+cargo +1.100.1 test --offline --locked --all-targets
+python3 dev/mutate-host.py
+cargo +1.100.1 fmt --check
+cargo +1.100.1 clippy --offline --locked --all-targets -- -D warnings
+cargo +1.100.1 test --offline --locked --doc
+RUSTDOCFLAGS="-D warnings" cargo +1.100.1 doc --offline --locked --no-deps
+```
+
+Output directory must be empty. Partial JSONL journal survives assertion failures
+and watchdog expiry. Runner refuses dirty checkout; raw provenance binds actual git revision, adapter
+source hashes and executed binary command. Binary embeds compile-time revision
+and hashes of runtime, adapter, build script, manifest and lock. Runner rejects
+mismatches before writing complete evidence. Raw records retain signed events,
+source bindings, public snapshots, revisions, diagnostics, queue/cancellation
+observations and callback counts. Trace derives from observed actions, callback
+IDs and public snapshots. Same OLD_41 signed ID has contextual labels fresh/b1
+bound to distinct authenticated sources. Extra instrumentation remains raw.
+Independent raw-to-trace correlation and review required before acceptance.
+
+## Limits and remaining work
+
+Only in-memory scripted transport supported. Frame bytes enter bounded channels
+before decoding; oversized records refused before copying. Stores retain at most
+eight events, each at most 64 KiB. Alice-only authority bounds ranks to one.
+At most eight verified commit attempts per incarnation, including duplicates.
+This also limits SDK retained change history to eight records. Further commit
+attempt reports capacity before delivery. Grant owns one SDK profile watch,
+one ingress receiver, at most eight result IDs/callback envelopes and at most
+16 diagnostics. Request mailbox holds one sender. Script worker owns one frame;
+callback scheduler holds one envelope. Queue overflow or SDK refusal/eviction
+stops affected grant before delivery. Overflow invalidates held delivery before
+next input turn too.
+Evidence has explicit count/byte ceilings; overflow fails run.
+These are serialized-record bounds, not total allocator or platform memory claims.
+Pending request is actual bounded-channel receiver. Revoke drops receiver;
+old source send fails after fresh request admission. SDK public `Filter`,
+`VerifiedEvent`, `EventStore::insert`, provenance and profile watch run directly.
+No SDK Client/RelayPool driver is created, so cleanup joins only scripted worker
+and drops host-owned requests/stores. No SDK driver-cancellation claim.
+
+Wire fragmentation, real socket allocation, suspend/reconnect, broad author/rank
+saturation and separate H1 cases remain planned. No browser/NAP conformance claim.
+No independent acceptance until parent replay, correlation, review and hosted CI.
+
+## Exact SDK downstream replay
+
+From clean app checkout, preserve original manifest pin and lock:
+
+```sh
+dev/check-sdk /path/to/public-sdk abca682bb9deedab0e4b907c29dbcd75ecc7df1c
+dev/check-sdk /path/to/public-sdk f0e4ad5d59eb73f18efc53b3d61a586fb1cbc7bb
+```
+
+Same scratch/Rust/offline env as above. Each command archives exact app HEAD and
+full SDK commit into fresh `h2c-sdk` directory. No checkout writes, network or
+copied `.git`. Scratch manifest uses archived SDK path. Regenerated scratch lock
+must preserve every other selected package/version. Cargo metadata verifies
+actual direct SDK selection, archived path and SDK tree digest. Build embeds
+selection, source hashes and explicit archive context. Runtime raw evidence retains original app SHA and actual SDK SHA.
+`binding.json` owns compiled revision and six Git blob inputs. Full selected-SDK
+context, SHA-256 inputs and archive digests live in `sdk-selection.json` and
+`summary.json`; metadata and command logs retain selection/build evidence. No fabricated
+git history in scratch. Real nonzero host suite, E5 run and unchanged checker
+must pass. Runtime alone has external 10-second watchdog; builds excluded.
+Evidence under printed fresh directory. Parent reruns both on released app SHA.
+Never infer candidate parity from identical source or compilation alone.
+
+Targeted mutations remove incarnation match, original filter, endpoint owner,
+ingress overflow, commit ceiling, checked deadline and disconnected-peer mapping. Each must fail selected nonzero regression
+selection. Git archives and fresh empty Cargo targets stay separate under scratch. No
+copied `.git` or target reuse. Mutation logs remain under printed fresh
+`h2c-mutations` run directory. Optional positional names select mutations. This is regression sensitivity, not independent
+security acceptance. Separate H1 revoke/reopen input has no adapter yet; E5 inputs
+remain distinct. No H1 expected values or fixture pins changed.
+
+Read admission checks representable deadline before allocation/enqueue. Overflow
+returns Capacity with no pending read/request. MAX-5 seconds remains valid,
+timeout at MAX. Disconnected request mailbox returns PeerClosed; full mailbox
+returns Capacity. Regressions preserve sibling progress and distinct failures.
+Unused direct futures-util removed; SDK still owns its transitive dependency.
+
+Runtime `binding.json` retains actual `build_revision` and `build_inputs`.
+Queued/inflight milestones and both releases retain original A1/request owner.
+Worker reports its actual Request.id at readiness and joined release. Callback
+scheduler retains owner beside original delivery envelope. Adapter journals actual
+callback IDs/counts before normalization. Unknown IDs retain `unexpected:<id>`;
+unchanged oracle rejects them. Failed release assertions preserve attempts/counts
+in raw journal. No extra public API added; unchanged independent helper documented below.
+
+## Independent correlation
+
+Adopted `dev/check-host-evidence.py` unchanged, SHA-256
+`87015c7b763b72362eb50b0142b86559d3fc65c74371d0ba7b04cf9ab85778f6`.
+Use full committed app SHA as `app_sha`, pin as `sdk_sha`, fresh scratch directory:
+
+```sh
+app_sha=$(git rev-parse HEAD)
+sdk_sha=abca682bb9deedab0e4b907c29dbcd75ecc7df1c
+mkdir -p "$TMPDIR/uzel-correlation-controls"
+python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/uzel-correlation-controls"
+python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/uzel-correlation-controls"
+python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence /path/to/pinned-replay
+python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence /path/to/pinned-replay
+```
+
+Binding retains actual runtime revision and original six compiled Git blob IDs.
+Additional SHA-256 inputs, Cargo package selection and archive context remain in
+`sdk-selection.json`. Raw SDK field is actual selected SHA. Successful replay
+keeps exact 34 records. Nonpanicking normalization preserves unexpected IDs;
+failure-only raw records preserve stale-success IDs/counts before assertions.
+Helper requires clean Git HEAD and matching Git lock. Use on committed pinned
+replay. Candidate archive replay has separate metadata/provenance/native tests
+and original trace check; no helper acceptance claim for path overrides.
+
+
+## Native offline metadata
+
+Both binding owner and SDK replay use shared checked-native metadata command.
+Rust 1.100.1 host comes from rustc -vV. Cargo build-script TARGET and requested
+CARGO_BUILD_TARGET must match host; foreign target fails explicitly. Metadata
+uses --offline --locked --filter-platform with that triple. SDK replay explicitly
+builds/tests that same target; runner resolves its native target subdirectory.
+No cross-target execution or support claim. sdk-selection.json records target.
+Nested metadata removes stale jobserver environment descriptors only.
+
+Focused regression, normal and optimized:
+
+```sh
+python3 dev/test_host_binding.py
+python3 -O dev/test_host_binding.py
+```
+
+Regression rejects missing target filter, foreign target substitution and stale
+jobserver descriptor propagation. Reduced-cache trial independently copies Cargo
+cache without r-efi 7.2.0, retains unfiltered failure, then runs filtered native
+build/runtime. No archive fetch or prefetch. Keep each trial's Cargo target
+separate. Original helper, lock, pin and acceptance expectations remain unchanged.

@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Replay archived app against exact archived SDK commit; never edit either checkout."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+from host_binding import ROOT, tree_digest, native_target, metadata_command, metadata_env
+
+if len(sys.argv) != 3 or not re.fullmatch('[0-9a-f]{40}', sys.argv[2]):
+    raise SystemExit('usage: dev/check-sdk SDK_CHECKOUT FULL_SDK_SHA')
+sdk_checkout = Path(sys.argv[1]).resolve()
+sdk_sha = sys.argv[2]
+target = native_target()
+def git(repo, *args):
+    return subprocess.check_output(['git', '-C', str(repo), *args]).strip()
+if git(ROOT, 'status', '--porcelain'):
+    raise SystemExit('app checkout must be clean')
+app_sha = git(ROOT, 'rev-parse', 'HEAD').decode()
+if git(sdk_checkout, 'rev-parse', sdk_sha+'^{commit}').decode() != sdk_sha:
+    raise SystemExit('SDK commit mismatch')
+base = Path(os.environ['TMPDIR'])/'applecider-coordination/h2c-sdk'
+base.mkdir(parents=True, exist_ok=True)
+work = Path(tempfile.mkdtemp(prefix=sdk_sha[:8]+'-', dir=base))
+context = {'target':target,'mode':'sdk-archive-replay', 'app_sha':app_sha, 'sdk_sha':sdk_sha}
+for name, repo, sha in [('app',ROOT,app_sha),('sdk',sdk_checkout,sdk_sha)]:
+    archive = work/(name+'.tar')
+    archive.write_bytes(git(repo,'archive','--format=tar',sha))
+    context[name+'_archive_sha256'] = hashlib.sha256(archive.read_bytes()).hexdigest()
+    with tarfile.open(archive) as tar:
+        tar.extractall(work/name, filter='data')
+app, sdk = work/'app', work/'sdk'
+context.update(sdk_dir=str(sdk), sdk_tree_sha256=tree_digest(sdk))
+manifest = app/'Cargo.toml'
+text = manifest.read_text()
+text, count = re.subn(r'^applecider = .*$', 'applecider = { path = "../sdk" }', text, flags=re.M)
+if count != 1:
+    raise SystemExit('expected exactly one dependency override')
+manifest.write_text(text)
+(app/'.uzel-replay.json').write_text(json.dumps(context,indent=2)+'\n')
+env = dict(metadata_env(), CARGO_BUILD_TARGET=target, CARGO_TARGET_DIR=str(work/'target'), CARGO_BUILD_JOBS='2',
+           CARGO_NET_OFFLINE='true', PYTHONDONTWRITEBYTECODE='1')
+records=[]
+def command(args):
+    result=subprocess.run(args,cwd=app,env=env,capture_output=True,text=True)
+    log=work/f'command-{len(records):02}.log'
+    log.write_text(result.stdout+result.stderr)
+    records.append({'command':args,'cwd':str(app),'exit':result.returncode,'log':str(log)})
+    (work/'commands.json').write_text(json.dumps(records,indent=2)+'\n')
+    if result.returncode:
+        raise SystemExit(f'failed: {args}; evidence {work}')
+    return result.stdout
+command(['cargo','+1.100.1','generate-lockfile','--offline'])
+# Selection changes only the SDK source; all other locked versions must remain fixed.
+import tomllib
+old=tomllib.loads((ROOT/'Cargo.lock').read_text())['package']
+new=tomllib.loads((app/'Cargo.lock').read_text())['package']
+def normalized(packages):
+    return [{k:v for k,v in p.items() if not (p['name']=='applecider' and k=='source')} for p in packages]
+if normalized(old) != normalized(new):
+    raise SystemExit(f'unexpected dependency drift; evidence {work}')
+metadata=command(metadata_command(target))
+(work/'metadata.json').write_text(metadata)
+output=command(['cargo','+1.100.1','test','--offline','--locked','--test','host','--target',target])
+match=re.search(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;',output)
+if not match:
+    raise SystemExit('nonzero host suite not observed')
+command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--target',target])
+command(['python3','dev/run-host.py','--output',str(work/'e5')])
+command(['python3','dev/check-headless.py','--case','e5-runtime','--trace',str(work/'e5/e5.json'),'--raw',str(work/'e5/raw.json')])
+actual=json.loads((work/'e5/sdk-selection.json').read_text())
+if actual['revision'] != app_sha or actual['sdk']['sha'] != sdk_sha:
+    raise SystemExit('runtime revision/SDK binding mismatch')
+(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records},indent=2)+'\n')
+print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; evidence {work}',flush=True)

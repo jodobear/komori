@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Target lifecycle/security rules in isolated copies; require failing regressions."""
+import os
+from pathlib import Path
+import json
+import tarfile
+import io
+import sys
+from host_binding import binding
+import subprocess
+import tempfile
+ROOT = Path(__file__).resolve().parents[1]
+MUTANTS = [
+    ('incarnation', 'g.id == h.id', 'true', 'revoke_cancels_pending'),
+    ('original-filter', '!filter.matches(&event)', 'false', 'forged_unmatched'),
+    ('endpoint-owner', '!Rc::ptr_eq(&self.owner, &h.owner)', 'false', 'same_numeric_id'),
+    ('overflow', 'p.overflow.load(Ordering::SeqCst)', 'false', 'overflow'),
+    ('deadline-overflow', '.checked_add(Duration::from_secs(5))', '.checked_add(Duration::ZERO)', 'deadline_overflow'),
+    ('peer-disconnected', 'TrySendError::Disconnected(_) => Error::PeerClosed', 'TrySendError::Disconnected(_) => Error::Capacity', 'disconnected_admission'),
+    ('commit-ceiling', 'g.commits >= 8', 'false', 'commit_budget'),
+]
+base = Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
+base.mkdir(parents=True, exist_ok=True)
+run_dir=Path(tempfile.mkdtemp(prefix='run-',dir=base))
+if subprocess.check_output(['git','status','--porcelain'],cwd=ROOT).strip():
+    raise SystemExit('mutation archive requires clean checkout')
+unknown=set(sys.argv[1:])-{row[0] for row in MUTANTS}
+if unknown:
+    raise SystemExit(f'unknown mutations: {sorted(unknown)}')
+identity=binding()
+revision=identity['revision']
+archive=subprocess.check_output(['git','archive','--format=tar',revision],cwd=ROOT)
+for name, old, new, selected in MUTANTS:
+    if len(sys.argv)>1 and name not in sys.argv[1:]:
+        continue
+    copy=run_dir/name
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(copy,filter='data')
+    (copy/'.uzel-replay.json').write_text(json.dumps({'mode':'mutation-archive','app_sha':revision,'sdk_sha':identity['sdk']['sha'],'mutation':name}))
+    path=copy/'src/lib.rs'
+    text=path.read_text()
+    if old not in text:
+        raise SystemExit(f'mutation anchor absent: {name}')
+    path.write_text(text.replace(old,new))
+    env=dict(os.environ, CARGO_TARGET_DIR=str(run_dir/(name+'-target')), CARGO_BUILD_JOBS='2', CARGO_NET_OFFLINE='true')
+    result=subprocess.run(['cargo','+1.100.1','test','--offline','--locked','--test','host',selected],cwd=copy,env=env,capture_output=True,text=True)
+    log=result.stdout+result.stderr
+    (run_dir/(name+'.log')).write_text(log)
+    if result.returncode == 0 or 'test result: FAILED' not in log or '0 passed; 0 failed' in log:
+        raise SystemExit(f'mutant survived or failed before tests: {name}; see {run_dir}')
+    print(f'killed {name}: regression failed; evidence {run_dir}', flush=True)
