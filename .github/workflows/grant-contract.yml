@@ -1,4 +1,4 @@
-name: Grant oracle controls (runtime coverage gap)
+name: Grant controls and hosted E5 evidence
 on: [push, pull_request]
 permissions:
   contents: read
@@ -27,6 +27,8 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - name: Hosted regressions and strict checks
         run: |
+          python3 dev/test_host_binding.py
+          python3 -O dev/test_host_binding.py
           cargo +1.100.1 fmt --check
           cargo +1.100.1 clippy --locked --all-targets -- -D warnings
           cargo +1.100.1 test --locked --all-targets

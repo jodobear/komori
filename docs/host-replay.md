@@ -77,9 +77,10 @@ full SDK commit into fresh `h2c-sdk` directory. No checkout writes, network or
 copied `.git`. Scratch manifest uses archived SDK path. Regenerated scratch lock
 must preserve every other selected package/version. Cargo metadata verifies
 actual direct SDK selection, archived path and SDK tree digest. Build embeds
-selection, source hashes and explicit archive context. Runtime raw evidence
-retains original app SHA, actual SDK SHA, archive digests and build inputs.
-`binding.json`, metadata and command logs retain same provenance. No fabricated
+selection, source hashes and explicit archive context. Runtime raw evidence retains original app SHA and actual SDK SHA.
+`binding.json` owns compiled revision and six Git blob inputs. Full selected-SDK
+context, SHA-256 inputs and archive digests live in `sdk-selection.json` and
+`summary.json`; metadata and command logs retain selection/build evidence. No fabricated
 git history in scratch. Real nonzero host suite, E5 run and unchanged checker
 must pass. Runtime alone has external 10-second watchdog; builds excluded.
 Evidence under printed fresh directory. Parent reruns both on released app SHA.
@@ -98,7 +99,6 @@ returns Capacity with no pending read/request. MAX-5 seconds remains valid,
 timeout at MAX. Disconnected request mailbox returns PeerClosed; full mailbox
 returns Capacity. Regressions preserve sibling progress and distinct failures.
 Unused direct futures-util removed; SDK still owns its transitive dependency.
-Independent correlation helper integration remains deferred to parent handoff.
 
 Runtime `binding.json` retains actual `build_revision` and `build_inputs`.
 Queued/inflight milestones and both releases retain original A1/request owner.
@@ -106,7 +106,7 @@ Worker reports its actual Request.id at readiness and joined release. Callback
 scheduler retains owner beside original delivery envelope. Adapter journals actual
 callback IDs/counts before normalization. Unknown IDs retain `unexpected:<id>`;
 unchanged oracle rejects them. Failed release assertions preserve attempts/counts
-in raw journal. No extra public API or independent checker added.
+in raw journal. No extra public API added; unchanged independent helper documented below.
 
 ## Independent correlation
 
@@ -132,3 +132,27 @@ failure-only raw records preserve stale-success IDs/counts before assertions.
 Helper requires clean Git HEAD and matching Git lock. Use on committed pinned
 replay. Candidate archive replay has separate metadata/provenance/native tests
 and original trace check; no helper acceptance claim for path overrides.
+
+
+## Native offline metadata
+
+Both binding owner and SDK replay use shared checked-native metadata command.
+Rust 1.100.1 host comes from rustc -vV. Cargo build-script TARGET and requested
+CARGO_BUILD_TARGET must match host; foreign target fails explicitly. Metadata
+uses --offline --locked --filter-platform with that triple. SDK replay explicitly
+builds/tests that same target; runner resolves its native target subdirectory.
+No cross-target execution or support claim. sdk-selection.json records target.
+Nested metadata removes stale jobserver environment descriptors only.
+
+Focused regression, normal and optimized:
+
+```sh
+python3 dev/test_host_binding.py
+python3 -O dev/test_host_binding.py
+```
+
+Regression rejects missing target filter, foreign target substitution and stale
+jobserver descriptor propagation. Reduced-cache trial independently copies Cargo
+cache without r-efi 7.2.0, retains unfiltered failure, then runs filtered native
+build/runtime. No archive fetch or prefetch. Keep each trial's Cargo target
+separate. Original helper, lock, pin and acceptance expectations remain unchanged.
