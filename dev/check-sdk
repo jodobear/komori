@@ -9,12 +9,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from host_binding import ROOT, binding, tree_digest
+from host_binding import ROOT, tree_digest, native_target, metadata_command, metadata_env
 
 if len(sys.argv) != 3 or not re.fullmatch('[0-9a-f]{40}', sys.argv[2]):
     raise SystemExit('usage: dev/check-sdk SDK_CHECKOUT FULL_SDK_SHA')
 sdk_checkout = Path(sys.argv[1]).resolve()
 sdk_sha = sys.argv[2]
+target = native_target()
 def git(repo, *args):
     return subprocess.check_output(['git', '-C', str(repo), *args]).strip()
 if git(ROOT, 'status', '--porcelain'):
@@ -25,7 +26,7 @@ if git(sdk_checkout, 'rev-parse', sdk_sha+'^{commit}').decode() != sdk_sha:
 base = Path(os.environ['TMPDIR'])/'applecider-coordination/h2c-sdk'
 base.mkdir(parents=True, exist_ok=True)
 work = Path(tempfile.mkdtemp(prefix=sdk_sha[:8]+'-', dir=base))
-context = {'mode':'sdk-archive-replay', 'app_sha':app_sha, 'sdk_sha':sdk_sha}
+context = {'target':target,'mode':'sdk-archive-replay', 'app_sha':app_sha, 'sdk_sha':sdk_sha}
 for name, repo, sha in [('app',ROOT,app_sha),('sdk',sdk_checkout,sdk_sha)]:
     archive = work/(name+'.tar')
     archive.write_bytes(git(repo,'archive','--format=tar',sha))
@@ -41,7 +42,7 @@ if count != 1:
     raise SystemExit('expected exactly one dependency override')
 manifest.write_text(text)
 (app/'.uzel-replay.json').write_text(json.dumps(context,indent=2)+'\n')
-env = dict(os.environ, CARGO_TARGET_DIR=str(work/'target'), CARGO_BUILD_JOBS='2',
+env = dict(metadata_env(), CARGO_BUILD_TARGET=target, CARGO_TARGET_DIR=str(work/'target'), CARGO_BUILD_JOBS='2',
            CARGO_NET_OFFLINE='true', PYTHONDONTWRITEBYTECODE='1')
 records=[]
 def command(args):
@@ -62,13 +63,13 @@ def normalized(packages):
     return [{k:v for k,v in p.items() if not (p['name']=='applecider' and k=='source')} for p in packages]
 if normalized(old) != normalized(new):
     raise SystemExit(f'unexpected dependency drift; evidence {work}')
-metadata=command(['cargo','+1.100.1','metadata','--offline','--locked','--format-version','1'])
+metadata=command(metadata_command(target))
 (work/'metadata.json').write_text(metadata)
-output=command(['cargo','+1.100.1','test','--offline','--locked','--test','host'])
+output=command(['cargo','+1.100.1','test','--offline','--locked','--test','host','--target',target])
 match=re.search(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;',output)
 if not match:
     raise SystemExit('nonzero host suite not observed')
-command(['cargo','+1.100.1','build','--offline','--locked','--example','e5'])
+command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--target',target])
 command(['python3','dev/run-host.py','--output',str(work/'e5')])
 command(['python3','dev/check-headless.py','--case','e5-runtime','--trace',str(work/'e5/e5.json'),'--raw',str(work/'e5/raw.json')])
 actual=json.loads((work/'e5/sdk-selection.json').read_text())

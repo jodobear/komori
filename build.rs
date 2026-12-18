@@ -15,6 +15,7 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed={path}");
     }
+    println!("cargo:rerun-if-env-changed=CARGO_BUILD_TARGET");
     let result = Command::new("python3")
         .arg("dev/host_binding.py")
         .output()

@@ -1,6 +1,7 @@
 """Verify Cargo's selected SDK and distinguish git checkout from archived replay."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -11,6 +12,35 @@ INPUTS = ['src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock',
 
 def run(args, cwd=ROOT):
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
+
+def native_target():
+    # Cargo supplies TARGET to build scripts; never substitute host for a foreign build.
+    version = run(['rustc', '+1.100.1', '-vV'])
+    hosts = [line[6:] for line in version.splitlines() if line.startswith('host: ')]
+    if len(hosts) != 1:
+        raise RuntimeError('rustc native host unavailable')
+    target = hosts[0]
+    for name in ['TARGET', 'CARGO_BUILD_TARGET']:
+        if os.environ.get(name, target) != target:
+            raise RuntimeError(f'{name} differs from supported native target {target}')
+    return target
+
+def metadata_command(target):
+    if target != native_target():
+        raise RuntimeError('metadata requires checked native target')
+    return ['cargo', '+1.100.1', 'metadata', '--offline', '--locked',
+            '--format-version', '1', '--filter-platform', target]
+
+def metadata_env():
+    env = dict(os.environ)
+    # Python closes inherited FDs. Do not pass stale jobserver descriptors to Cargo.
+    for name in ['CARGO_MAKEFLAGS', 'MAKEFLAGS', 'MFLAGS']:
+        env.pop(name, None)
+    return env
+
+def cargo_metadata(target):
+    return subprocess.check_output(metadata_command(target), cwd=ROOT,
+                                   env=metadata_env(), text=True).strip()
 
 def tree_digest(root):
     rows = [(str(p.relative_to(root)), hashlib.sha256(p.read_bytes()).hexdigest())
@@ -27,7 +57,8 @@ def binding():
             raise RuntimeError('not app git checkout or verified replay archive')
         context = {'mode': 'git-checkout'}
         revision = run(['git', 'rev-parse', 'HEAD'])
-    metadata = json.loads(run(['cargo', '+1.100.1', 'metadata', '--offline', '--locked', '--format-version', '1']))
+    target = native_target()
+    metadata = json.loads(cargo_metadata(target))
     root = metadata['resolve']['root']
     node = next(n for n in metadata['resolve']['nodes'] if n['id'] == root)
     selected = [d['pkg'] for d in node['deps'] if d['name'] == 'applecider']
@@ -54,7 +85,7 @@ def binding():
             raise RuntimeError('mutation SDK differs from selected baseline')
     inputs = {p: hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in INPUTS}
     git_inputs=run(['git','hash-object',*['src/lib.rs','examples/e5.rs','Cargo.toml','Cargo.lock','dev/run-host.py','build.rs']]).replace('\n',',')
-    return {'git_inputs':git_inputs,'revision': revision, 'context': context, 'sdk': sdk, 'inputs': inputs}
+    return {'target':target,'git_inputs':git_inputs,'revision': revision, 'context': context, 'sdk': sdk, 'inputs': inputs}
 
 if __name__ == '__main__':
     b = binding()

@@ -20,7 +20,10 @@ if actual['context']['mode'] == 'git-checkout' and git('status', '--porcelain'):
 revision = actual['revision']
 adapter = hashlib.sha256((ROOT / 'examples/e5.rs').read_bytes() + Path(__file__).read_bytes()).hexdigest()
 target = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target'))
-command = [str(target.resolve() / 'debug/examples/e5')]
+binary_root = target.resolve()
+if os.environ.get('CARGO_BUILD_TARGET'):
+    binary_root /= actual['target']
+command = [str(binary_root / 'debug/examples/e5')]
 # Build separately. Require binary newer than all source/lock inputs.
 inputs = [ROOT/'Cargo.lock', ROOT/'Cargo.toml', *ROOT.glob('src/**/*.rs'), *ROOT.glob('examples/**/*.rs')]
 if any(x.stat().st_mtime_ns > Path(command[0]).stat().st_mtime_ns for x in inputs):
