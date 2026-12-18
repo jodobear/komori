@@ -1,0 +1,34 @@
+# Scoped rank and retention acceptance
+
+Phase H, issue #1. Local slice from master c4c1294c3d95e0b5b3b2b480ca991d915b669282.
+
+Before implementation, acceptance requires public Host handles, original Alice/kind-0
+filter and SDK verified signed inputs. Preserve E5, checker files, fixture seals,
+SDK pin and lock. Trusted setup alone chooses per-grant event budget 1..8;
+existing bind keeps default 8. Invalid budget allocates no grant.
+
+Executable acceptance:
+
+- A1/R1 HIGH_42 and B1/R2 OLD_41 independently win at revision 1. Inspect
+  full public snapshots, callbacks and exact source lists. Before B input,
+  B remains empty at revision 0; no cross-sightings.
+- At budget 1, HIGH_42 then OLD_41 produces SDK refusal with unchanged revision
+  and cache. HIGH_42 then LOW_42 produces actual eviction and revision 2.
+  Each stops A1 with HistoryLost before delivery. Held and queued callbacks,
+  new reads and signed old-profile replay cannot succeed. B1 still progresses.
+  Revoke A1; independently open A2 empty, then deliver OLD_41 successfully.
+- Budget 8 positive control accepts HIGH_42 then OLD_41 without loss, retains
+  HIGH_42 winner and both authorized cache entries. No custom rank comparator.
+- Conflicting-ranks process records signed inputs, actual public snapshots,
+  callbacks and absence milestones. Normalize observed IDs/source bindings only.
+  Run unchanged dev/check-headless.py with trace and raw. Preserve failed journal,
+  checkout/source/binary binding. Separate narrower retention evidence from sealed
+  broader cases. No SDK-only replay counts as host execution.
+- Focused mutation removes loss stop, bypasses terminal delivery checks, or
+  suppresses B using A rank. Each must fail nonzero host regressions. Keep tests
+  and process check in CI. Run native fmt/clippy/tests/docs, E5 and unchanged
+  independent correlation controls on clean final commit.
+
+Unsupported sealed multi-author eviction/rank-forgetting/refused-EOSE schedules
+need wider authorized inputs and EOSE support. This slice grants neither. Rank
+capacity 16, socket allocation and general memory bounds remain unproved.
