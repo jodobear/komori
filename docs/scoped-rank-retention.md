@@ -47,3 +47,20 @@ swapped raw journal. No duplicate trace oracle. Existing summary runtime_binding
 remains E5; add per-case evidence without removing existing keys. Retain commands,
 metadata and failed journals. Run one exact local pinned archived SDK replay;
 parent owns final pinned/candidate replay and independent correlation.
+
+
+## Raw semantic correlation acceptance
+
+Forged input content with matching journal and unchanged clean trace passes sealed
+shape/trace checks alone. Retain that counterexample in `dev/test_sdk_replay.py`.
+Shared `sdk_replay_evidence.validate_case` must reject it for hosted and archived
+replays. Reuse unchanged sealed E5 helper and signed fixture/expectation sources.
+Rank correlation checks every scheduled raw field, actual callbacks, cache/source
+bytes, B absence, shutdown and independently derived trace. Strict JSON, scalar
+types, journal completion, binary/source/SDK identity remain mandatory.
+
+Run focused Python controls normal/-O before fresh builds. Hosted CI checks both
+actual processes; `dev/check-sdk` validates both archived processes through same
+owner. Synthetic positives/negatives establish checker sensitivity only. Parent
+owns final exact-commit native builds and pinned/candidate downstream replays.
+Unsupported wider retention schedules remain unsupported.

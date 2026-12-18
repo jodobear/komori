@@ -133,8 +133,9 @@ Additional SHA-256 inputs, Cargo package selection and archive context remain in
 keeps exact 34 records. Nonpanicking normalization preserves unexpected IDs;
 failure-only raw records preserve stale-success IDs/counts before assertions.
 Helper requires clean Git HEAD and matching Git lock. Use on committed pinned
-replay. Candidate archive replay has separate metadata/provenance/native tests
-and original trace check; no helper acceptance claim for path overrides.
+replay. Sealed helper CLI remains Git-checkout-only. Shared archive validator reuses its
+raw semantics under existing archive metadata/provenance binding. Helper CLI does
+not validate path overrides.
 
 
 ## Native offline metadata
@@ -186,7 +187,8 @@ unknown IDs/sources remain explicit. B absence snapshot precedes B signed input.
 Raw extra observations stay raw. Existing runner provides dirty-checkout rejection,
 compile/source/SDK binding, runtime watchdog and partial failed-run journal. Binding
 adds ranks adapter SHA-256 while original six Git blob fields remain compatible.
-Existing independent helper accepts E5 only; ranks still needs parent correlation.
+Existing sealed helper accepts E5 only. Shared `sdk_replay_evidence.py` now adds
+rank raw semantics and reuses E5 semantics for both hosted and archived evidence.
 
 Native retention regression runs each actual budget-1 refusal and eviction twice,
 with queued and held callback schedules. Captured output retains public signed
@@ -216,6 +218,26 @@ python3 -O dev/test_sdk_replay.py
 Synthetic controls bind both adapters and reject missing second trace, wrong
 scenario, swapped adapter evidence, revision/SDK/source/binary mismatches and
 missing/changed journals. Missing trace and misbinding also exercise nonzero
-process exits. These controls validate artifact identity, not trace behavior;
-unchanged `dev/check-headless.py` remains sole case oracle. Each runtime retains
+process exits. Controls retain forged-content raw with matching journal and unchanged clean
+trace as permanent regression. Shared validator checks sealed trace plus complete
+raw semantics for both cases. Unchanged `dev/check-headless.py` owns trace values;
+unchanged E5 helper owns E5 raw correlation, `rank_evidence.py` owns rank raw facts. Each runtime retains
 its own 10-second watchdog. Archive build/test target and lock controls unchanged.
+
+
+Hosted semantic evidence check, after genuine executions from clean committed
+checkout, with same target root used by runner:
+
+```sh
+python3 dev/sdk_replay_evidence.py --case e5-runtime --evidence /path/to/e5 --binary-root "$CARGO_TARGET_DIR"
+python3 dev/sdk_replay_evidence.py --case conflicting-ranks --evidence /path/to/ranks --binary-root "$CARGO_TARGET_DIR"
+```
+
+Repeat with `python3 -O`. CLI reuses existing Cargo selection/source binding and
+clean-checkout gate. Archived runner calls same validator with its checked archive
+binding. Validation never launches binaries. Exact callbacks, signed fixture
+bytes, snapshots, absence, lifecycle and derived trace must match, including extra
+records and forbidden sightings. Strict JSON rejects duplicate keys/nonfinite
+values; comparisons preserve boolean/integer distinction. Journal requires final
+newline; stderr must be empty. Both case processes still run independently.
+Offline agreement does not attest execution authenticity or signature verification.
