@@ -135,8 +135,9 @@ Adapter records every request/result/view/callback, queued/in-flight release,
 retirement, old-handle error and cleanup. Missing instrumentation cannot become
 empty arrays. Keep adapter provenance and raw observations beside normalized trace.
 
-Before runtime implementation, retain E5 unchanged and define independent
-fixtures/observations for these additional cases. No executable coverage yet:
+Before runtime implementation, retain E5 unchanged. Separate
+[executable acceptance](headless-acceptance.md) now defines independent
+fixtures/observations for cases below. Controls run; product coverage absent:
 
 - Give A and B conflicting Alice ranks. Evict A's winner bytes, replay older A
   candidate; check retained A rank, unaffected B result/rank/revision. Refused
@@ -151,7 +152,7 @@ fixtures/observations for these additional cases. No executable coverage yet:
 
 Remaining implementation decisions: SDK revision and supported public operations;
 headless authentication fixture; observation hooks and complete cache/diagnostic
-inspection; exact budget enforcement and scheduler; independent new-case oracle.
+inspection; exact budget enforcement and scheduler; runtime observation adapter.
 Any protocol projection later needs separate compatibility review, including
 RESOURCE identity mismatch and full offered-domain duties. This document and
 checker controls establish no conforming runtime, SDK parity or platform support.
