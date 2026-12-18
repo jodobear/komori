@@ -1,6 +1,7 @@
 # First headless caller contract
 
-H1, private Uzel issue #1. Specification only, before runtime implementation.
+H1, private Uzel issue #1. Contract for scripted host and future extensions.
+[Host replay](host-replay.md#limits-and-remaining-work) owns tested scope and gaps.
 [Grant acceptance](grant-acceptance.md) owns existing E5 scenario and literal
 trace expectations. Preserve checker, controls and CI unchanged. This contract
 adds implementation planning and separate future checks, not new protocol rules.
@@ -98,8 +99,8 @@ policy; first scripted schedule needs none.
 
 ## Bounded execution policy
 
-Uzel-only proposed first-run budgets below, not NAP defaults. Confirm public SDK
-can enforce them before runtime work; inability is blocker, not unlimited fallback.
+Uzel-only proposed first-run budgets below, not NAP defaults. Extensions must confirm public SDK
+can enforce each bound; inability is blocker, not unlimited fallback.
 Fixture runner records effective values and uses controlled time. These budgets
 apply to separate future cases, never change E5 expected trace.
 
@@ -129,15 +130,15 @@ python3 -O dev/check-grants.py --self-test
 ```
 
 Each currently expects 1 positive and 32 negative synthetic controls. Reuse this
-evidence with exact commit, checker hash, Python version and commands. For future
-observed E5 traces use documented `--trace` command only after adapter exists.
+evidence with exact commit, checker hash, Python version and commands. For
+observed E5 traces use the existing adapter and commands in host replay.
 Adapter records every request/result/view/callback, queued/in-flight release,
 retirement, old-handle error and cleanup. Missing instrumentation cannot become
 empty arrays. Keep adapter provenance and raw observations beside normalized trace.
 
-Before runtime implementation, retain E5 unchanged. Separate
+Retain E5 unchanged. Separate
 [executable acceptance](headless-acceptance.md) now defines independent
-fixtures/observations for cases below. Controls run; product coverage absent:
+fixtures/observations for cases below. Controls cover these contracts; runtime coverage follows the host replay scope:
 
 - Give A and B conflicting Alice ranks. Evict A's winner bytes, replay older A
   candidate; check retained A rank, unaffected B result/rank/revision. Refused
@@ -150,9 +151,8 @@ fixtures/observations for cases below. Controls run; product coverage absent:
   forbidden signer/network/file operations and reconnect after revoke. Observe
   denial without extra I/O or cross-grant diagnostics.
 
-Remaining implementation decisions: SDK revision and supported public operations;
-headless authentication fixture; observation hooks and complete cache/diagnostic
-inspection; exact budget enforcement and scheduler; runtime observation adapter.
+Remaining extensions follow the host replay gaps. Existing scripted setup,
+SDK selection, observations and budgets do not establish broader H1 coverage.
 Any protocol projection later needs separate compatibility review, including
 RESOURCE identity mismatch and full offered-domain duties. This document and
 checker controls establish no conforming runtime, SDK parity or platform support.

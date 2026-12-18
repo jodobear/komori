@@ -415,3 +415,124 @@ fn retention_budget_default_positive_and_invalid_admission() {
     let d = host.take_delivery(&a).unwrap().unwrap();
     host.deliver(d).unwrap();
 }
+
+#[test]
+fn retention_loss_preserves_populated_sibling_history() {
+    let f = fixtures();
+    let author = f["HIGH_42"]["pubkey"].as_str().unwrap();
+    let old = f["OLD_41"]["id"].as_str().unwrap();
+    let high = f["HIGH_42"]["id"].as_str().unwrap();
+    let mut host = Host::new(100);
+    let (a, pa) = host
+        .bind_with_event_budget("caller-a", "wss://r1.example/", author, 1)
+        .unwrap();
+    let (b, pb) = host.bind("caller-b", "wss://r2.example/", author).unwrap();
+    host.read(&a).unwrap();
+    host.read(&b).unwrap();
+    let ra = pa.request().unwrap();
+    let rb = pb.request().unwrap();
+
+    // B owns a rank and delivered callback before A changes anything.
+    rb.send(frame(&f["OLD_41"])).unwrap();
+    host.turn();
+    let d = host.take_delivery(&b).unwrap().unwrap();
+    assert_eq!(host.deliver(d).unwrap(), old);
+    let b_expected = serde_json::json!({
+        "results": [old], "cache": [[f["OLD_41"], ["wss://r2.example/"]]],
+        "current": old, "revision": 1, "diagnostics": [],
+        "source": "wss://r2.example/", "caller": "caller-b",
+        "pending_read": true, "queued_callbacks": 0, "terminal": null
+    });
+    let unchanged_b = |host: &Host| {
+        assert_eq!(
+            serde_json::to_value(host.snapshot(&b).unwrap()).unwrap(),
+            b_expected
+        );
+        assert_eq!(host.callbacks, 1);
+    };
+    unchanged_b(&host);
+
+    ra.send(Frame::new(b"bad").unwrap()).unwrap();
+    host.turn();
+    assert_eq!(
+        host.snapshot(&a).unwrap().diagnostics,
+        [Error::InvalidInput]
+    );
+    unchanged_b(&host);
+    ra.send(frame(&f["HIGH_42"])).unwrap();
+    host.turn();
+    let stale = host.take_delivery(&a).unwrap().unwrap();
+    assert_eq!(stale.event_id(), high);
+    unchanged_b(&host);
+
+    // Equal-time LOW_42 evicts HIGH_42 at budget 1, stopping A only.
+    ra.send(frame(&f["LOW_42"])).unwrap();
+    host.turn();
+    let lost = host.snapshot(&a).unwrap();
+    assert_eq!(lost.terminal, Some(Error::HistoryLost));
+    assert_eq!(lost.revision, 2);
+    assert_eq!(lost.current.as_deref(), f["LOW_42"]["id"].as_str());
+    assert_eq!(
+        serde_json::to_value(&lost.cache).unwrap(),
+        serde_json::json!([[f["LOW_42"], ["wss://r1.example/"]]])
+    );
+    assert_eq!(lost.diagnostics, [Error::InvalidInput]);
+    assert!(!lost.pending_read);
+    assert_eq!(lost.queued_callbacks, 0);
+    assert!(lost.results.is_empty());
+    unchanged_b(&host);
+    assert_eq!(host.deliver(stale), Err(Error::HistoryLost));
+    assert_eq!(ra.send(frame(&f["OLD_41"])), Err(Error::Revoked));
+    unchanged_b(&host);
+
+    host.revoke(&a).unwrap();
+    let (fresh, pf) = host
+        .bind_with_event_budget("caller-a", "wss://r1.example/", author, 1)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(host.snapshot(&fresh).unwrap()).unwrap(),
+        serde_json::json!({
+            "results": [], "cache": [], "current": null, "revision": 0,
+            "diagnostics": [], "source": "wss://r1.example/", "caller": "caller-a",
+            "pending_read": false, "queued_callbacks": 0, "terminal": null
+        })
+    );
+    unchanged_b(&host);
+    host.read(&fresh).unwrap();
+    let rf = pf.request().unwrap();
+    rf.send(frame(&f["OLD_41"])).unwrap();
+    host.turn();
+    // A2's fresh ingestion must not rewrite B's prior state either.
+    unchanged_b(&host);
+    let d = host.take_delivery(&fresh).unwrap().unwrap();
+    assert_eq!(host.deliver(d).unwrap(), old);
+    assert_eq!(host.snapshot(&fresh).unwrap().revision, 1);
+
+    rb.send(frame(&f["HIGH_42"])).unwrap();
+    host.turn();
+    let d = host.take_delivery(&b).unwrap().unwrap();
+    assert_eq!(host.deliver(d).unwrap(), high);
+    let mut progressed = b_expected;
+    progressed["current"] = Value::from(high);
+    progressed["revision"] = Value::from(2);
+    progressed["results"] = serde_json::json!([old, high]);
+    let mut cache = vec![
+        serde_json::json!([f["OLD_41"], ["wss://r2.example/"]]),
+        serde_json::json!([f["HIGH_42"], ["wss://r2.example/"]]),
+    ];
+    cache.sort_by(|a, b| a[0]["id"].as_str().cmp(&b[0]["id"].as_str()));
+    progressed["cache"] = Value::from(cache);
+    assert_eq!(
+        serde_json::to_value(host.snapshot(&b).unwrap()).unwrap(),
+        progressed
+    );
+    assert_eq!(host.callbacks, 3);
+    host.stop();
+    host.turn();
+    assert_eq!(host.active_grants(), 0);
+    assert_eq!(host.read(&b), Err(Error::Revoked));
+    assert_eq!(host.read(&fresh), Err(Error::Revoked));
+    assert_eq!(rb.send(frame(&f["OLD_41"])), Err(Error::Revoked));
+    assert_eq!(rf.send(frame(&f["HIGH_42"])), Err(Error::Revoked));
+    assert_eq!(host.callbacks, 3);
+}
