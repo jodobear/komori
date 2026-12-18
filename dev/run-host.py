@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Run built scripted host with external watchdog and exact revision binding."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--output', type=Path, required=True)
+a = p.parse_args()
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+if git('status', '--porcelain'):
+    raise SystemExit('dirty checkout: commit before evidence replay')
+revision = git('rev-parse', 'HEAD')
+adapter = hashlib.sha256((ROOT / 'examples/e5.rs').read_bytes() + Path(__file__).read_bytes()).hexdigest()
+target = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target'))
+command = [str(target.resolve() / 'debug/examples/e5')]
+# Build separately. Require binary newer than all source/lock inputs.
+inputs = [ROOT/'Cargo.lock', ROOT/'Cargo.toml', *ROOT.glob('src/**/*.rs'), *ROOT.glob('examples/**/*.rs')]
+if any(x.stat().st_mtime_ns > Path(command[0]).stat().st_mtime_ns for x in inputs):
+    raise SystemExit('binary older than source: rebuild locked example')
+a.output.mkdir(parents=True, exist_ok=True)
+if any(a.output.iterdir()):
+    raise SystemExit('evidence output must be empty; preserve previous replay')
+env = dict(os.environ, UZEL_RAW_JOURNAL=str(a.output.resolve()/'observations.jsonl'))
+try:
+    result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, timeout=10)
+except subprocess.TimeoutExpired as error:
+    (a.output/'runtime.stderr').write_bytes(error.stderr or b'')
+    raise SystemExit('external 10-second runtime watchdog expired; partial journal retained')
+(a.output/'runtime.stderr').write_bytes(result.stderr)
+if result.returncode:
+    raise SystemExit(f'host exited {result.returncode}; partial journal retained')
+if len(result.stdout) > 3*1024*1024 or result.stderr:
+    raise SystemExit('oversized output or unexpected stderr')
+data = json.loads(result.stdout)
+compiled_inputs = git('hash-object', 'src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock', 'dev/run-host.py', 'build.rs').replace('\n', ',')
+if data['build_inputs'] != compiled_inputs:
+    raise SystemExit('binary source binding mismatch: rebuild')
+if data['build_revision'] != revision:
+    raise SystemExit('binary revision mismatch: rebuild on current commit')
+raw = {'provenance': {'revision':revision, 'adapter':f'sha256:{adapter}', 'command':json.dumps(command), 'case':'e5-runtime'},
+       'observations':data['observations'], 'complete':True, 'truncated':False}
+a.output.mkdir(parents=True, exist_ok=True)
+(a.output/'raw.json').write_text(json.dumps(raw,indent=2)+'\n')
+(a.output/'e5.json').write_text(json.dumps(data['trace'],indent=2)+'\n')
+(a.output/'binding.json').write_text(json.dumps({'revision':revision,'adapter':adapter,'binary_sha256':hashlib.sha256(Path(command[0]).read_bytes()).hexdigest(),'watchdog_seconds':10},indent=2)+'\n')
+print(f'host observations written: {len(data["observations"])} raw, {len(data["trace"])} trace; revision {revision}')
