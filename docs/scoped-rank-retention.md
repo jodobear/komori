@@ -32,3 +32,18 @@ Executable acceptance:
 Unsupported sealed multi-author eviction/rank-forgetting/refused-EOSE schedules
 need wider authorized inputs and EOSE support. This slice grants neither. Rank
 capacity 16, socket allocation and general memory bounds remain unproved.
+
+## Archived SDK replay acceptance
+
+Follow-up to released 1c12e5e. Before runner edits, require both e5-runtime and
+conflicting-ranks from each archived app/SDK pair. Preserve E5 command/validation,
+positive native host count, native target, exact SDK selection and lock controls.
+Build both adapters in same isolated archive target. Each gets fresh evidence
+folder, unchanged case checker and actual source/binary/SDK/scenario binding.
+
+Offline executable controls must reject missing second trace, wrong scenario,
+swapped adapter/command, SDK/revision/source or binary mismatch, and missing or
+swapped raw journal. No duplicate trace oracle. Existing summary runtime_binding
+remains E5; add per-case evidence without removing existing keys. Retain commands,
+metadata and failed journals. Run one exact local pinned archived SDK replay;
+parent owns final pinned/candidate replay and independent correlation.
