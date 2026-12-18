@@ -32,8 +32,16 @@ python3 -O dev/check-grants.py --self-test
 python3 dev/check-grants.py --trace /path/to/observed.json
 ```
 
-`--trace` reads externally supplied JSON array of observation arrays. Exact fixed order and fixture labels required. Schema and literal expected observations in `EXPECTED` in [checker](../dev/check-grants.py). `view` fields are handle, visible result IDs, cached IDs, diagnostic source/event labels. Empty arrays mean complete observed absence, never missing instrumentation. Every request, result, view observation and callback must remain in trace. Unknown/extra/missing/reordered observations fail. Adapter may normalize grant/fixture/source labels only; it must not drop disallowed records. Fixed scenario order constrains this test schedule, not internal implementation.
+`--trace` reads externally supplied JSON array of observation arrays. Exact fixed order and fixture labels required. Schema and literal expected observations in `EXPECTED` in [checker](../dev/check-grants.py). `view` fields are handle, visible result IDs, cached IDs, diagnostic source/event labels. Empty arrays mean complete observed absence, never missing instrumentation. Legacy E5 trace has 18 fixed observations. It omits fresh A2 request; therefore it cannot represent complete runtime observations. Preserve every raw observation separately. Use stricter runtime expectation below for fresh admission. Unknown/extra/missing/reordered observations fail. Adapter may normalize grant/fixture/source labels only; it must not drop disallowed records. Fixed scenario order constrains this test schedule, not internal implementation.
 
 Use external observation hooks to record queued/inflight/release milestones. `retired` requires observed pending-work cancellation; `rejected` requires old-handle error. After both old releases, snapshot A2 and B1 through their public result/cache/diagnostic interfaces. Drain callbacks after stop before `clean`. Future adapter must document how each absence and cleanup is observed. Trace checker cannot prove adapter honesty, completeness, signature verification or app provenance.
 
 CI runs positive and negative synthetic controls under normal Python and `-O`. These controls check oracle sensitivity, including cache/diagnostic leaks and deleted milestones. They run no Uzel implementation. No adapter exists. Passing CI means checker controls pass; future app acceptance remains unimplemented. Do not count literal examples or self-tests as SDK parity or runtime evidence. Keep independent acceptance permanent when app execution arrives.
+
+
+## Pre-runtime acceptance
+
+[H1 executable acceptance](headless-acceptance.md) owns stricter E5 runtime
+expectation, extra-case inputs, evidence format, commands and remaining gaps.
+Original `EXPECTED`, checker controls and original CI step stay unchanged.
+Legacy 18 rows remain checker compatibility only. No runtime acceptance claim.

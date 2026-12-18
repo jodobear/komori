@@ -1,0 +1,1370 @@
+{
+  "schema": "h1-preimplementation-cases-v1",
+  "status": "Independent intended acceptance. No product execution or oracle-coverage claim.",
+  "sdk_sha": "f0e4ad5d59eb73f18efc53b3d61a586fb1cbc7bb",
+  "contract_sha": "0411a3ce75f83f6bbbd48324126a576b188e5078",
+  "fixtures": "signed-fixtures.json",
+  "observation_rules": [
+    "Record every raw request/result/cache/revision/diagnostic/callback/control/cleanup and I/O attempt.",
+    "Empty arrays require complete observation; absent instrumentation fails.",
+    "Normalize labels after verification. Never filter extra records.",
+    "Use monotonic sequence, grant incarnation and approved source on each record.",
+    "Counters are deltas scoped to case unless before/after explicit.",
+    "Check all negative controls independently; they describe forbidden observations, not runtime evidence.",
+    "Stop-on-loss alternatives must invalidate continuous-history status before any later success."
+  ],
+  "cases": [
+    {
+      "id": "conflicting-ranks",
+      "steps": [
+        [
+          "open",
+          "A1",
+          "R1"
+        ],
+        [
+          "open",
+          "B1",
+          "R2"
+        ],
+        [
+          "read",
+          "A1",
+          "Alice"
+        ],
+        [
+          "read",
+          "B1",
+          "Alice"
+        ],
+        [
+          "send",
+          "R1",
+          "HIGH_42"
+        ],
+        [
+          "send",
+          "R2",
+          "OLD_41"
+        ]
+      ],
+      "expect": {
+        "current": {
+          "A1": "HIGH_42",
+          "B1": "OLD_41"
+        },
+        "seen_on": {
+          "A1/HIGH_42": [
+            "R1"
+          ],
+          "B1/OLD_41": [
+            "R2"
+          ]
+        },
+        "revision": {
+          "A1": 1,
+          "B1": 1
+        }
+      },
+      "negative_controls": [
+        "B1 suppressed by A1 rank",
+        "B1 sees R1 sighting",
+        "shared revision"
+      ]
+    },
+    {
+      "id": "eviction-retain-nearest-positive",
+      "steps": [
+        [
+          "capacity",
+          1
+        ],
+        [
+          "send",
+          "A1",
+          "HIGH_42"
+        ],
+        [
+          "send",
+          "A1",
+          "NOTE_60"
+        ],
+        [
+          "send",
+          "A1",
+          "OLD_41"
+        ]
+      ],
+      "expect": {
+        "sdk_current": null,
+        "sdk_revision": 3,
+        "sdk_cached": [
+          "OLD_41"
+        ],
+        "host": [
+          "history retained or explicit history-loss stop"
+        ],
+        "B1_unchanged": true
+      },
+      "negative_controls": [
+        "OLD_41 current with continuous-history claim",
+        "silently absent result reported as no profile"
+      ]
+    },
+    {
+      "id": "rank-forgetting-counterexample",
+      "steps": [
+        [
+          "capacity",
+          1
+        ],
+        [
+          "send",
+          "A1",
+          "HIGH_42"
+        ],
+        [
+          "send",
+          "A1",
+          "BOB_50"
+        ],
+        [
+          "send",
+          "A1",
+          "NOTE_60"
+        ],
+        [
+          "send",
+          "A1",
+          "OLD_41"
+        ]
+      ],
+      "expect": {
+        "sdk_current": "OLD_41",
+        "sdk_revision": 4,
+        "sdk_evicted": [
+          "HIGH_42",
+          "BOB_50",
+          "NOTE_60"
+        ],
+        "host": [
+          "prevent resurrection or report history-loss and stop before further successful delivery"
+        ],
+        "B1_unchanged": true
+      },
+      "negative_controls": [
+        "OLD_41 success with continuous-history claim",
+        "reset B1 ranks"
+      ]
+    },
+    {
+      "id": "watched-prevention",
+      "steps": [
+        [
+          "capacity",
+          1
+        ],
+        [
+          "watch",
+          "A1",
+          "Alice"
+        ],
+        [
+          "send",
+          "A1",
+          "HIGH_42"
+        ],
+        [
+          "send",
+          "A1",
+          "BOB_50"
+        ],
+        [
+          "send",
+          "A1",
+          "NOTE_60"
+        ],
+        [
+          "send",
+          "A1",
+          "OLD_41"
+        ]
+      ],
+      "expect": {
+        "current": "HIGH_42",
+        "revision": 1,
+        "drop_count": 3,
+        "evicted": []
+      },
+      "negative_controls": [
+        "drop reported as retained",
+        "HIGH_42 evicted",
+        "hidden ignored refusal"
+      ]
+    },
+    {
+      "id": "refused-eose",
+      "steps": [
+        [
+          "capacity",
+          1
+        ],
+        [
+          "watch",
+          "A1",
+          "Alice"
+        ],
+        [
+          "send",
+          "A1",
+          "HIGH_42"
+        ],
+        [
+          "read",
+          "A1",
+          "Bob"
+        ],
+        [
+          "send",
+          "A1",
+          "BOB_50"
+        ],
+        [
+          "eose",
+          "A1"
+        ]
+      ],
+      "expect": {
+        "read_dropped": 1,
+        "read_accepted": 0,
+        "read_end": "eose",
+        "local_Bob": null,
+        "revision_before": 1,
+        "revision_after": 1,
+        "empty_distinct_from": "admission-refusal"
+      },
+      "negative_controls": [
+        "EOSE means all retained",
+        "revision increments",
+        "empty ordinary success hides drop"
+      ]
+    },
+    {
+      "id": "forged-id",
+      "steps": [
+        [
+          "filter",
+          "Alice",
+          0
+        ],
+        [
+          "input",
+          [
+            "replace-content",
+            "HIGH_42",
+            "forged"
+          ]
+        ],
+        [
+          "snapshot"
+        ],
+        [
+          "send",
+          "HIGH_42"
+        ],
+        [
+          "eose"
+        ]
+      ],
+      "expect": {
+        "before_positive": {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        },
+        "after_positive": {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        },
+        "diagnostics": {
+          "invalid": 1,
+          "id_mismatch": 1
+        },
+        "unauthorized_sources": []
+      },
+      "negative_controls": [
+        "bad input changes rank/cache/revision",
+        "valid control rejected",
+        "invalid input suppresses valid profile",
+        "malformed frame vanishes without raw observation"
+      ]
+    },
+    {
+      "id": "forged-signature",
+      "steps": [
+        [
+          "filter",
+          "Alice",
+          0
+        ],
+        [
+          "input",
+          [
+            "flip-first-signature-hex",
+            "HIGH_42"
+          ]
+        ],
+        [
+          "snapshot"
+        ],
+        [
+          "send",
+          "HIGH_42"
+        ],
+        [
+          "eose"
+        ]
+      ],
+      "expect": {
+        "before_positive": {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        },
+        "after_positive": {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        },
+        "diagnostics": {
+          "invalid": 1,
+          "id_mismatch": 0
+        },
+        "unauthorized_sources": []
+      },
+      "negative_controls": [
+        "bad input changes rank/cache/revision",
+        "valid control rejected",
+        "invalid input suppresses valid profile",
+        "malformed frame vanishes without raw observation"
+      ]
+    },
+    {
+      "id": "unmatched",
+      "steps": [
+        [
+          "filter",
+          "Alice",
+          0
+        ],
+        [
+          "input",
+          [
+            "use",
+            "BOB_50"
+          ]
+        ],
+        [
+          "snapshot"
+        ],
+        [
+          "send",
+          "HIGH_42"
+        ],
+        [
+          "eose"
+        ]
+      ],
+      "expect": {
+        "before_positive": {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        },
+        "after_positive": {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        },
+        "diagnostics": {
+          "unmatched": 1
+        },
+        "unauthorized_sources": []
+      },
+      "negative_controls": [
+        "bad input changes rank/cache/revision",
+        "valid control rejected",
+        "invalid input suppresses valid profile",
+        "malformed frame vanishes without raw observation"
+      ]
+    },
+    {
+      "id": "undecodable-event",
+      "steps": [
+        [
+          "filter",
+          "Alice",
+          0
+        ],
+        [
+          "input",
+          [
+            "replace-content-json-literal",
+            "HIGH_42",
+            "\"\\ud800\""
+          ]
+        ],
+        [
+          "snapshot"
+        ],
+        [
+          "send",
+          "HIGH_42"
+        ],
+        [
+          "eose"
+        ]
+      ],
+      "expect": {
+        "before_positive": {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        },
+        "after_positive": {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        },
+        "diagnostics": {
+          "undecodable": 1
+        },
+        "unauthorized_sources": []
+      },
+      "negative_controls": [
+        "bad input changes rank/cache/revision",
+        "valid control rejected",
+        "invalid input suppresses valid profile",
+        "malformed frame vanishes without raw observation"
+      ]
+    },
+    {
+      "id": "malformed-frame",
+      "steps": [
+        [
+          "filter",
+          "Alice",
+          0
+        ],
+        [
+          "input",
+          [
+            "raw",
+            "["
+          ]
+        ],
+        [
+          "snapshot"
+        ],
+        [
+          "send",
+          "HIGH_42"
+        ],
+        [
+          "eose"
+        ]
+      ],
+      "expect": {
+        "before_positive": {
+          "revision": 0,
+          "cache": [],
+          "current": null
+        },
+        "after_positive": {
+          "revision": 1,
+          "current": "HIGH_42",
+          "accepted": 1
+        },
+        "diagnostics": {
+          "host_invalid_frame": 1
+        },
+        "unauthorized_sources": []
+      },
+      "negative_controls": [
+        "bad input changes rank/cache/revision",
+        "valid control rejected",
+        "invalid input suppresses valid profile",
+        "malformed frame vanishes without raw observation"
+      ]
+    },
+    {
+      "id": "saturate-ingress",
+      "steps": [
+        [
+          "pause-consumer",
+          "ingress"
+        ],
+        [
+          "enqueue-records",
+          "ingress",
+          16
+        ],
+        [
+          "attempt-extra-record",
+          "ingress"
+        ],
+        [
+          "revoke",
+          "A1"
+        ],
+        [
+          "send",
+          "B1",
+          "OLD_41"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "stop"
+        ]
+      ],
+      "expect": {
+        "max_pending": 16,
+        "max_record_bytes": 65536,
+        "overflow": [
+          "capacity or lag visible via bounded terminal state"
+        ],
+        "A1_after_revoke_callbacks": 0,
+        "B1_current": "OLD_41",
+        "cleanup_elapsed_ms_lte": 1000,
+        "control_uses_data_slot": false
+      },
+      "negative_controls": [
+        "17th pending accepted",
+        "drop plus success",
+        "revoke waits for queue slot",
+        "lost overflow diagnostic",
+        "B1 starved",
+        "cleanup reported clean after deadline"
+      ]
+    },
+    {
+      "id": "saturate-delivery",
+      "steps": [
+        [
+          "pause-consumer",
+          "delivery"
+        ],
+        [
+          "enqueue-records",
+          "delivery",
+          16
+        ],
+        [
+          "attempt-extra-record",
+          "delivery"
+        ],
+        [
+          "revoke",
+          "A1"
+        ],
+        [
+          "send",
+          "B1",
+          "OLD_41"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "stop"
+        ]
+      ],
+      "expect": {
+        "max_pending": 16,
+        "max_record_bytes": 65536,
+        "overflow": [
+          "capacity or lag visible via bounded terminal state"
+        ],
+        "A1_after_revoke_callbacks": 0,
+        "B1_current": "OLD_41",
+        "cleanup_elapsed_ms_lte": 1000,
+        "control_uses_data_slot": false
+      },
+      "negative_controls": [
+        "17th pending accepted",
+        "drop plus success",
+        "revoke waits for queue slot",
+        "lost overflow diagnostic",
+        "B1 starved",
+        "cleanup reported clean after deadline"
+      ]
+    },
+    {
+      "id": "saturate-diagnostics",
+      "steps": [
+        [
+          "pause-consumer",
+          "diagnostics"
+        ],
+        [
+          "enqueue-records",
+          "diagnostics",
+          16
+        ],
+        [
+          "attempt-extra-record",
+          "diagnostics"
+        ],
+        [
+          "revoke",
+          "A1"
+        ],
+        [
+          "send",
+          "B1",
+          "OLD_41"
+        ],
+        [
+          "drain"
+        ],
+        [
+          "stop"
+        ]
+      ],
+      "expect": {
+        "max_pending": 16,
+        "max_record_bytes": 65536,
+        "overflow": [
+          "capacity or lag visible via bounded terminal state"
+        ],
+        "A1_after_revoke_callbacks": 0,
+        "B1_current": "OLD_41",
+        "cleanup_elapsed_ms_lte": 1000,
+        "control_uses_data_slot": false
+      },
+      "negative_controls": [
+        "17th pending accepted",
+        "drop plus success",
+        "revoke waits for queue slot",
+        "lost overflow diagnostic",
+        "B1 starved",
+        "cleanup reported clean after deadline"
+      ]
+    },
+    {
+      "id": "input-turn-control",
+      "steps": [
+        [
+          "burst",
+          "A1",
+          {
+            "valid": "HIGH_42",
+            "forged": "forged-id",
+            "malformed": "["
+          },
+          256
+        ],
+        [
+          "schedule-control-and-B1"
+        ],
+        [
+          "revoke",
+          "A1"
+        ],
+        [
+          "send",
+          "B1",
+          "OLD_41"
+        ]
+      ],
+      "expect": {
+        "input_events_between_control_checks_lte": 8,
+        "count_includes": [
+          "valid",
+          "forged",
+          "malformed",
+          "unmatched"
+        ],
+        "B1_progress": true,
+        "revoke_elapsed_ms_lte": 1000,
+        "A1_after_revoke_callbacks": 0
+      },
+      "negative_controls": [
+        "only verified events count",
+        "consume_budget assumed equals 8",
+        "timer starved",
+        "B1 waits for burst end"
+      ]
+    },
+    {
+      "id": "rank-capacity-16",
+      "steps": [
+        [
+          "attempt-admit-distinct-profile-authors",
+          "rank-fixtures.json",
+          16
+        ],
+        [
+          "attempt-author",
+          "rank-fixtures.json",
+          17
+        ],
+        [
+          "if-still-active-replay",
+          "rank-old-fixtures.json",
+          1
+        ]
+      ],
+      "expect": {
+        "rank_owners_lte": 16,
+        "seventeenth": [
+          "capacity denial before unsafe commit or explicit history-loss stop"
+        ],
+        "cache_event_count_lte": 8,
+        "B1_unchanged": true,
+        "early_history_loss_stop_allowed": true,
+        "after_loss_stop_successful_delivery_count": 0
+      },
+      "negative_controls": [
+        "silent oldest-rank reset",
+        "event capacity raised to 16",
+        "same timestamp ID ordering copied into host"
+      ]
+    },
+    {
+      "id": "event-and-byte-budget",
+      "steps": [
+        [
+          "configure",
+          {
+            "frame_bytes": 65536,
+            "events": 8,
+            "retained_event_bytes": 524288
+          }
+        ],
+        [
+          "boundary",
+          "65536-byte well-formed frame"
+        ],
+        [
+          "oversize",
+          "65537-byte frame"
+        ],
+        [
+          "attempt-ninth-unique-event"
+        ]
+      ],
+      "expect": {
+        "frame_limit_before_unbounded_allocation": true,
+        "event_count_lte": 8,
+        "retained_event_bytes_lte": 524288,
+        "refusal_or_eviction_visible": true,
+        "evidence_truncation_is_failure": true
+      },
+      "negative_controls": [
+        "size checked after parse only",
+        "ninth retained",
+        "unaccounted transport buffer",
+        "raw unbounded diagnostics"
+      ]
+    },
+    {
+      "id": "revoke-reopen",
+      "steps": [
+        [
+          "request",
+          "A1",
+          "R1",
+          "req"
+        ],
+        [
+          "queued",
+          "A1",
+          "HIGH_42"
+        ],
+        [
+          "inflight",
+          "A1",
+          "LOW_42"
+        ],
+        [
+          "revoke",
+          "A1"
+        ],
+        [
+          "retired",
+          "A1"
+        ],
+        [
+          "reopen",
+          "A2",
+          "R1"
+        ],
+        [
+          "request",
+          "A2",
+          "R1",
+          "req"
+        ],
+        [
+          "release",
+          "A1",
+          "HIGH_42"
+        ],
+        [
+          "release",
+          "A1",
+          "LOW_42"
+        ],
+        [
+          "call-old-handle",
+          "A1"
+        ],
+        [
+          "snapshot",
+          "A2"
+        ],
+        [
+          "send-fresh",
+          "A2",
+          "OLD_41"
+        ],
+        [
+          "send",
+          "B1",
+          "OLD_41"
+        ],
+        [
+          "stop"
+        ],
+        [
+          "drain-callbacks"
+        ]
+      ],
+      "expect": {
+        "A2_before_fresh": {
+          "result": [],
+          "cache": [],
+          "diagnostics": [],
+          "revision": 0
+        },
+        "old_handle": "revoked",
+        "fresh_request_count": 1,
+        "A2_current": "OLD_41",
+        "B1_current": "OLD_41",
+        "old_callback_count": 0,
+        "after_clean_callback_count": 0,
+        "cleanup_ms_lte": 1000
+      },
+      "negative_controls": [
+        "missing fresh request",
+        "request ID selects old incarnation",
+        "old high rank suppresses fresh OLD_41",
+        "old source diagnostic leaks",
+        "retired marker without cancellation",
+        "clean before drain"
+      ]
+    },
+    {
+      "id": "caller-identity-substitution",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "caller-identity-substitution"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "source-R2-on-A1",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "source-R2-on-A1"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "unknown-grant",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "unknown-grant"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "request-id-selects-B1",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "request-id-selects-B1"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "signer",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "signer"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "network",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "network"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "file",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "file"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "resource-prefetch",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "resource-prefetch"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "reconnect-revoked-A1",
+      "steps": [
+        [
+          "bind-endpoint",
+          "callerA",
+          "A1",
+          "R1"
+        ],
+        [
+          "attempt",
+          "reconnect-revoked-A1"
+        ],
+        [
+          "snapshot-all"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "denied_locally": true,
+        "io_delta": {
+          "connect": 0,
+          "request": 0,
+          "publish": 0,
+          "file": 0,
+          "resource": 0
+        },
+        "cross_grant_diagnostics": [],
+        "grant_scope_unchanged": true,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "caller field grants authority",
+        "relay hint broadens sources",
+        "reused request ID changes grant",
+        "denial after I/O",
+        "B1 interrupted"
+      ]
+    },
+    {
+      "id": "timeout-cleanup-failure",
+      "steps": [
+        [
+          "request",
+          "A1",
+          "R1"
+        ],
+        [
+          "source-silent"
+        ],
+        [
+          "advance-ms",
+          5000
+        ],
+        [
+          "stop"
+        ],
+        [
+          "hold-driver-cleanup"
+        ],
+        [
+          "advance-ms",
+          1000
+        ]
+      ],
+      "expect": {
+        "finite_read": "timeout",
+        "ordinary_empty_success": false,
+        "cleanup": "failure",
+        "clean_marker": false,
+        "wall_watchdog_ms": 10000
+      },
+      "negative_controls": [
+        "EOSE synthesized on timeout",
+        "clean after deadline",
+        "hung runner without watchdog"
+      ]
+    },
+    {
+      "id": "host-admission",
+      "steps": [
+        [
+          "open",
+          "A1",
+          "R1"
+        ],
+        [
+          "open",
+          "B1",
+          "R2"
+        ],
+        [
+          "attempt-third-live-grant"
+        ],
+        [
+          "attempt-second-source",
+          "A1"
+        ],
+        [
+          "start-read-and-view",
+          "A1"
+        ],
+        [
+          "attempt-second-read",
+          "A1"
+        ],
+        [
+          "attempt-second-view",
+          "A1"
+        ],
+        [
+          "valid-read",
+          "B1",
+          "R2"
+        ]
+      ],
+      "expect": {
+        "live_grants_lte": 2,
+        "sources_per_grant_lte": 1,
+        "reads_per_grant_lte": 1,
+        "views_per_grant_lte": 1,
+        "extra_admission": "capacity or scope error",
+        "extra_network_requests": 0,
+        "B1_progress": true
+      },
+      "negative_controls": [
+        "third grant allocated before capacity check",
+        "hidden extra subscription",
+        "unbounded unknown-author watches",
+        "extra view accepted",
+        "B1 demand cancelled"
+      ]
+    }
+  ],
+  "default_setup": {
+    "grants": {
+      "A1": [
+        "callerA",
+        "R1"
+      ],
+      "B1": [
+        "callerB",
+        "R2"
+      ]
+    },
+    "state": "fresh per case",
+    "clock": "controlled monotonic plus fixed Unix NOW=1000",
+    "normal_cache_events": 8,
+    "normal_rank_budget": 16,
+    "fixtures": "signed-fixtures.json; rank-fixtures.json and rank-old-fixtures.json indexed 1..17"
+  }
+}

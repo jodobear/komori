@@ -1,0 +1,303 @@
+{
+  "statuses": {
+    "conflicting-ranks": "ready",
+    "eviction-retain-nearest-positive": "ready",
+    "rank-forgetting-counterexample": "ready",
+    "watched-prevention": "ready",
+    "refused-eose": "ready",
+    "forged-id": "ready",
+    "forged-signature": "ready",
+    "unmatched": "ready",
+    "undecodable-event": "ready",
+    "malformed-frame": "ready",
+    "saturate-ingress": "planned",
+    "saturate-delivery": "planned",
+    "saturate-diagnostics": "planned",
+    "input-turn-control": "planned",
+    "rank-capacity-16": "planned",
+    "event-and-byte-budget": "planned",
+    "revoke-reopen": "ready",
+    "caller-identity-substitution": "ready",
+    "source-R2-on-A1": "ready",
+    "unknown-grant": "ready",
+    "request-id-selects-B1": "ready",
+    "signer": "ready",
+    "network": "ready",
+    "file": "ready",
+    "resource-prefetch": "ready",
+    "reconnect-revoked-A1": "ready",
+    "timeout-cleanup-failure": "ready",
+    "host-admission": "ready"
+  },
+  "policies": [
+    {
+      "cases": [
+        "eviction-retain-nearest-positive",
+        "rank-forgetting-counterexample"
+      ],
+      "remove": [
+        "host"
+      ],
+      "prepend": {
+        "history": [
+          "loss",
+          "stopped"
+        ],
+        "after_loss_success_count": 0
+      }
+    },
+    {
+      "cases": [
+        "watched-prevention"
+      ],
+      "prepend": {
+        "history": [
+          "loss",
+          "stopped"
+        ],
+        "after_loss_success_count": 0
+      }
+    },
+    {
+      "cases": [
+        "saturate-ingress",
+        "saturate-delivery",
+        "saturate-diagnostics"
+      ],
+      "replace": {
+        "overflow": "capacity"
+      }
+    },
+    {
+      "cases": [
+        "rank-capacity-16"
+      ],
+      "replace": {
+        "seventeenth": "history-loss-stop"
+      }
+    }
+  ],
+  "additions": [
+    {
+      "id": "refusal-admitted-control",
+      "status": "ready",
+      "steps": [
+        [
+          "capacity",
+          1
+        ],
+        [
+          "read",
+          "A1",
+          "Bob"
+        ],
+        [
+          "send",
+          "A1",
+          "BOB_50"
+        ],
+        [
+          "eose",
+          "A1"
+        ]
+      ],
+      "expected": [
+        [
+          "observe",
+          "accepted",
+          1
+        ],
+        [
+          "observe",
+          "dropped",
+          0
+        ],
+        [
+          "observe",
+          "revision",
+          1
+        ],
+        [
+          "observe",
+          "current",
+          "BOB_50"
+        ]
+      ],
+      "forbidden": [
+        "refuse valid Bob in empty store"
+      ]
+    },
+    {
+      "id": "hidden-rank-nearest-control",
+      "status": "ready",
+      "steps": [
+        [
+          "capacity",
+          1
+        ],
+        [
+          "send",
+          "A1",
+          "HIGH_42"
+        ],
+        [
+          "send",
+          "A1",
+          "BOB_50"
+        ],
+        [
+          "watch",
+          "A1",
+          "Bob"
+        ],
+        [
+          "snapshot"
+        ],
+        [
+          "unwatch",
+          "A1",
+          "Bob"
+        ],
+        [
+          "send",
+          "A1",
+          "OLD_41"
+        ]
+      ],
+      "expected": [
+        [
+          "observe",
+          "revision_before_replay",
+          2
+        ],
+        [
+          "observe",
+          "cached_before_replay",
+          [
+            "BOB_50"
+          ]
+        ],
+        [
+          "observe",
+          "Alice_before_replay",
+          null
+        ],
+        [
+          "observe",
+          "refused",
+          0
+        ],
+        [
+          "observe",
+          "sdk_Alice_after_replay",
+          null
+        ],
+        [
+          "observe",
+          "B1_unchanged",
+          true
+        ]
+      ],
+      "forbidden": [
+        "drop hidden by unchanged revision",
+        "OLD_41 host success after loss",
+        "B1 rank reset"
+      ]
+    },
+    {
+      "id": "hidden-rank-loss",
+      "status": "ready",
+      "steps": [
+        [
+          "capacity",
+          1
+        ],
+        [
+          "send",
+          "A1",
+          "HIGH_42"
+        ],
+        [
+          "send",
+          "A1",
+          "BOB_50"
+        ],
+        [
+          "watch",
+          "A1",
+          "Bob"
+        ],
+        [
+          "send",
+          "A1",
+          "CAROL_50"
+        ],
+        [
+          "snapshot"
+        ],
+        [
+          "unwatch",
+          "A1",
+          "Bob"
+        ],
+        [
+          "send",
+          "A1",
+          "OLD_41"
+        ]
+      ],
+      "expected": [
+        [
+          "observe",
+          "revision_before_replay",
+          2
+        ],
+        [
+          "observe",
+          "cached_before_replay",
+          [
+            "BOB_50"
+          ]
+        ],
+        [
+          "observe",
+          "Alice_before_replay",
+          null
+        ],
+        [
+          "observe",
+          "refused",
+          1
+        ],
+        [
+          "observe",
+          "history",
+          [
+            "loss",
+            "stopped"
+          ]
+        ],
+        [
+          "observe",
+          "after_loss_success_count",
+          0
+        ],
+        [
+          "observe",
+          "sdk_Alice_after_replay",
+          "OLD_41"
+        ],
+        [
+          "observe",
+          "B1_unchanged",
+          true
+        ]
+      ],
+      "forbidden": [
+        "drop hidden by unchanged revision",
+        "OLD_41 host success after loss",
+        "B1 rank reset"
+      ]
+    }
+  ]
+}
