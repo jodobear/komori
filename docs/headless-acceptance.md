@@ -28,9 +28,12 @@ All original 18 rows retain order. Missing, wrong, early/late or duplicate fresh
 request fails. Any extra row fails. Never remove observations to pass legacy E5.
 
 Extra cases use ordered arrays `['observe', field, value]`; field order and values
-live in `dev/headless/cases.json`. Inputs and independent requirements live in
-`h1-extra-cases.json`. These rows summarize scoped observations, not SDK return
-values or implementation calls. Numeric bound fields preserve preflight names;
+live in [cases.json](../dev/headless/cases.json). Inputs and independent
+requirements live in [h1-extra-cases.json](../dev/headless/h1-extra-cases.json). These rows summarize scoped observations, not SDK return
+values or implementation calls. Case stimuli come from matching preflight `steps`, or local case `steps`.
+Default setup and fixture labels remain preflight-owned. `sdk_*` observations
+require separate SDK replay, never continuing stopped host work.
+Numeric bound fields preserve preflight names;
 values report boundary probes on controlled schedule. Exact equality intentional.
 Different valid schedules need separately reviewed expectations, never auto-refresh.
 Before/after fields require snapshots at named milestones, not retrospective state.
@@ -47,17 +50,19 @@ for host-only records. Runner must document absence instrumentation, counters,
 source authenticity, raw-to-summary mapping and cleanup drain before integration.
 Checker validates evidence presence/structure, not authenticity or completeness.
 It cannot infer truthful absence from `complete=true`. Raw extras stay raw;
-summary extras fail. Adapter may normalize labels, never discard forbidden data.
+summary extras fail. Checker does not yet correlate raw payloads with summaries;
+independent adapter review remains required. Adapter may normalize labels, never discard forbidden data.
 
-Pinned inputs copied byte-for-byte from H2 preflight, except compact JSON layout.
-`inputs.json` hashes fixtures and case specs. Checker rejects corrupt/missing
+Preflight input files copied byte-for-byte from supplied H2 artifacts.
+[inputs.json](../dev/headless/inputs.json) hashes fixtures and case specs. Checker rejects corrupt/missing
 inputs. Signed labels are inputs only; future runtime must use SDK verified
- ingestion. Python does no signature verification. No handwritten rank comparator.
+ingestion. Python does no signature verification. No handwritten rank comparator.
 
 ## Cases and gaps
 
 `cases.json` lists runnable observation contracts, exact ordered expectations and
-focused forbidden values. It reuses 28 preflight groups plus refusal admission
+forbidden behaviors. Controls vary each expected leaf independently,
+including zero I/O counts, cache/source leaks, hidden drops and sibling state. It reuses 28 preflight groups plus refusal admission
 control and hidden-rank-loss pair. All have executable checker controls. None
 has Uzel execution. `ready` means observation contract defined for future adapter;
 `planned` means extra wire/allocation/scheduler instrumentation still required.
@@ -71,7 +76,8 @@ EOSE distinguishes drop from ordinary empty result; revision unchanged. Refusal
 control admits Bob into empty store. Hidden-rank-loss pair holds identical public
 revision/cache before replay, varies refused Carol, observes different SDK Alice
 winner. Host loss/stop required on refusal before later success. Nearest control
-without refusal retains history. No claim stock SDK preserves arbitrary ranks.
+without refusal retains SDK Alice cutoff. Both are isolated SDK replay
+observations; neither authorizes host delivery after eviction. No claim stock SDK preserves arbitrary ranks.
 
 Forged ID/signature, undecodable/malformed and unmatched cases require unchanged
 snapshot before valid positive input, then valid result and scoped diagnostics.
