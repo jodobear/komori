@@ -81,8 +81,11 @@ selection, source hashes and explicit archive context. Runtime raw evidence reta
 `binding.json` owns compiled revision and six Git blob inputs. Full selected-SDK
 context, SHA-256 inputs and archive digests live in `sdk-selection.json` and
 `summary.json`; metadata and command logs retain selection/build evidence. No fabricated
-git history in scratch. Real nonzero host suite, E5 run and unchanged checker
-must pass. Runtime alone has external 10-second watchdog; builds excluded.
+git history in scratch. Real nonzero host suite, E5 and conflicting-ranks runs and unchanged case checker
+must pass. Each adapter has separate trace, raw journal, source/SDK selection and
+binary binding. Summary keeps original E5 `runtime_binding`; additive
+`runtime_cases` records both scenarios. Replay rejects missing traces/journals,
+wrong scenario/adapter/command, source or binary mismatch before success. Runtime alone has external 10-second watchdog; builds excluded.
 Evidence under printed fresh directory. Parent reruns both on released app SHA.
 Never infer candidate parity from identical source or compilation alone.
 
@@ -201,3 +204,18 @@ broader author authority or EOSE support. Alice-only bound retains one rank owne
 16-rank saturation and general retained-rank guarantees remain unsupported. E5,
 fixture seals, all independent checkers, SDK pin and lock remain unchanged. CI keeps
 native tests, real conflicting-ranks checker and three focused mutation kills.
+
+
+Archived replay binding controls, no builds or network:
+
+```sh
+python3 dev/test_sdk_replay.py
+python3 -O dev/test_sdk_replay.py
+```
+
+Synthetic controls bind both adapters and reject missing second trace, wrong
+scenario, swapped adapter evidence, revision/SDK/source/binary mismatches and
+missing/changed journals. Missing trace and misbinding also exercise nonzero
+process exits. These controls validate artifact identity, not trace behavior;
+unchanged `dev/check-headless.py` remains sole case oracle. Each runtime retains
+its own 10-second watchdog. Archive build/test target and lock controls unchanged.
