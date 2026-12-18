@@ -99,8 +99,8 @@ policy; first scripted schedule needs none.
 
 ## Bounded execution policy
 
-Uzel-only proposed first-run budgets below, not NAP defaults. Confirm public SDK
-can enforce them before runtime work; inability is blocker, not unlimited fallback.
+Uzel-only proposed first-run budgets below, not NAP defaults. Extensions must confirm public SDK
+can enforce each bound; inability is blocker, not unlimited fallback.
 Fixture runner records effective values and uses controlled time. These budgets
 apply to separate future cases, never change E5 expected trace.
 
@@ -130,13 +130,13 @@ python3 -O dev/check-grants.py --self-test
 ```
 
 Each currently expects 1 positive and 32 negative synthetic controls. Reuse this
-evidence with exact commit, checker hash, Python version and commands. For future
-observed E5 traces use documented `--trace` command only after adapter exists.
+evidence with exact commit, checker hash, Python version and commands. For
+observed E5 traces use the existing adapter and commands in host replay.
 Adapter records every request/result/view/callback, queued/in-flight release,
 retirement, old-handle error and cleanup. Missing instrumentation cannot become
 empty arrays. Keep adapter provenance and raw observations beside normalized trace.
 
-Before runtime implementation, retain E5 unchanged. Separate
+Retain E5 unchanged. Separate
 [executable acceptance](headless-acceptance.md) now defines independent
 fixtures/observations for cases below. Controls cover these contracts; runtime coverage follows the host replay scope:
 

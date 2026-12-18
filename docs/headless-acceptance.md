@@ -77,7 +77,7 @@ structural checks. Normal and optimized CLI regressions preserve these failures.
 
 Preflight input files copied byte-for-byte from supplied H2 artifacts.
 [inputs.json](../dev/headless/inputs.json) hashes fixtures and case specs. Checker rejects corrupt/missing
-inputs. Signed labels are inputs only; future runtime must use SDK verified
+inputs. Signed labels are inputs only; runtime must use SDK verified
 ingestion. Python does no signature verification. No handwritten rank comparator.
 
 ## Cases and gaps
