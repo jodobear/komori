@@ -45,7 +45,7 @@ negative, bool, float, string and null measurements fail. Elapsed zero allowed.
 
 Exercised minima: one rank owner, cached event, event, retained byte, input between
 control checks and record byte. Host admission opens two grants, exercises one
-source/read/view per grant; measured counts require those minima. Queue probes
+source/read per grant and one A1 view; B1 read only. Measured counts require those minima. Queue probes
 explicitly fill 16 slots, so `max_pending` remains exactly 16. `max_record_bytes`
 is measured in 1..65536; fixtures need not fill each record. `wall_watchdog_ms`
 remains exact 10000 configuration. Limit values configure tests; observed fields

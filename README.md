@@ -1,7 +1,9 @@
 # applecider-uzel
 
-Planning only. See [development process and first caller checks](AGENTS.md).
+First read-only scripted Rust host. Host binds caller/source scope; per-grant SDK
+stores verify Alice profiles. Revoke cancels pending request and suppresses old
+callbacks. [Replay commands and gaps](docs/host-replay.md).
 
-[Future grant acceptance](docs/grant-acceptance.md) defines first headless scenario. `python3 dev/check-grants.py --self-test` checks synthetic oracle controls only. Runtime and trace-adapter coverage missing.
-
-[First headless caller contract](docs/headless-contract.md) records pinned draft compatibility, host policy and implementation gates. Specification only; runtime still absent.
+[Grant acceptance](docs/grant-acceptance.md), [headless contract](docs/headless-contract.md)
+and [independent acceptance](docs/headless-acceptance.md) retain unchanged synthetic
+controls. Runtime slice does not establish all H1 cases or platform support.
