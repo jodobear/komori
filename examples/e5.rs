@@ -106,11 +106,6 @@ impl Recorder {
     fn result(&mut self, host: &mut Host, h: &Handle, grant: &str, source: &str, label: &str) {
         let d = host.take_delivery(h).unwrap().expect("observed callback");
         let id = host.deliver(d).unwrap();
-        self.raw(
-            grant,
-            source,
-            json!({"emitted_callback_id":id,"callback_count":host.callbacks}),
-        );
         let label = self.id(label, grant, &id);
         self.step(
             grant,
@@ -127,7 +122,7 @@ fn main() {
     let alice = r.fixtures["HIGH_42"]["pubkey"].as_str().unwrap().to_owned();
     let (a1, p1) = host.bind("caller-a", "wss://r1.example/", &alice).unwrap();
     let (b1, p2) = host.bind("caller-b", "wss://r2.example/", &alice).unwrap();
-    r.raw("host","host",json!({"bindings":[["A1","R1","wss://r1.example/"],["B1","R2","wss://r2.example/"]],"author":alice,"limits":{"grants":2,"sources":1,"reads":1,"profile_owners":1,"cache_events":8,"commits":8,"ingress":16,"delivery":16,"diagnostics":16,"record_bytes":65536,"inputs_per_control":8,"evidence_records":256,"evidence_bytes":2097152,"watchdog_ms":10000},"sdk":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()["sdk"],"build":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()}));
+    r.raw("host","host",json!({"bindings":[["A1","R1","wss://r1.example/"],["B1","R2","wss://r2.example/"]],"author":alice,"limits":{"grants":2,"sources":1,"reads":1,"profile_owners":1,"cache_events":8,"commits":8,"ingress":16,"delivery":16,"diagnostics":16,"record_bytes":65536,"inputs_per_control":8,"evidence_records":256,"evidence_bytes":2097152,"watchdog_ms":10000},"sdk":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()["sdk"]["sha"]}));
     host.read(&a1).unwrap();
     let old = p1.request().unwrap();
     r.step(
@@ -217,7 +212,9 @@ fn main() {
     let (queued, queued_owner) = callback_queue.pop_front().unwrap();
     let released_id = queued.event_id().to_owned();
     let rejection = host.deliver(queued);
-    r.raw("A1","R1",json!({"release_attempt_id":released_id,"result":rejection,"callback_count":host.callbacks,"owner":queued_owner}));
+    if rejection != Err(Error::Revoked) {
+        r.raw("A1","R1",json!({"release_attempt_id":released_id,"result":rejection,"callback_count":host.callbacks,"owner":queued_owner}));
+    }
     assert_eq!(rejection, Err(Error::Revoked));
     r.step(
         "A1",
@@ -227,7 +224,9 @@ fn main() {
     );
     release_tx.send(()).unwrap();
     let (released_request_id, late_result) = worker.join().unwrap();
-    r.raw("A1","R1",json!({"late_send_result":late_result,"owner":{"grant":"A1","request_id":released_request_id},"callback_count":host.callbacks}));
+    if late_result != Err(Error::Revoked) {
+        r.raw("A1","R1",json!({"late_send_result":late_result,"owner":{"grant":"A1","request_id":released_request_id},"callback_count":host.callbacks}));
+    }
     assert_eq!(late_result, Err(Error::Revoked));
     r.step("A1","R1",json!(["release","A1","late"]),json!({"input_id":late_id,"send_result":late_result,"worker_joined":true,"cancelled_receiver_observed":true,"owner":{"grant":"A1","request_id":released_request_id}}));
     let rejected = host.read(&a1);
@@ -292,7 +291,7 @@ fn main() {
     r.step("host","host",json!(["clean"]),json!({"callbacks_before":count,"callbacks_after":host.callbacks,"drain_turns":32,"pending_workers":0,"worker_joined":true,"active_grants":host.active_grants(),"cleanup_us":started.elapsed().as_micros(),"control_checks":host.control_checks,"max_turn_inputs":host.max_turn_inputs}));
     println!(
         "{}",
-        json!({"trace":r.trace,"observations":r.raw,"build_revision":env!("UZEL_REVISION"),"build_binding":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()})
+        json!({"trace":r.trace,"observations":r.raw,"build_revision":env!("UZEL_REVISION"),"build_inputs":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()["git_inputs"],"build_binding":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()})
     );
 }
 

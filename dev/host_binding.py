@@ -53,7 +53,8 @@ def binding():
         if archive.exists() and sha != context['sdk_sha']:
             raise RuntimeError('mutation SDK differs from selected baseline')
     inputs = {p: hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in INPUTS}
-    return {'revision': revision, 'context': context, 'sdk': sdk, 'inputs': inputs}
+    git_inputs=run(['git','hash-object',*['src/lib.rs','examples/e5.rs','Cargo.toml','Cargo.lock','dev/run-host.py','build.rs']]).replace('\n',',')
+    return {'git_inputs':git_inputs,'revision': revision, 'context': context, 'sdk': sdk, 'inputs': inputs}
 
 if __name__ == '__main__':
     b = binding()

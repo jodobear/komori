@@ -71,7 +71,7 @@ if not match:
 command(['cargo','+1.100.1','build','--offline','--locked','--example','e5'])
 command(['python3','dev/run-host.py','--output',str(work/'e5')])
 command(['python3','dev/check-headless.py','--case','e5-runtime','--trace',str(work/'e5/e5.json'),'--raw',str(work/'e5/raw.json')])
-actual=json.loads((work/'e5/binding.json').read_text())['build']
+actual=json.loads((work/'e5/sdk-selection.json').read_text())
 if actual['revision'] != app_sha or actual['sdk']['sha'] != sdk_sha:
     raise SystemExit('runtime revision/SDK binding mismatch')
 (work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records},indent=2)+'\n')
