@@ -37,3 +37,15 @@ jobs:
         run: |
           python3 dev/run-host.py --output "$RUNNER_TEMP/uzel-e5"
           python3 dev/check-headless.py --case e5-runtime --trace "$RUNNER_TEMP/uzel-e5/e5.json" --raw "$RUNNER_TEMP/uzel-e5/raw.json"
+
+      - name: Independent correlation controls and pinned runtime evidence
+        env:
+          PYTHONDONTWRITEBYTECODE: 1
+        run: |
+          app_sha=$(git rev-parse HEAD)
+          sdk_sha=abca682bb9deedab0e4b907c29dbcd75ecc7df1c
+          mkdir -p "$RUNNER_TEMP/correlation-controls"
+          python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
+          python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
+          python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/uzel-e5"
+          python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/uzel-e5"

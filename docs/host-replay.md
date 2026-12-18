@@ -107,3 +107,28 @@ scheduler retains owner beside original delivery envelope. Adapter journals actu
 callback IDs/counts before normalization. Unknown IDs retain `unexpected:<id>`;
 unchanged oracle rejects them. Failed release assertions preserve attempts/counts
 in raw journal. No extra public API or independent checker added.
+
+## Independent correlation
+
+Adopted `dev/check-host-evidence.py` unchanged, SHA-256
+`87015c7b763b72362eb50b0142b86559d3fc65c74371d0ba7b04cf9ab85778f6`.
+Use full committed app SHA as `app_sha`, pin as `sdk_sha`, fresh scratch directory:
+
+```sh
+app_sha=$(git rev-parse HEAD)
+sdk_sha=abca682bb9deedab0e4b907c29dbcd75ecc7df1c
+mkdir -p "$TMPDIR/uzel-correlation-controls"
+python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/uzel-correlation-controls"
+python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/uzel-correlation-controls"
+python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence /path/to/pinned-replay
+python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence /path/to/pinned-replay
+```
+
+Binding retains actual runtime revision and original six compiled Git blob IDs.
+Additional SHA-256 inputs, Cargo package selection and archive context remain in
+`sdk-selection.json`. Raw SDK field is actual selected SHA. Successful replay
+keeps exact 34 records. Nonpanicking normalization preserves unexpected IDs;
+failure-only raw records preserve stale-success IDs/counts before assertions.
+Helper requires clean Git HEAD and matching Git lock. Use on committed pinned
+replay. Candidate archive replay has separate metadata/provenance/native tests
+and original trace check; no helper acceptance claim for path overrides.
