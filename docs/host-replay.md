@@ -260,7 +260,11 @@ approval. Callers submit `CallerCommand::Reconnect` or `Close` through host rout
 neither command accepts identity or approval claims. Keep coordinator mutable access
 in trusted host code. Endpoint capabilities alone do not authenticate a network peer.
 
-Allow alone creates no demand. First authorized reconnect creates one fresh grant
+Allow validates source and author together before changing approval. Sources must
+fit 256 bytes both raw and canonical; authors must be exactly 64 lowercase hex
+digits, using SDK `ProfileSlot::new`. Invalid fresh or replacement approval
+returns `InvalidBinding` unchanged. Host admission uses the same validation.
+Allow alone creates no demand or store. First authorized reconnect creates one fresh grant
 and bounded read. Repeated reconnect preserves that incarnation. Active allow,
 including identical approval, fails unchanged; remap requires suspend then fresh
 approval and reconnect. Deny and suspend clear approval, remove grant/store/watch,

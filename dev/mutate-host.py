@@ -11,6 +11,10 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('approval-author', 'ProfileSlot::new(author).map_err(|_| Error::InvalidBinding)?;', 'let _ = ProfileSlot::new(author);', 'approval_rejects_nonhex', 'src/lib.rs', 'coordinator'),
+    ('approval-canonical-length', 'if source.as_str().len() > 256 {', 'if false {', 'reject_oversize_canonical_source_without_replacing_approval', 'src/lib.rs', 'coordinator'),
+    ('approval-raw-length', 'if source.len() > 256 || author.len() != 64 {', 'if author.len() != 64 {', 'approval_rejects_source_bounds', 'src/lib.rs', 'coordinator'),
+
     ('desktop-refusal-clock', 'let advanced = self.advance(clock());', 'let advanced = if result.is_ok() { self.advance(clock()) } else { Ok(false) };', 'refused_', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
     ('lifecycle-clock', 'self.host.advance(now)', 'let _ = now; Ok(())', 'coordinator_clock', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-permission', 'let approval = state.approval.as_ref().ok_or(Error::Revoked)?;', 'let approval = state.approval.clone().unwrap_or(Approval { source: "wss://r1.example/".into(), author: "aa".repeat(32) });', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),

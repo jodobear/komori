@@ -238,3 +238,214 @@ fn coordinator_clock_timeout_suppresses_work_preserves_sibling_and_recovers() {
         assert_eq!(host.active_grants(), 0);
     }
 }
+
+use applecider_uzel::lifecycle::{Endpoint, Phase};
+fn approval_pair(h: &Coordinator, e: &Endpoint) -> Option<(String, String)> {
+    h.approval(e)
+        .unwrap()
+        .map(|a| (a.source.clone(), a.author.clone()))
+}
+fn invalid_case(author: &str, source: &str, replacement: bool) {
+    let mut h = Coordinator::new(100);
+    let a = h.register("a").unwrap();
+    let b = h.register("b").unwrap();
+    h.decide(&b, signed_allow("wss://r2.example/")).unwrap();
+    let pb = h.command(&b, CallerCommand::Reconnect).unwrap().unwrap();
+    let rb = pb.request().unwrap();
+    assert_eq!(pb.request().err(), Some(Error::PeerClosed));
+    if replacement {
+        h.decide(&a, allow()).unwrap();
+    }
+    let before = approval_pair(&h, &a);
+    let phase = h.phase(&a).unwrap();
+    let sibling = clock_state(&h, &b);
+    let result = h.decide(
+        &a,
+        Decision::Allow {
+            source: source.into(),
+            author: author.into(),
+        },
+    );
+    let after = approval_pair(&h, &a);
+    let after_phase = h.phase(&a).unwrap();
+    // Observe decision, authority and sibling state before reconnecting.
+    assert_eq!(h.active_grants(), 1);
+    assert!(h.snapshot(&a).unwrap().is_none());
+    assert_eq!(clock_state(&h, &b), sibling);
+    assert_eq!(pb.request().err(), Some(Error::PeerClosed));
+    let reconnect = h.command(&a, CallerCommand::Reconnect);
+    let reconnect_result = match &reconnect {
+        Ok(Some(_)) => "peer",
+        Ok(None) => "none",
+        Err(Error::InvalidBinding) => "InvalidBinding",
+        Err(Error::Revoked) => "Revoked",
+        Err(_) => "other error",
+    };
+    println!(
+        "replacement={replacement} author={author:?} source={source:?} decision={result:?} before={before:?} after={after:?} phase={phase:?}->{after_phase:?} reconnect={reconnect_result} grants={}",
+        h.active_grants()
+    );
+    if result == Err(Error::InvalidBinding) {
+        if replacement {
+            let p = reconnect.unwrap().unwrap();
+            let _r = p.request().unwrap();
+            assert_eq!(p.request().err(), Some(Error::PeerClosed));
+            assert_eq!(h.active_grants(), 2);
+        } else {
+            assert!(matches!(reconnect, Err(Error::Revoked)));
+            assert_eq!(h.active_grants(), 1);
+        }
+    } else {
+        assert!(matches!(reconnect, Err(Error::InvalidBinding)));
+        assert_eq!(h.active_grants(), 1);
+    }
+    rb.send(signed_frame("HIGH_42")).unwrap();
+    h.turn();
+    let d = h.take_delivery(&b).unwrap().unwrap();
+    h.deliver(d).unwrap();
+    assert_eq!(h.snapshot(&b).unwrap().unwrap().results.len(), 1);
+    assert_eq!(h.phase(&b).unwrap(), Phase::Active);
+    println!("sibling delivered=1; no unexpected request; pre-reconnect grant count=1");
+    assert_eq!(
+        (result, after, after_phase),
+        (Err(Error::InvalidBinding), before, phase)
+    );
+}
+#[test]
+fn approval_rejects_nonhex_fresh() {
+    invalid_case(&"z".repeat(64), "wss://r1.example/", false)
+}
+#[test]
+fn approval_rejects_nonhex_replacement() {
+    invalid_case(&"z".repeat(64), "wss://r1.example/", true)
+}
+#[test]
+fn approval_rejects_uppercase_fresh() {
+    invalid_case(&"A".repeat(64), "wss://r1.example/", false)
+}
+#[test]
+fn approval_rejects_uppercase_replacement() {
+    invalid_case(&"A".repeat(64), "wss://r1.example/", true)
+}
+#[test]
+fn approval_rejects_wrong_length_and_source() {
+    for replacement in [false, true] {
+        for author in ["a".repeat(63), "a".repeat(65)] {
+            invalid_case(&author, "wss://r1.example/", replacement)
+        }
+        invalid_case(&"a".repeat(64), "invalid source", replacement);
+    }
+}
+#[test]
+fn approval_lowercase_phase_deny_suspend_reconnect() {
+    let mut h = Coordinator::new(100);
+    let a = h.register("a").unwrap();
+    assert_eq!(h.phase(&a).unwrap(), Phase::Waiting);
+    h.decide(&a, allow()).unwrap();
+    assert_eq!(h.phase(&a).unwrap(), Phase::Approved);
+    assert_eq!(h.active_grants(), 0);
+    assert!(h.snapshot(&a).unwrap().is_none());
+    assert_eq!(
+        approval_pair(&h, &a),
+        Some(("wss://r1.example/".into(), "a".repeat(64)))
+    );
+    let p = h.command(&a, CallerCommand::Reconnect).unwrap().unwrap();
+    let old = p.request().unwrap();
+    assert_eq!(p.request().err(), Some(Error::PeerClosed));
+    assert_eq!(h.phase(&a).unwrap(), Phase::Active);
+    let before = approval_pair(&h, &a);
+    assert_eq!(
+        h.decide(
+            &a,
+            Decision::Allow {
+                source: "wss://other.example/".into(),
+                author: "z".repeat(64)
+            }
+        ),
+        Err(Error::Revoked)
+    );
+    assert_eq!(approval_pair(&h, &a), before);
+    assert_eq!(h.active_grants(), 1);
+    h.decide(&a, Decision::Deny).unwrap();
+    assert_eq!(h.phase(&a).unwrap(), Phase::Denied);
+    assert_eq!(old.send(Frame::new(b"{}").unwrap()), Err(Error::Revoked));
+    assert_eq!(h.active_grants(), 0);
+    h.decide(&a, allow()).unwrap();
+    let p = h.command(&a, CallerCommand::Reconnect).unwrap().unwrap();
+    let old = p.request().unwrap();
+    h.suspend(&a).unwrap();
+    assert_eq!(h.phase(&a).unwrap(), Phase::Suspended);
+    assert!(approval_pair(&h, &a).is_none());
+    assert_eq!(old.send(Frame::new(b"{}").unwrap()), Err(Error::Revoked));
+    assert_eq!(h.active_grants(), 0);
+    assert!(matches!(
+        h.command(&a, CallerCommand::Reconnect),
+        Err(Error::Revoked)
+    ));
+    h.decide(&a, allow()).unwrap();
+    let p = h.command(&a, CallerCommand::Reconnect).unwrap().unwrap();
+    let _fresh = p.request().unwrap();
+    assert_eq!(h.phase(&a).unwrap(), Phase::Active);
+    assert_eq!(h.active_grants(), 1);
+}
+
+fn source_allow(source: String) -> Decision {
+    Decision::Allow {
+        source,
+        author: "aa".repeat(32),
+    }
+}
+
+#[test]
+fn within_canonical_limit() {
+    let mut h = Coordinator::new(100);
+    let ep = h.register("alice").unwrap();
+    let src = format!("wss://a?{}", "x".repeat(247));
+    assert_eq!(src.len(), 255);
+    h.decide(&ep, source_allow(src)).unwrap();
+    assert_eq!(h.approval(&ep).unwrap().unwrap().source.len(), 256);
+    assert!(h.command(&ep, CallerCommand::Reconnect).unwrap().is_some());
+    assert_eq!(h.active_grants(), 1);
+}
+#[test]
+fn reject_oversize_canonical_source_without_replacing_approval() {
+    let mut h = Coordinator::new(100);
+    let ep = h.register("alice").unwrap();
+    h.decide(&ep, source_allow("wss://before.example/".into()))
+        .unwrap();
+    let src = format!("wss://a?{}", "x".repeat(248));
+    assert_eq!(src.len(), 256);
+    let result = h.decide(&ep, source_allow(src));
+    let current = h.approval(&ep).unwrap().unwrap().source.clone();
+    assert_eq!(h.phase(&ep).unwrap(), Phase::Approved);
+    assert_eq!(h.active_grants(), 0);
+    let connect = h
+        .command(&ep, CallerCommand::Reconnect)
+        .map(|p| p.is_some());
+    println!(
+        "decision={result:?} stored length={} reconnect={connect:?} grant count={}",
+        current.len(),
+        h.active_grants()
+    );
+    assert_eq!(result, Err(Error::InvalidBinding));
+    assert_eq!(current, "wss://before.example/");
+    assert_eq!(connect, Ok(true));
+}
+
+#[test]
+fn approval_rejects_source_bounds_fresh_and_replacement() {
+    for replacement in [false, true] {
+        // Normalization adds a slash before the query.
+        invalid_case(
+            &"a".repeat(64),
+            &format!("wss://a?{}", "x".repeat(248)),
+            replacement,
+        );
+        // Normalization removes the default port, but raw input is still bounded.
+        invalid_case(
+            &"a".repeat(64),
+            &format!("wss://a:443/?{}", "x".repeat(244)),
+            replacement,
+        );
+    }
+}

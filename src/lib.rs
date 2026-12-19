@@ -5,6 +5,7 @@
 pub mod lifecycle;
 
 use applecider::event::VerifiedEvent;
+use applecider::profile::ProfileSlot;
 use applecider::relay::RelayIdentity;
 use applecider::store::{EventStore, ProfileView};
 use applecider::streams::{BoxStream, Capacity};
@@ -18,6 +19,20 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
+
+// Approval and grant admission share the SDK's exact author spelling rule.
+// Validate both URL representations before authority, store or demand exists.
+fn validate_binding(source: &str, author: &str) -> Result<RelayIdentity, Error> {
+    if source.len() > 256 || author.len() != 64 {
+        return Err(Error::InvalidBinding);
+    }
+    let source = RelayIdentity::try_new(source).map_err(|_| Error::InvalidBinding)?;
+    if source.as_str().len() > 256 {
+        return Err(Error::InvalidBinding);
+    }
+    ProfileSlot::new(author).map_err(|_| Error::InvalidBinding)?;
+    Ok(source)
+}
 
 pub const RECORD_BYTES: usize = 65_536;
 pub const QUEUE_RECORDS: usize = 16;
@@ -196,10 +211,10 @@ impl Host {
         if self.grants.len() >= 2 {
             return Err(Error::Capacity);
         }
-        if caller.is_empty() || caller.len() > 64 || source.len() > 256 || author.len() != 64 {
+        if caller.is_empty() || caller.len() > 64 {
             return Err(Error::InvalidBinding);
         }
-        let source = RelayIdentity::try_new(source).map_err(|_| Error::InvalidBinding)?;
+        let source = validate_binding(source, author)?;
         let mut store = EventStore::new()
             .with_event_capacity(Capacity::new(event_budget).expect("validated nonzero budget"));
         let profile = store

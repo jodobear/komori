@@ -536,3 +536,39 @@ fn retention_loss_preserves_populated_sibling_history() {
     assert_eq!(rf.send(frame(&f["HIGH_42"])), Err(Error::Revoked));
     assert_eq!(host.callbacks, 3);
 }
+
+#[test]
+fn binding_validates_author_and_source_before_admission() {
+    let mut host = Host::new(100);
+    let author = "a".repeat(64);
+    for bad in [
+        "z".repeat(64),
+        "A".repeat(64),
+        "a".repeat(63),
+        "a".repeat(65),
+    ] {
+        assert!(matches!(
+            host.bind("a", "wss://r1.example/", &bad),
+            Err(Error::InvalidBinding)
+        ));
+        assert_eq!(host.active_grants(), 0);
+    }
+    for source in [
+        "invalid source".into(),
+        format!("wss://a?{}", "x".repeat(248)),
+        format!("wss://a:443/?{}", "x".repeat(244)),
+    ] {
+        assert!(matches!(
+            host.bind("a", &source, &author),
+            Err(Error::InvalidBinding)
+        ));
+        assert_eq!(host.active_grants(), 0);
+    }
+    let (handle, peer) = host
+        .bind("a", &format!("wss://a?{}", "x".repeat(247)), &author)
+        .unwrap();
+    assert_eq!(host.active_grants(), 1);
+    assert_eq!(peer.request().err(), Some(Error::PeerClosed));
+    host.read(&handle).unwrap();
+    assert!(peer.request().is_ok());
+}
