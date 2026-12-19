@@ -69,7 +69,7 @@ its own HIGH_42. This regression is native test evidence, not another H1 adapter
 Wire fragmentation, real socket allocation, broad author/rank saturation and
 separate H1 cases remain planned. Native lifecycle commands and signed-burst
 regressions are described below. OS lifecycle integration remains unsupported. No SDK driver or real-network support claim. No browser/NAP conformance claim.
-No independent acceptance until parent replay, correlation, review and hosted CI.
+Acceptance requires downstream replay, correlation, independent review and hosted CI.
 
 ## Exact SDK downstream replay
 
@@ -94,7 +94,7 @@ must pass. Each adapter has separate trace, raw journal, source/SDK selection an
 binary binding. Summary keeps original E5 `runtime_binding`; additive
 `runtime_cases` records both scenarios. Replay rejects missing traces/journals,
 wrong scenario/adapter/command, source or binary mismatch before success. Runtime alone has external 10-second watchdog; builds excluded.
-Evidence under printed fresh directory. Parent reruns both on released app SHA.
+Evidence under printed fresh directory. Run both against the same released app SHA.
 Never infer candidate parity from identical source or compilation alone.
 
 Targeted mutations remove incarnation match, original filter, endpoint owner,
@@ -268,6 +268,26 @@ drop pending and queued work. Held delivery and old sender still reach original
 `Host` checks and fail after replacement. Close is terminal for endpoint; stop is
 terminal for coordinator. Two slots remain bounded across repeated renewal.
 
+Trusted owner must drive `Coordinator::advance(now)` with absolute monotonic elapsed
+`Duration` since host's zero epoch. Time starts at zero; reads receive five-second
+deadlines relative to last supplied time. Advance to current time before starting
+new reads and at timer wakeups. The coordinator starts no timer or clock task.
+`turn()` pumps input at last supplied time, without advancing it. Equal-time advance
+is valid and pumps one bounded turn; backward time fails unchanged with `InvalidInput`.
+Advance checks deadlines before processing queued frames and returns only after
+that turn's effects. Hold mutable coordinator access in trusted host code; caller
+commands carry no time. Driver must schedule advances while peers stay silent,
+alongside bounded input turns during bursts. No wall-clock scheduling guarantee.
+
+At timeout, pending receiver and queued callbacks drop; late sender returns `Revoked`,
+held delivery returns `Timeout`. Committed cache/results remain in terminal snapshot;
+slot and approval remain until explicit suspend, close or stop. Reconnect alone
+preserves terminal incarnation. Recovery requires suspend, fresh approval, reconnect.
+Coordinator regressions cover silent reads immediately before/at five seconds,
+backward rejection, queued/held/input suppression, later-start sibling progress and
+recovery deadlines measured from advanced time. Existing signed-burst tests still
+exercise `Host` directly. OS timer/cancellation integration remains a desktop gate.
+
 Test-only `examples/lifecycle.rs` routes trusted local JSONL commands to coordinator,
 retains actual request/delivery objects, logs actual admissions and successful
 callbacks. JSON channel labels are test routing, never authentication. No public
@@ -279,14 +299,15 @@ From clean committed checkout, with fresh output paths:
 ```sh
 export TMPDIR=$HOME/.cache/tmp TMP=$HOME/.cache/tmp TEMP=$HOME/.cache/tmp
 export PYTHONDONTWRITEBYTECODE=1 CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true
-export CARGO_TARGET_DIR=$TMPDIR/applecider-coordination/i1-uzel-host/target
+lifecycle_run=$(mktemp -d "$TMPDIR/uzel-lifecycle.XXXXXXXX")
+export CARGO_TARGET_DIR="$lifecycle_run/target"
 cargo +1.100.1 build --offline --locked --examples
 cargo +1.100.1 test --offline --locked --test lifecycle --test coordinator
 python3 dev/lifecycle/setup_controls.py --output-root "$TMPDIR"
 python3 dev/lifecycle/controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$TMPDIR"
 python3 dev/lifecycle/check_contract_controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$TMPDIR"
-python3 dev/run-lifecycle.py --output "$TMPDIR/uzel-lifecycle-fresh"
-python3 dev/mutate-host.py lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow incarnation
+python3 dev/run-lifecycle.py --output "$lifecycle_run/evidence"
+python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow incarnation
 ```
 
 Runner uses existing Cargo/source/SDK binding, requires clean revision and newer
@@ -305,5 +326,5 @@ same-source/remap rejection, fresh ranks, sibling progress, repeated renewal and
 terminal close/stop. Signed-ready bursts exercise existing eight-input turn budget
 and explicit virtual-clock deadlines. These checks prove no scheduler preemption,
 OS suspend, GUI, browser, real socket transport, total allocator bound or general
-multi-author rank behavior. Parent owns paired SDK replay, independent adapter/
-evidence review and hosted CI. Offline hashes and JSON cannot attest execution.
+multi-author rank behavior. Acceptance requires paired SDK replay, independent
+adapter/evidence review and hosted CI. Offline hashes and JSON cannot attest execution.
