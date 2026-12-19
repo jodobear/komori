@@ -44,7 +44,15 @@ def mutate(text, old, new, name):
     return text.replace(old, new, 1)
 
 
+CANCELLATION = 'test tests::refused_cancellation_advances_sibling_deadline_and_discards_stale_work'
+APPROVAL = 'test tests::refused_approval_advances_sibling_nearest_control'
+
+
 def selected_failed(log, selected):
+    if selected == 'refused_':
+        rows = log.splitlines()
+        return (CANCELLATION + ' ... FAILED' in rows and
+                APPROVAL + ' ... ok' in rows)
     return any(selected in match.group(1).split('::')[-1]
                for match in re.finditer(r'^test (\S+) \.\.\. FAILED$', log, re.MULTILINE))
 
@@ -65,6 +73,15 @@ if sys.argv[1:] == ['--self-test']:
         ('test result: FAILED. 0 passed; 0 failed', False),
     ]:
         if selected_failed(log, 'target') != expected:
+            raise AssertionError(log)
+    for cancel, approve, expected in [
+        ('FAILED', 'ok', True),
+        ('ok', 'FAILED', False),
+        ('FAILED', 'FAILED', False),
+        ('FAILED', 'ignored', False),
+    ]:
+        log = f'{CANCELLATION} ... {cancel}\n{APPROVAL} ... {approve}\n'
+        if selected_failed(log, 'refused_') != expected:
             raise AssertionError(log)
     print('mutation controls passed')
     raise SystemExit(0)
