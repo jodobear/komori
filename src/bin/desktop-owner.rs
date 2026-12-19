@@ -162,10 +162,13 @@ impl Owner {
         if result.is_ok() && matches!(command.verb, Verb::Deny | Verb::Suspend | Verb::Close) {
             self.sources[i] = None;
         }
+        // Even refused cancellation must advance sibling deadlines. Preserve
+        // cancellation-before-pump order and report the original refusal.
+        let advanced = self.advance(clock());
         if let Err(e) = result {
             return (Some(e.to_string()), vec![]);
         }
-        if let Err(e) = self.advance(clock()) {
+        if let Err(e) = advanced {
             return (Some(e.to_string()), vec![]);
         }
         match self.execute(command, clock) {
@@ -613,6 +616,59 @@ mod tests {
         assert!(o.stopped);
         assert_eq!(o.coordinator.active_grants(), 0);
         assert!(o.coordinator.approval(&o.endpoints[0]).unwrap().is_none());
+    }
+    fn refused_command_advances_sibling(verb: &[u8]) {
+        let mut o = Owner::new();
+        cmd(&mut o, b"close A\n", 0);
+        cmd(&mut o, b"approve B\n", 0);
+        cmd(&mut o, b"reconnect B\n", 0);
+        cmd(&mut o, b"next B\n", 0);
+        let before = o.coordinator.snapshot(&o.endpoints[1]).unwrap().unwrap();
+        let bytes = serde_json::to_vec(&o.fixtures["LOW_42"]).unwrap();
+        let source = o.sources[1].as_ref().unwrap();
+        source.request.send(Frame::new(&bytes).unwrap()).unwrap();
+        o.coordinator.turn();
+        let held = o
+            .coordinator
+            .take_delivery(&o.endpoints[1])
+            .unwrap()
+            .unwrap();
+        assert_eq!(cmd(&mut o, verb, 4999).0, Some("Revoked".into()));
+        let near = o.coordinator.snapshot(&o.endpoints[1]).unwrap().unwrap();
+        assert!(near.pending_read);
+        assert_eq!(near.terminal, None);
+        o.sources[1]
+            .as_ref()
+            .unwrap()
+            .request
+            .send(Frame::new(&bytes).unwrap())
+            .unwrap();
+        assert_eq!(cmd(&mut o, verb, 5000).0, Some("Revoked".into()));
+        let after = o.coordinator.snapshot(&o.endpoints[1]).unwrap().unwrap();
+        assert_eq!(o.now, Duration::from_millis(5000));
+        assert_eq!(after.terminal, Some(Error::Timeout));
+        assert!(!after.pending_read);
+        assert_eq!(after.revision, near.revision);
+        assert_eq!(after.results, before.results);
+        assert_eq!(o.coordinator.deliver(held), Err(Error::Timeout));
+        assert_eq!(
+            o.sources[1]
+                .as_ref()
+                .unwrap()
+                .request
+                .send(Frame::new(&bytes).unwrap()),
+            Err(Error::Revoked)
+        );
+        assert_eq!(cmd(&mut o, verb, 6000).0, Some("Revoked".into()));
+        assert_eq!(o.now, Duration::from_secs(6));
+    }
+    #[test]
+    fn refused_cancellation_advances_sibling_deadline_and_discards_stale_work() {
+        refused_command_advances_sibling(b"deny A\n");
+    }
+    #[test]
+    fn refused_approval_advances_sibling_nearest_control() {
+        refused_command_advances_sibling(b"approve A\n");
     }
     struct Blocked;
     impl Write for Blocked {
