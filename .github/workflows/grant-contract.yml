@@ -97,3 +97,15 @@ jobs:
               if p.name in ['binding.json', 'result.json', 'cleanup.json']:
                   print(str(p.relative_to(root)), p.read_text())
           PYLOG
+
+  qt-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install Qt build dependencies
+        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev cmake make g++
+      - name: Build shell and check pure protocol controls
+        run: |
+          mkdir -p "$HOME/.cache/tmp"
+          python3 dev/check-qt.py --output "$RUNNER_TEMP/uzel-qt"
+          python3 dev/mutate-qt.py --output "$RUNNER_TEMP/uzel-qt-mutants"
