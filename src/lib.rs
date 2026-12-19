@@ -2,6 +2,8 @@
 //! Trusted host setup owns bindings and clock. Callers receive opaque handles.
 #![forbid(unsafe_code)]
 
+pub mod lifecycle;
+
 use applecider::event::VerifiedEvent;
 use applecider::relay::RelayIdentity;
 use applecider::store::{EventStore, ProfileView};

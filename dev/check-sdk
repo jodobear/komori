@@ -70,7 +70,10 @@ output=command(['cargo','+1.100.1','test','--offline','--locked','--test','host'
 match=re.search(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;',output)
 if not match:
     raise SystemExit('nonzero host suite not observed')
-command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--example','ranks','--target',target])
+lifecycle_tests=command(['cargo','+1.100.1','test','--offline','--locked','--test','lifecycle','--test','coordinator','--target',target])
+if len(re.findall(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;', lifecycle_tests)) != 2:
+    raise SystemExit('nonzero lifecycle/coordinator suites not observed')
+command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--example','ranks','--example','lifecycle','--target',target])
 compiled=command(['python3','dev/host_binding.py'])
 expected=json.loads(next(line.removeprefix('UZEL_BINDING=') for line in compiled.splitlines() if line.startswith('UZEL_BINDING=')))
 if expected['revision'] != app_sha or expected['sdk']['sha'] != sdk_sha or expected['context'] != context or expected['target'] != target:
@@ -85,5 +88,9 @@ command(['python3','dev/run-host.py','--case','conflicting-ranks','--output',str
 command(['python3','dev/check-headless.py','--case','conflicting-ranks','--trace',str(work/'ranks/conflicting-ranks.json'),'--raw',str(work/'ranks/raw.json')])
 runtime_cases={case:validate_case(work/example,case,app,work/'target'/target,expected)
                for case,example,_ in CASES}
-(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases},indent=2)+'\n')
-print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; evidence {work}',flush=True)
+command(['python3','dev/run-lifecycle.py','--output',str(work/'lifecycle')])
+lifecycle_record=json.loads((work/'lifecycle/binding.json').read_text())
+if lifecycle_record['runtime_binding'] != expected:
+    raise SystemExit('lifecycle archived source/SDK binding mismatch')
+(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases,'lifecycle':lifecycle_record},indent=2)+'\n')
+print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; lifecycle; evidence {work}',flush=True)
