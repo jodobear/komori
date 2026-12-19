@@ -51,7 +51,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: 1
         run: |
           app_sha=$(git rev-parse HEAD)
-          sdk_sha=b9dc76288f42b118eef95df5af4643796bc4edff
+          sdk_sha=ebe2537611fb8b756941edcdc61f6e154f3cc821
           mkdir -p "$RUNNER_TEMP/correlation-controls"
           python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
           python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
