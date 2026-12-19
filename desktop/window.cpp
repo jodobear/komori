@@ -53,6 +53,7 @@ Window::Window(const QString &backend) {
         phases[i] = label("Awaiting backend", panel); layout->addWidget(phases[i]);
         auto *controls = new QHBoxLayout;
         auto *host = new QGroupBox("Host authority", panel);
+        host->setMinimumHeight(180);
         auto *hostLayout = new QVBoxLayout(host);
         auto *caller = new QGroupBox("Caller lifecycle", panel);
         auto *callerLayout = new QVBoxLayout(caller);
@@ -66,7 +67,7 @@ Window::Window(const QString &backend) {
         button(layout, "Next signed fixture", QString("Ctrl+%1").arg(i + 1), "next " + slot.toLatin1() + "\n");
         details[i] = label("No current snapshot", panel);
         details[i]->setStyleSheet("font-family: monospace; font-size: 12px;");
-        details[i]->setMinimumHeight(112); layout->addWidget(details[i]);
+        details[i]->setMinimumHeight(72); layout->addWidget(details[i]);
         columns->addWidget(panel);
     }
     root->addLayout(columns);
