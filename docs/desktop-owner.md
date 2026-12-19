@@ -25,3 +25,18 @@ OS termination; graceful shutdown requires quit or EOF. No descendant is spawned
 Independent frozen nine-case checker, source review, integrated immutable replays,
 SDK pair, hosted CI and actual Qt lifecycle remain parent gates. This slice makes
 no GUI, live relay, OS suspend, hostile caller or total allocator claim.
+
+Run permanent checks with `cargo +1.100.1 test --offline --locked --bin
+desktop-owner --test desktop_owner`, then shared native checks. Pipe tests launch
+only the compiled backend through owned private pipes, retain actual output,
+require bounded graceful exit and kill/reap on test failure. Timeout tests keep
+input open, including partial command bytes; committed profiles survive expiry.
+Released Coordinator/Host tests retain exact virtual deadlines and stale aliases.
+
+Output queue holds at most sixteen records, each at most 16 KiB. Nonblocking
+writes retain partial offsets. No output progress for 200 ms fails with
+`OutputBlocked`; final output also has an absolute 200 ms drain budget. Failed
+output stops Coordinator before nonzero exit, reports stderr error where writable.
+A blocked pipe can prevent final JSON receipt. Input queue overflow emits final
+`QueueFull` and exits 2. Admission sample older than 20 ms after public admission
+stops authority, reports `ClockSampleExpired`, exits 2. No implicit retry.
