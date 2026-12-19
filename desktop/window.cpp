@@ -30,7 +30,8 @@ Window::Window(const QString &backend) {
         "QPushButton:focus { border: 3px solid #fbd38d; }"
         "QPushButton:pressed { background: #466e94; }");
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(20, 14, 20, 14);
+    root->setContentsMargins(20, 10, 20, 10);
+    root->setSpacing(4);
     auto *title = label("Uzel desktop panels", this);
     title->setStyleSheet("font-size: 26px; font-weight: bold;"); root->addWidget(title);
     root->addWidget(label("Trusted host controls. Scripted signed sources; no live relay connection.", this));
@@ -67,7 +68,10 @@ Window::Window(const QString &backend) {
         button(layout, "Next signed fixture", QString("Ctrl+%1").arg(i + 1), "next " + slot.toLatin1() + "\n");
         details[i] = label("No current snapshot", panel);
         details[i]->setStyleSheet("font-family: monospace; font-size: 12px;");
-        details[i]->setMinimumHeight(72); layout->addWidget(details[i]);
+        details[i]->ensurePolished();
+        // panelText has six lines; reserve their actual styled font height.
+        details[i]->setMinimumHeight(details[i]->fontMetrics().lineSpacing() * 6);
+        layout->addWidget(details[i]);
         columns->addWidget(panel);
     }
     root->addLayout(columns);

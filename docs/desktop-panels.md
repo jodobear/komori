@@ -27,10 +27,11 @@ python3 dev/mutate-qt.py --output "$TMPDIR/uzel-qt-mutants-fresh"
 ```
 
 Each output must be fresh, outside checkout; builds use at most two jobs.
+The hosted `qt-core` job runs these build/protocol checks without launching GUI.
 The check records source/tool/build/binary hashes. It never executes shell or
 backend. Native Rust and existing Python gates remain required separately.
 
-## Runtime contract, pending isolated proof
+## Runtime contract
 
 Shell accepts exactly `--backend ABSOLUTE_EXECUTABLE`. Trusted executable runs
 without extra arguments or shell interpretation. Host approve/deny/suspend use
@@ -83,5 +84,8 @@ reapproval/reconnect and terminal close, autonomous timeout, F12, window close
 and SIGINT. Check actual rendered status, backend observations, normal child
 exit and complete disposal. Suspend means the explicit host grant action only.
 Synthetic protocol/QtCore tests cannot establish GUI or OS suspend acceptance.
-The earlier private launcher has unresolved window-ownership and reap findings;
-its earlier results do not satisfy these gates.
+Earlier private launcher results failed ownership/reap checks; do not reuse them
+as acceptance. Fresh proofs must bind the real shell, backend, display and reaping.
+
+Host controls reserve their full height. Panel details reserve six styled font
+lines so the terminal and diagnostics rows remain visible at the default size.
