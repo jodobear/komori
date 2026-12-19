@@ -11,6 +11,10 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('lifecycle-permission', 'let approval = state.approval.as_ref().ok_or(Error::Revoked)?;', 'let approval = state.approval.clone().unwrap_or(Approval { source: "wss://r1.example/".into(), author: "aa".repeat(32) });', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
+    ('lifecycle-deny', 'Decision::Deny => self.invalidate(i)', 'Decision::Deny => Ok(())', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
+    ('lifecycle-suspend', 'self.invalidate(i)\n    }', 'Ok(())\n    }', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
+    ('lifecycle-active-allow', 'if self.endpoints[i].incarnation.is_some() {', 'if false {', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
     ('loss-stop', 'matches!(error, Error::HistoryLost | Error::Capacity)', 'matches!(error, Error::Capacity)', 'retention_loss'),
     ('success-after-loss', 'if let Some(e) = self.grants[i].terminal', 'if let Some(e) = self.grants[i].terminal.filter(|e| *e != Error::HistoryLost)', 'retention_loss'),
     ('cross-grant-suppression', 'count += 1;', 'count += 1; if g.caller == "caller-b" { continue; }', 'conflicting_ranks'),
@@ -33,20 +37,21 @@ if unknown:
 identity=binding()
 revision=identity['revision']
 archive=subprocess.check_output(['git','archive','--format=tar',revision],cwd=ROOT)
-for name, old, new, selected in MUTANTS:
+for name, old, new, selected, *location in MUTANTS:
     if len(sys.argv)>1 and name not in sys.argv[1:]:
         continue
     copy=run_dir/name
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(copy,filter='data')
     (copy/'.uzel-replay.json').write_text(json.dumps({'mode':'mutation-archive','app_sha':revision,'sdk_sha':identity['sdk']['sha'],'mutation':name}))
-    path=copy/'src/lib.rs'
+    source, suite = location or ['src/lib.rs', 'host']
+    path=copy/source
     text=path.read_text()
     if old not in text:
         raise SystemExit(f'mutation anchor absent: {name}')
     path.write_text(text.replace(old,new))
     env=dict(os.environ, CARGO_TARGET_DIR=str(run_dir/(name+'-target')), CARGO_BUILD_JOBS='2', CARGO_NET_OFFLINE='true')
-    result=subprocess.run(['cargo','+1.100.1','test','--offline','--locked','--test','host',selected],cwd=copy,env=env,capture_output=True,text=True)
+    result=subprocess.run(['cargo','+1.100.1','test','--offline','--locked','--test',suite,selected],cwd=copy,env=env,capture_output=True,text=True)
     log=result.stdout+result.stderr
     (run_dir/(name+'.log')).write_text(log)
     if result.returncode == 0 or 'test result: FAILED' not in log or '0 passed; 0 failed' in log:

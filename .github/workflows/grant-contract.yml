@@ -68,3 +68,14 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: python3 dev/mutate-host.py loss-stop success-after-loss cross-grant-suppression
+
+      - name: Frozen lifecycle controls and real native replay
+        run: |
+          python3 dev/lifecycle/setup_controls.py --output-root "$RUNNER_TEMP"
+          python3 dev/lifecycle/controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$RUNNER_TEMP"
+          python3 dev/lifecycle/check_contract_controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$RUNNER_TEMP"
+          python3 dev/run-lifecycle.py --output "$RUNNER_TEMP/uzel-lifecycle"
+      - name: Lifecycle permission and stale capability mutations
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 dev/mutate-host.py lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow incarnation
