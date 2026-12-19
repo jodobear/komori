@@ -5,6 +5,7 @@ from pathlib import Path
 import json
 import tarfile
 import io
+import re
 import sys
 from host_binding import binding
 import subprocess
@@ -20,18 +21,54 @@ MUTANTS = [
     ('lifecycle-permission', 'let approval = state.approval.as_ref().ok_or(Error::Revoked)?;', 'let approval = state.approval.clone().unwrap_or(Approval { source: "wss://r1.example/".into(), author: "aa".repeat(32) });', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-deny', 'Decision::Deny => self.invalidate(i)', 'Decision::Deny => Ok(())', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-suspend', 'self.invalidate(i)\n    }', 'Ok(())\n    }', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
-    ('lifecycle-active-allow', 'if self.endpoints[i].incarnation.is_some() {', 'if false {', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
+    ('lifecycle-active-allow', 'if self.endpoints[i].incarnation.is_some() {\n                    return Err(Error::Revoked);', 'if false {\n                    return Err(Error::Revoked);', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
+    ('lifecycle-active-reconnect', 'if self.endpoints[i].incarnation.is_some() {\n            return Ok(None);', 'if false {\n            return Ok(None);', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
     ('loss-stop', 'matches!(error, Error::HistoryLost | Error::Capacity)', 'matches!(error, Error::Capacity)', 'retention_loss'),
     ('success-after-loss', 'if let Some(e) = self.grants[i].terminal', 'if let Some(e) = self.grants[i].terminal.filter(|e| *e != Error::HistoryLost)', 'retention_loss'),
     ('cross-grant-suppression', 'count += 1;', 'count += 1; if g.caller == "caller-b" { continue; }', 'conflicting_ranks'),
     ('incarnation', 'g.id == h.id', 'true', 'revoke_cancels_pending'),
     ('original-filter', '!filter.matches(&event)', 'false', 'forged_unmatched'),
     ('endpoint-owner', '!Rc::ptr_eq(&self.owner, &h.owner)', 'false', 'same_numeric_id'),
-    ('overflow', 'p.overflow.load(Ordering::SeqCst)', 'false', 'overflow'),
+    ('overflow', '.is_some_and(|p| p.overflow.load(Ordering::SeqCst))\n        {\n            return Err(Error::Capacity);', '.is_some_and(|p| false)\n        {\n            return Err(Error::Capacity);', 'overflow_invalidates_already_queued_delivery_before_next_turn'),
+    ('overflow-turn', '.is_some_and(|p| p.overflow.load(Ordering::SeqCst))\n            {\n                g.fail(Error::Capacity);', '.is_some_and(|p| false)\n            {\n                g.fail(Error::Capacity);', 'overflow_stops_before_success_positive_full_queue_remains_bounded'),
     ('deadline-overflow', '.checked_add(Duration::from_secs(5))', '.checked_add(Duration::ZERO)', 'deadline_overflow'),
     ('peer-disconnected', 'TrySendError::Disconnected(_) => Error::PeerClosed', 'TrySendError::Disconnected(_) => Error::Capacity', 'disconnected_admission'),
     ('commit-ceiling', 'g.commits >= 8', 'false', 'commit_budget'),
 ]
+
+
+def mutate(text, old, new, name):
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f'mutation anchor count for {name}: {count}; expected 1')
+    return text.replace(old, new, 1)
+
+
+def selected_failed(log, selected):
+    return any(selected in match.group(1).split('::')[-1]
+               for match in re.finditer(r'^test (\S+) \.\.\. FAILED$', log, re.MULTILINE))
+
+
+if sys.argv[1:] == ['--self-test']:
+    if mutate('abc', 'b', 'x', 'control') != 'axc':
+        raise AssertionError('single anchor unchanged')
+    for text in ('abc', 'aa'):
+        try:
+            mutate(text, 'a' if text == 'aa' else 'z', 'x', 'control')
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError('missing or duplicate anchor accepted')
+    for log, expected in [
+        ('test tests::target ... FAILED', True),
+        ('test tests::other ... FAILED', False),
+        ('test result: FAILED. 0 passed; 0 failed', False),
+    ]:
+        if selected_failed(log, 'target') != expected:
+            raise AssertionError(log)
+    print('mutation controls passed')
+    raise SystemExit(0)
+
 base = Path(os.environ['UZEL_MUTATION_ROOT']) if 'UZEL_MUTATION_ROOT' in os.environ else Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
 base.mkdir(parents=True, exist_ok=True)
 run_dir=Path(tempfile.mkdtemp(prefix='run-',dir=base))
@@ -53,13 +90,11 @@ for name, old, new, selected, *location in MUTANTS:
     source, suite, *kind = location or ['src/lib.rs', 'host']
     path=copy/source
     text=path.read_text()
-    if old not in text:
-        raise SystemExit(f'mutation anchor absent: {name}')
-    path.write_text(text.replace(old,new))
+    path.write_text(mutate(text, old, new, name))
     env=dict(os.environ, CARGO_TARGET_DIR=str(run_dir/(name+'-target')), CARGO_BUILD_JOBS='2', CARGO_NET_OFFLINE='true')
     result=subprocess.run(['cargo','+1.100.1','test','--offline','--locked',kind[0] if kind else '--test',suite,selected],cwd=copy,env=env,capture_output=True,text=True)
     log=result.stdout+result.stderr
     (run_dir/(name+'.log')).write_text(log)
-    if result.returncode == 0 or 'test result: FAILED' not in log or '0 passed; 0 failed' in log:
+    if result.returncode != 101 or not selected_failed(result.stdout, selected):
         raise SystemExit(f'mutant survived or failed before tests: {name}; see {run_dir}')
     print(f'killed {name}: regression failed; evidence {run_dir}', flush=True)

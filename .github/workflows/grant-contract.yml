@@ -30,6 +30,7 @@ jobs:
         run: |
           python3 dev/test_sdk_replay.py
           python3 -O dev/test_sdk_replay.py
+          python3 dev/mutate-host.py --self-test
           python3 dev/test_host_binding.py
           python3 -O dev/test_host_binding.py
           cargo +1.100.1 fmt --check
@@ -67,7 +68,7 @@ jobs:
       - name: Loss and cross-grant regression sensitivity
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py loss-stop success-after-loss cross-grant-suppression
+        run: python3 dev/mutate-host.py loss-stop success-after-loss cross-grant-suppression overflow overflow-turn
 
       - name: Frozen lifecycle controls and real native replay
         run: |
@@ -78,7 +79,7 @@ jobs:
       - name: Lifecycle clock, permission and stale capability mutations
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow incarnation desktop-refusal-clock
+        run: python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow lifecycle-active-reconnect incarnation desktop-refusal-clock
 
       - name: Desktop inert controls and nine real private-pipe cases
         run: |
