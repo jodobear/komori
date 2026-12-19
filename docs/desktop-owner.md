@@ -73,3 +73,22 @@ Native regression checks immediately before/at expiry, held callback and stale
 sender. python3 dev/mutate-host.py desktop-refusal-clock restores erroneous
 success-only clock gate and must fail regression while nearest refused
 approval control passes. Source/runner changes require rebuilding and rebinding.
+
+## Saved observations
+
+Live and saved desktop evidence use one frozen case driver for expected rows,
+command/EOF order, successful-admission anchor and deadline checks. Saved process
+adapter supplies recorded observations only. It never starts a process.
+Metadata selection uses same bounded read/exit checks and complete cleanup facts.
+
+Each case and metadata query require selection, binary identity, complete ordered
+journal, raw stdout/stderr, observed exit/stream counts, reaped exit/cleanup times
+and final result. Gate recomputes admission/timeout summaries from observations.
+Raw response bytes, counts, journal responses and results must agree. Exact
+evidence set, sizes, numeric types, finite times and duplicate-free JSON checked.
+Refreshed hashes cannot make contradictory facts pass.
+
+Old archives lacking exit/byte-count observations fail closed. Preserve original
+evidence; rebuild/rebind and capture new observations instead of filling gaps.
+Parent frozen live-case evidence remains evidence of that original checker run;
+it does not supply missing facts for this new saved-evidence format.
