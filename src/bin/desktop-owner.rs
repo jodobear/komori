@@ -431,6 +431,16 @@ fn run(owner: &mut Owner) -> io::Result<i32> {
     }
 }
 fn main() {
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--build-binding")])
+    {
+        println!("{}", env!("UZEL_DESKTOP_BINDING"));
+        return;
+    }
+    if std::env::args_os().len() != 1 {
+        std::process::exit(2);
+    }
     let mut owner = Owner::new();
     let result = run(&mut owner);
     owner.stop();

@@ -37,7 +37,7 @@ jobs:
           cargo +1.100.1 test --locked --all-targets
           cargo +1.100.1 test --locked --doc
           RUSTDOCFLAGS="-D warnings" cargo +1.100.1 doc --locked --no-deps
-          cargo +1.100.1 build --locked --examples
+          cargo +1.100.1 build --locked --examples --bin desktop-owner
       - name: Real runtime observations, external watchdog
         run: |
           python3 dev/run-host.py --output "$RUNNER_TEMP/uzel-e5"
@@ -78,4 +78,21 @@ jobs:
       - name: Lifecycle clock, permission and stale capability mutations
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow incarnation
+        run: python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow incarnation desktop-refusal-clock
+
+      - name: Desktop inert controls and nine real private-pipe cases
+        run: |
+          python3 dev/test_desktop.py
+          python3 -O dev/test_desktop.py
+          python3 dev/run-desktop.py --output "$RUNNER_TEMP/uzel-desktop"
+      - name: Retain desktop build and case identities in job log
+        if: always()
+        run: |
+          python3 - <<'PYLOG'
+          import os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'uzel-desktop'
+          for p in sorted(root.rglob('*.json')):
+              if p.name in ['binding.json', 'result.json', 'cleanup.json']:
+                  print(str(p.relative_to(root)), p.read_text())
+          PYLOG
