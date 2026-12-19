@@ -375,7 +375,10 @@ class DesktopControls(unittest.TestCase):
             nonlocal serial
             serial+=1
             dest=ROOT/('mutation-'+str(serial));shutil.copytree(output,dest)
+            before={str(p.relative_to(dest/case)):p.read_bytes() for p in (dest/case).rglob('*') if p.is_file()}
             change(dest/case)
+            after={str(p.relative_to(dest/case)):p.read_bytes() for p in (dest/case).rglob('*') if p.is_file()}
+            self.assertNotEqual(before,after,'unchanged mutation: '+label)
             record=json.loads((dest/'binding.json').read_text())
             record['evidence']=evidence_files(dest)
             (dest/'binding.json').write_text(json.dumps(record))
@@ -433,7 +436,7 @@ class DesktopControls(unittest.TestCase):
             events=[json.loads(l) for l in (output/case/'transport/journal.jsonl').read_text().splitlines()]
             for index,event in enumerate(events):
                 if 'sent' in event:
-                    for field,value in [('command','wat\n'),('written',0),('written',True),
+                    for field,value in [('command','not-a-command\n'),('written',0),('written',True),
                                         ('completed',event['sent']+1.1),('sent',0)]:
                         reject('send '+str(index)+' '+field,case,journal(lambda e,i=index,f=field,v=value:e[i].update({f:v})))
                     reject('missing write '+str(index),case,journal(lambda e,i=index:e.pop(i)))
@@ -451,7 +454,7 @@ class DesktopControls(unittest.TestCase):
             reject('malformed metadata selection','compiled',lambda dest,raw=raw:(dest/'selection.json').write_bytes(raw))
         reject('oversize stdout','compiled',lambda dest:(dest/'transport/adapter.stdout').write_bytes(b'x'*(2*1024*1024+1)))
         reject('oversize journal','compiled',lambda dest:(dest/'transport/journal.jsonl').write_bytes(b'x'*(8*1024*1024+1)))
-        print('individually rejected saved-evidence mutations:',serial)
+        print('saved-evidence mutations checked:',serial)
 
 if __name__=='__main__':
     # Inert suite must never start a child or issue real signals, even under -O.
