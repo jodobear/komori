@@ -390,8 +390,15 @@ class DesktopControls(unittest.TestCase):
             def change(dest):
                 p=dest/'transport/journal.jsonl'
                 data=[json.loads(l) for l in p.read_text().splitlines()]
-                fn(data);p.write_text(''.join(json.dumps(v)+'\\n' for v in data))
+                fn(data);p.write_text(''.join(json.dumps(v)+'\n' for v in data))
             return change
+        rewritten=ROOT/'rewritten-positive';shutil.copytree(output,rewritten)
+        for folder in ['compiled',*check.cases()]:
+            journal(lambda events:None)(rewritten/folder)
+        identity=json.loads((rewritten/'binding.json').read_text())
+        identity['evidence']=evidence_files(rewritten)
+        (rewritten/'binding.json').write_text(json.dumps(identity))
+        self.assertEqual(len(validate_replay(rewritten,binary,expected)['cases']),9)
         for case in ['compiled',*check.cases()]:
             for file in FILES:
                 reject('missing '+file,case,lambda dest,file=file:(dest/file).unlink())
@@ -419,14 +426,14 @@ class DesktopControls(unittest.TestCase):
             reject('boolean selected',case,edit('result.json',lambda x:x.update(selected=True)))
             reject('false pass',case,edit('result.json',lambda x:x.update(**{'pass':False})))
             reject('stderr contradiction',case,lambda dest:(dest/'transport/adapter.stderr').write_bytes(b'bad'))
-            reject('raw response contradiction',case,lambda dest:(dest/'transport/adapter.stdout').write_bytes(b'{}\\n'))
+            reject('raw response contradiction',case,lambda dest:(dest/'transport/adapter.stdout').write_bytes(b'{}\n'))
             reject('truncated journal',case,lambda dest:(dest/'transport/journal.jsonl').write_bytes(b'{}'))
         # Independently corrupt each send/EOF/response, preserving all other facts.
         for case in check.cases():
             events=[json.loads(l) for l in (output/case/'transport/journal.jsonl').read_text().splitlines()]
             for index,event in enumerate(events):
                 if 'sent' in event:
-                    for field,value in [('command','wat\\n'),('written',0),('written',True),
+                    for field,value in [('command','wat\n'),('written',0),('written',True),
                                         ('completed',event['sent']+1.1),('sent',0)]:
                         reject('send '+str(index)+' '+field,case,journal(lambda e,i=index,f=field,v=value:e[i].update({f:v})))
                     reject('missing write '+str(index),case,journal(lambda e,i=index:e.pop(i)))
