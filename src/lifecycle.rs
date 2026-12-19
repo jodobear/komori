@@ -1,7 +1,6 @@
 //! Native endpoint lifecycle above the bounded scripted host.
 //! Only trusted host code registers identities and changes approvals.
-use crate::{Delivery, Error, Handle, Host, Peer, Snapshot};
-use applecider::relay::RelayIdentity;
+use crate::{Delivery, Error, Handle, Host, Peer, Snapshot, validate_binding};
 use serde::Serialize;
 use std::rc::Rc;
 use std::time::Duration;
@@ -127,6 +126,7 @@ impl Coordinator {
     }
 
     /// Trusted decision. Active allows, including identical approvals, fail unchanged.
+    /// Invalid source or author fails before changing approval or creating demand.
     /// Denial immediately revokes pending reads, queued callbacks and held aliases.
     pub fn decide(&mut self, endpoint: &Endpoint, decision: Decision) -> Result<(), Error> {
         let i = self.available(endpoint)?;
@@ -139,10 +139,7 @@ impl Coordinator {
                 if self.endpoints[i].incarnation.is_some() {
                     return Err(Error::Revoked);
                 }
-                if source.len() > 256 || author.len() != 64 {
-                    return Err(Error::InvalidBinding);
-                }
-                let source = RelayIdentity::try_new(&source).map_err(|_| Error::InvalidBinding)?;
+                let source = validate_binding(&source, &author)?;
                 self.endpoints[i].approval = Some(Approval {
                     source: source.as_str().into(),
                     author,

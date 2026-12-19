@@ -20,6 +20,7 @@ cargo +1.100.1 build --offline --locked --example e5
 python3 dev/run-host.py --output "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay"
 python3 dev/check-headless.py --case e5-runtime --trace "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay/e5.json" --raw "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay/raw.json"
 cargo +1.100.1 test --offline --locked --all-targets
+python3 dev/mutate-host.py --self-test
 python3 dev/mutate-host.py
 cargo +1.100.1 fmt --check
 cargo +1.100.1 clippy --offline --locked --all-targets -- -D warnings
@@ -260,7 +261,11 @@ approval. Callers submit `CallerCommand::Reconnect` or `Close` through host rout
 neither command accepts identity or approval claims. Keep coordinator mutable access
 in trusted host code. Endpoint capabilities alone do not authenticate a network peer.
 
-Allow alone creates no demand. First authorized reconnect creates one fresh grant
+Allow validates source and author together before changing approval. Sources must
+fit 256 bytes both raw and canonical; authors must be exactly 64 lowercase hex
+digits, using SDK `ProfileSlot::new`. Invalid fresh or replacement approval
+returns `InvalidBinding` unchanged. Host admission uses the same validation.
+Allow alone creates no demand or store. First authorized reconnect creates one fresh grant
 and bounded read. Repeated reconnect preserves that incarnation. Active allow,
 including identical approval, fails unchanged; remap requires suspend then fresh
 approval and reconnect. Deny and suspend clear approval, remove grant/store/watch,
@@ -307,7 +312,7 @@ python3 dev/lifecycle/setup_controls.py --output-root "$TMPDIR"
 python3 dev/lifecycle/controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$TMPDIR"
 python3 dev/lifecycle/check_contract_controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$TMPDIR"
 python3 dev/run-lifecycle.py --output "$lifecycle_run/evidence"
-python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow incarnation
+python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow lifecycle-active-reconnect incarnation
 ```
 
 Runner uses existing Cargo/source/SDK binding, requires clean revision and newer
