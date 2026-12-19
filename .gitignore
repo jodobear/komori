@@ -1,2 +1,6 @@
 /target
 __pycache__/
+/.env
+/.env.local
+*.pyc
+*.pyo

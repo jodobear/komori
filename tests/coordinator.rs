@@ -266,37 +266,22 @@ fn invalid_case(author: &str, source: &str, replacement: bool) {
             author: author.into(),
         },
     );
-    let after = approval_pair(&h, &a);
-    let after_phase = h.phase(&a).unwrap();
-    // Observe decision, authority and sibling state before reconnecting.
+    assert_eq!(result, Err(Error::InvalidBinding));
+    assert_eq!(approval_pair(&h, &a), before);
+    assert_eq!(h.phase(&a).unwrap(), phase);
+    // Check rejection, authority and sibling state before reconnecting.
     assert_eq!(h.active_grants(), 1);
     assert!(h.snapshot(&a).unwrap().is_none());
     assert_eq!(clock_state(&h, &b), sibling);
     assert_eq!(pb.request().err(), Some(Error::PeerClosed));
     let reconnect = h.command(&a, CallerCommand::Reconnect);
-    let reconnect_result = match &reconnect {
-        Ok(Some(_)) => "peer",
-        Ok(None) => "none",
-        Err(Error::InvalidBinding) => "InvalidBinding",
-        Err(Error::Revoked) => "Revoked",
-        Err(_) => "other error",
-    };
-    println!(
-        "replacement={replacement} author={author:?} source={source:?} decision={result:?} before={before:?} after={after:?} phase={phase:?}->{after_phase:?} reconnect={reconnect_result} grants={}",
-        h.active_grants()
-    );
-    if result == Err(Error::InvalidBinding) {
-        if replacement {
-            let p = reconnect.unwrap().unwrap();
-            let _r = p.request().unwrap();
-            assert_eq!(p.request().err(), Some(Error::PeerClosed));
-            assert_eq!(h.active_grants(), 2);
-        } else {
-            assert!(matches!(reconnect, Err(Error::Revoked)));
-            assert_eq!(h.active_grants(), 1);
-        }
+    if replacement {
+        let p = reconnect.unwrap().unwrap();
+        let _r = p.request().unwrap();
+        assert_eq!(p.request().err(), Some(Error::PeerClosed));
+        assert_eq!(h.active_grants(), 2);
     } else {
-        assert!(matches!(reconnect, Err(Error::InvalidBinding)));
+        assert!(matches!(reconnect, Err(Error::Revoked)));
         assert_eq!(h.active_grants(), 1);
     }
     rb.send(signed_frame("HIGH_42")).unwrap();
@@ -305,11 +290,6 @@ fn invalid_case(author: &str, source: &str, replacement: bool) {
     h.deliver(d).unwrap();
     assert_eq!(h.snapshot(&b).unwrap().unwrap().results.len(), 1);
     assert_eq!(h.phase(&b).unwrap(), Phase::Active);
-    println!("sibling delivered=1; no unexpected request; pre-reconnect grant count=1");
-    assert_eq!(
-        (result, after, after_phase),
-        (Err(Error::InvalidBinding), before, phase)
-    );
 }
 #[test]
 fn approval_rejects_nonhex_fresh() {
@@ -416,18 +396,13 @@ fn reject_oversize_canonical_source_without_replacing_approval() {
     let src = format!("wss://a?{}", "x".repeat(248));
     assert_eq!(src.len(), 256);
     let result = h.decide(&ep, source_allow(src));
+    assert_eq!(result, Err(Error::InvalidBinding));
     let current = h.approval(&ep).unwrap().unwrap().source.clone();
     assert_eq!(h.phase(&ep).unwrap(), Phase::Approved);
     assert_eq!(h.active_grants(), 0);
     let connect = h
         .command(&ep, CallerCommand::Reconnect)
         .map(|p| p.is_some());
-    println!(
-        "decision={result:?} stored length={} reconnect={connect:?} grant count={}",
-        current.len(),
-        h.active_grants()
-    );
-    assert_eq!(result, Err(Error::InvalidBinding));
     assert_eq!(current, "wss://before.example/");
     assert_eq!(connect, Ok(true));
 }
