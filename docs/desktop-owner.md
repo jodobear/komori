@@ -40,3 +40,36 @@ output stops Coordinator before nonzero exit, reports stderr error where writabl
 A blocked pipe can prevent final JSON receipt. Input queue overflow emits final
 `QueueFull` and exits 2. Admission sample older than 20 ms after public admission
 stops authority, reports `ClockSampleExpired`, exits 2. No implicit retry.
+
+## Durable acceptance
+
+dev/desktop_contract.py preserves all nine independent v2 expectations and
+timing bounds, with reviewed parent repairs for negative elapsed time and setup
+cleanup notes. Existing dev/lifecycle/adapter_io.py owns setup, pipe acquisition
+and anchored group cleanup. Existing signed fixtures stay in dev/headless.
+Focused inert controls pin canonical expectations and exercise ownership,
+deadlines, setup failures and archive identity without starting product.
+
+Run offline controls with python3 dev/test_desktop.py and
+python3 -O dev/test_desktop.py. Native CI runs
+python3 dev/run-desktop.py --output FRESH_DIRECTORY after native builds. This
+launches trusted compiled backend only, through bounded private pipes.
+It provides no namespace isolation or GUI support. Parent owns first isolated
+live proof before accepting this implementation.
+
+desktop-owner --build-binding returns compiled metadata separately from private
+stdin protocol. No time, source or event commands added. Normal invocation
+retains exact ready/ack protocol. Build metadata includes desktop source,
+checker, runner, fixture, manifest/lock, SDK selection, app/archive identity and
+native target. Every replay records executable SHA-256, all nine case results
+and hashes of raw output, journals and cleanup evidence. CI logs retain build
+and case identities. dev/check-sdk runs same cases from each archived app
+against its selected SDK, then validates evidence with archive-local helpers.
+No SDK-pair or live checker run implied by inert controls or native tests.
+
+Refused cancellation still advances sibling deadlines after attempt.
+Successful cancellation invalidates receiver before next clock pump.
+Native regression checks immediately before/at expiry, held callback and stale
+sender. python3 dev/mutate-host.py desktop-refusal-clock restores erroneous
+success-only clock gate and must fail regression while nearest refused
+approval control passes. Source/runner changes require rebuilding and rebinding.
