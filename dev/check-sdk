@@ -88,10 +88,9 @@ command(['python3','dev/run-host.py','--case','conflicting-ranks','--output',str
 command(['python3','dev/check-headless.py','--case','conflicting-ranks','--trace',str(work/'ranks/conflicting-ranks.json'),'--raw',str(work/'ranks/raw.json')])
 runtime_cases={case:validate_case(work/example,case,app,work/'target'/target,expected)
                for case,example,_ in CASES}
-from importlib.util import spec_from_file_location, module_from_spec
-lifecycle_spec = spec_from_file_location('lifecycle_replay', app/'dev/run-lifecycle.py')
-lifecycle = module_from_spec(lifecycle_spec)
-lifecycle_spec.loader.exec_module(lifecycle)
-lifecycle_record = lifecycle.replay(work/'lifecycle', work/'target'/target, expected)
+command(['python3','dev/run-lifecycle.py','--output',str(work/'lifecycle')])
+lifecycle_record=json.loads((work/'lifecycle/binding.json').read_text())
+if lifecycle_record['runtime_binding'] != expected:
+    raise SystemExit('lifecycle archived source/SDK binding mismatch')
 (work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases,'lifecycle':lifecycle_record},indent=2)+'\n')
 print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; lifecycle; evidence {work}',flush=True)
