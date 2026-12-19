@@ -4,6 +4,7 @@ use crate::{Delivery, Error, Handle, Host, Peer, Snapshot};
 use applecider::relay::RelayIdentity;
 use serde::Serialize;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// Authenticated endpoint capability, issued by trusted host setup.
 #[derive(Clone)]
@@ -201,6 +202,18 @@ impl Coordinator {
     pub fn deliver(&mut self, delivery: Delivery) -> Result<String, Error> {
         self.host.deliver(delivery)
     }
+    /// Trusted driver supplies absolute monotonic time since this host's zero epoch.
+    /// Time starts at zero; each read expires five seconds after its start time.
+    /// Rejects backward motion without pumping. Equal or later time performs one
+    /// bounded input turn, checking deadlines before queued input or callbacks.
+    /// Timeout drops ingress and queued callbacks; held delivery fails at release.
+    /// Terminal snapshot/approval remain until suspend or close. Recovery requires
+    /// suspend, fresh approval and reconnect. No wall-clock driver runs internally.
+    pub fn advance(&mut self, now: Duration) -> Result<(), Error> {
+        self.host.advance(now)
+    }
+
+    /// Pump one bounded input turn at the last supplied time; does not advance it.
     pub fn turn(&mut self) {
         self.host.turn();
     }

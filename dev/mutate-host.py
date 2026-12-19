@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('lifecycle-clock', 'self.host.advance(now)', 'let _ = now; Ok(())', 'coordinator_clock', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-permission', 'let approval = state.approval.as_ref().ok_or(Error::Revoked)?;', 'let approval = state.approval.clone().unwrap_or(Approval { source: "wss://r1.example/".into(), author: "aa".repeat(32) });', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-deny', 'Decision::Deny => self.invalidate(i)', 'Decision::Deny => Ok(())', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-suspend', 'self.invalidate(i)\n    }', 'Ok(())\n    }', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
