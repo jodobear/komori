@@ -572,3 +572,168 @@ fn binding_validates_author_and_source_before_admission() {
     host.read(&handle).unwrap();
     assert!(peer.request().is_ok());
 }
+
+// Expectations use only signed inputs and the public Host contract.
+fn same_source_diagnostics_retention(second: Option<&str>) {
+    let f = fixtures();
+    let old = f["OLD_41"]["id"].as_str().unwrap();
+    let high = f["HIGH_42"]["id"].as_str().unwrap();
+    let low = f["LOW_42"]["id"].as_str().unwrap();
+    let author = f["HIGH_42"]["pubkey"].as_str().unwrap();
+    let mut host = Host::new(100);
+    let budget = if second.is_some() { 1 } else { 8 };
+    let (a, pa) = host
+        .bind_with_event_budget("caller-a", "wss://r1.example/", author, budget)
+        .unwrap();
+    let (b, pb) = host.bind("caller-b", "wss://r2.example/", author).unwrap();
+    host.read(&a).unwrap();
+    host.read(&b).unwrap();
+    let ra = pa.request().unwrap();
+    let rb = pb.request().unwrap();
+    rb.send(frame(&f["NOTE_60"])).unwrap();
+    rb.send(frame(&f["OLD_41"])).unwrap();
+    host.turn();
+    let d = host.take_delivery(&b).unwrap().unwrap();
+    assert_eq!(host.deliver(d).unwrap(), old);
+    let b_expected = serde_json::json!({
+        "results": [old], "cache": [[f["OLD_41"], ["wss://r2.example/"]]],
+        "current": old, "revision": 1, "diagnostics": ["Unmatched"],
+        "source": "wss://r2.example/", "caller": "caller-b",
+        "pending_read": true, "queued_callbacks": 0, "terminal": null
+    });
+    let sibling_unchanged = |host: &Host| {
+        assert_eq!(
+            serde_json::to_value(host.snapshot(&b).unwrap()).unwrap(),
+            b_expected
+        );
+    };
+    sibling_unchanged(&host);
+    ra.send(Frame::new(b"bad").unwrap()).unwrap();
+    ra.send(frame(&f["HIGH_42"])).unwrap();
+    host.turn();
+    assert_eq!(
+        serde_json::to_value(host.snapshot(&a).unwrap()).unwrap(),
+        serde_json::json!({
+            "results": [], "cache": [[f["HIGH_42"], ["wss://r1.example/"]]],
+            "current": high, "revision": 1, "diagnostics": ["InvalidInput"],
+            "source": "wss://r1.example/", "caller": "caller-a",
+            "pending_read": true, "queued_callbacks": 1, "terminal": null
+        })
+    );
+    sibling_unchanged(&host);
+    let held = host.take_delivery(&a).unwrap().unwrap();
+    assert_eq!(held.event_id(), high);
+    // Active case leaves both a queued callback and unread input at revoke.
+    ra.send(frame(&f[second.unwrap_or("LOW_42")])).unwrap();
+    host.turn();
+    let expected = match second {
+        None => serde_json::json!({
+            "results": [], "cache": [[f["LOW_42"], ["wss://r1.example/"]], [f["HIGH_42"], ["wss://r1.example/"]]],
+            "current": low, "revision": 2, "diagnostics": ["InvalidInput"],
+            "source": "wss://r1.example/", "caller": "caller-a",
+            "pending_read": true, "queued_callbacks": 1, "terminal": null
+        }),
+        Some("OLD_41") => serde_json::json!({
+            "results": [], "cache": [[f["HIGH_42"], ["wss://r1.example/"]]],
+            "current": high, "revision": 1, "diagnostics": ["InvalidInput"],
+            "source": "wss://r1.example/", "caller": "caller-a",
+            "pending_read": false, "queued_callbacks": 0, "terminal": "HistoryLost"
+        }),
+        Some("LOW_42") => serde_json::json!({
+            "results": [], "cache": [[f["LOW_42"], ["wss://r1.example/"]]],
+            "current": low, "revision": 2, "diagnostics": ["InvalidInput"],
+            "source": "wss://r1.example/", "caller": "caller-a",
+            "pending_read": false, "queued_callbacks": 0, "terminal": "HistoryLost"
+        }),
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        serde_json::to_value(host.snapshot(&a).unwrap()).unwrap(),
+        expected
+    );
+    sibling_unchanged(&host);
+    if second.is_none() {
+        ra.send(frame(&f["OLD_41"])).unwrap();
+    } else {
+        assert_eq!(host.read(&a), Err(Error::HistoryLost));
+        assert!(matches!(host.take_delivery(&a), Err(Error::HistoryLost)));
+        assert_eq!(ra.send(frame(&f["OLD_41"])), Err(Error::Revoked));
+    }
+    host.revoke(&a).unwrap();
+    let (fresh, pf) = host
+        .bind_with_event_budget("caller-a", "wss://r1.example/", author, budget)
+        .unwrap();
+    assert_eq!(host.active_grants(), 2);
+    assert_eq!(host.deliver(held), Err(Error::Revoked));
+    assert_eq!(ra.send(frame(&f["HIGH_42"])), Err(Error::Revoked));
+    assert_eq!(host.read(&a), Err(Error::Revoked));
+    assert!(matches!(host.snapshot(&a), Err(Error::Revoked)));
+    assert!(matches!(host.take_delivery(&a), Err(Error::Revoked)));
+    host.turn();
+    assert_eq!(
+        serde_json::to_value(host.snapshot(&fresh).unwrap()).unwrap(),
+        serde_json::json!({
+            "results": [], "cache": [], "current": null, "revision": 0,
+            "diagnostics": [], "source": "wss://r1.example/", "caller": "caller-a",
+            "pending_read": false, "queued_callbacks": 0, "terminal": null
+        })
+    );
+    sibling_unchanged(&host);
+    assert_eq!(host.callbacks, 1);
+    host.read(&fresh).unwrap();
+    let rf = pf.request().unwrap();
+    rf.send(frame(&f["OLD_41"])).unwrap();
+    host.turn();
+    sibling_unchanged(&host);
+    let d = host.take_delivery(&fresh).unwrap().unwrap();
+    assert_eq!(host.deliver(d).unwrap(), old);
+    assert_eq!(
+        serde_json::to_value(host.snapshot(&fresh).unwrap()).unwrap(),
+        serde_json::json!({
+            "results": [old], "cache": [[f["OLD_41"], ["wss://r1.example/"]]],
+            "current": old, "revision": 1, "diagnostics": [],
+            "source": "wss://r1.example/", "caller": "caller-a",
+            "pending_read": true, "queued_callbacks": 0, "terminal": null
+        })
+    );
+    sibling_unchanged(&host);
+    rb.send(frame(&f["HIGH_42"])).unwrap();
+    host.turn();
+    let d = host.take_delivery(&b).unwrap().unwrap();
+    assert_eq!(host.deliver(d).unwrap(), high);
+    assert_eq!(
+        serde_json::to_value(host.snapshot(&b).unwrap()).unwrap(),
+        serde_json::json!({
+            "results": [old, high], "cache": [[f["HIGH_42"], ["wss://r2.example/"]], [f["OLD_41"], ["wss://r2.example/"]]],
+            "current": high, "revision": 2, "diagnostics": ["Unmatched"],
+            "source": "wss://r2.example/", "caller": "caller-b",
+            "pending_read": true, "queued_callbacks": 0, "terminal": null
+        })
+    );
+    assert_eq!(host.callbacks, 3);
+    host.stop();
+    host.stop();
+    host.turn();
+    assert_eq!(host.active_grants(), 0);
+    for h in [&a, &fresh, &b] {
+        assert_eq!(host.read(h), Err(Error::Revoked));
+        assert!(matches!(host.snapshot(h), Err(Error::Revoked)));
+        assert!(matches!(host.take_delivery(h), Err(Error::Revoked)));
+    }
+    assert_eq!(rf.send(frame(&f["HIGH_42"])), Err(Error::Revoked));
+    assert_eq!(rb.send(frame(&f["HIGH_42"])), Err(Error::Revoked));
+    assert_eq!(host.callbacks, 3);
+}
+
+#[test]
+fn headless_h_active_revoke_same_source_diagnostics() {
+    same_source_diagnostics_retention(None);
+}
+#[test]
+fn headless_h_refusal_same_source_diagnostics() {
+    same_source_diagnostics_retention(Some("OLD_41"));
+}
+#[test]
+fn headless_h_eviction_same_source_diagnostics() {
+    same_source_diagnostics_retention(Some("LOW_42"));
+}
