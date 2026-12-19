@@ -491,6 +491,14 @@ mod tests {
         cmd(&mut o, b"reconnect B\n", 0);
         let d = cmd(&mut o, b"next A\n", 0).1;
         assert_eq!(d[0]["id"], o.fixtures["OLD_41"]["id"]);
+        assert_eq!(
+            o.coordinator
+                .snapshot(&o.endpoints[0])
+                .unwrap()
+                .unwrap()
+                .results,
+            vec![o.fixtures["OLD_41"]["id"].as_str().unwrap().to_owned()]
+        );
         assert_eq!(cmd(&mut o, b"next B\n", 0).1.len(), 1);
         let sibling =
             serde_json::to_value(o.coordinator.snapshot(&o.endpoints[1]).unwrap()).unwrap();
@@ -545,13 +553,17 @@ mod tests {
     fn cancellation_precedes_clock_pump() {
         let mut o = active();
         let bytes = serde_json::to_vec(&o.fixtures["OLD_41"]).unwrap();
-        o.sources[0]
-            .as_ref()
-            .unwrap()
-            .request
-            .send(Frame::new(&bytes).unwrap())
-            .unwrap();
-        cmd(&mut o, b"suspend A\n", 5000);
+        let retained = o.sources[0].take().unwrap();
+        retained.request.send(Frame::new(&bytes).unwrap()).unwrap();
+        let (error, deliveries) = o.command(parse(b"suspend A\n").unwrap(), || {
+            assert_eq!(
+                retained.request.send(Frame::new(&bytes).unwrap()),
+                Err(Error::Revoked)
+            );
+            Duration::from_millis(5000)
+        });
+        assert_eq!(error, None);
+        assert!(deliveries.is_empty());
         assert_eq!(o.coordinator.phase(&o.endpoints[0]), Ok(Phase::Suspended));
         assert_eq!(o.coordinator.active_grants(), 0);
         assert!(o.sources[0].is_none());
