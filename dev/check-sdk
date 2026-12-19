@@ -73,7 +73,10 @@ if not match:
 lifecycle_tests=command(['cargo','+1.100.1','test','--offline','--locked','--test','lifecycle','--test','coordinator','--target',target])
 if len(re.findall(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;', lifecycle_tests)) != 2:
     raise SystemExit('nonzero lifecycle/coordinator suites not observed')
-command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--example','ranks','--example','lifecycle','--target',target])
+desktop_tests=command(['cargo','+1.100.1','test','--offline','--locked','--bin','desktop-owner','--test','desktop_owner','--target',target])
+if len(re.findall(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;', desktop_tests)) != 2:
+    raise SystemExit('nonzero desktop owner/pipe suites not observed')
+command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--example','ranks','--example','lifecycle','--bin','desktop-owner','--target',target])
 compiled=command(['python3','dev/host_binding.py'])
 expected=json.loads(next(line.removeprefix('UZEL_BINDING=') for line in compiled.splitlines() if line.startswith('UZEL_BINDING=')))
 if expected['revision'] != app_sha or expected['sdk']['sha'] != sdk_sha or expected['context'] != context or expected['target'] != target:
@@ -92,5 +95,17 @@ command(['python3','dev/run-lifecycle.py','--output',str(work/'lifecycle')])
 lifecycle_record=json.loads((work/'lifecycle/binding.json').read_text())
 if lifecycle_record['runtime_binding'] != expected:
     raise SystemExit('lifecycle archived source/SDK binding mismatch')
-(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases,'lifecycle':lifecycle_record},indent=2)+'\n')
-print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; lifecycle; evidence {work}',flush=True)
+# Desktop uses the same archived app/SDK context and checked native target.
+command(['python3','dev/test_desktop.py'])
+command(['python3','-O','dev/test_desktop.py'])
+command(['python3','dev/run-desktop.py','--output',str(work/'desktop')])
+# Import helpers from archived app, never from this checkout.
+desktop_record=json.loads((work/'desktop/binding.json').read_text())
+if desktop_record['build']['runtime_binding'] != expected:
+    raise SystemExit('desktop archived source/SDK binding mismatch')
+# Archive-local validation uses its own root/fixture/source selection.
+command(['python3','-c',
+    'import sys; sys.path.insert(0,"dev"); from pathlib import Path; from desktop_binding import desktop_binding; from desktop_replay import validate_replay; validate_replay(Path(sys.argv[1]),Path(sys.argv[2]),desktop_binding())',
+    str(work/'desktop'),str(work/'target'/target/'debug/desktop-owner')])
+(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases,'lifecycle':lifecycle_record,'desktop':desktop_record},indent=2)+'\n')
+print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; lifecycle; desktop nine cases; evidence {work}',flush=True)

@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('desktop-refusal-clock', 'let advanced = self.advance(clock());', 'let advanced = if result.is_ok() { self.advance(clock()) } else { Ok(false) };', 'refused_', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
     ('lifecycle-clock', 'self.host.advance(now)', 'let _ = now; Ok(())', 'coordinator_clock', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-permission', 'let approval = state.approval.as_ref().ok_or(Error::Revoked)?;', 'let approval = state.approval.clone().unwrap_or(Approval { source: "wss://r1.example/".into(), author: "aa".repeat(32) });', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-deny', 'Decision::Deny => self.invalidate(i)', 'Decision::Deny => Ok(())', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
@@ -45,14 +46,14 @@ for name, old, new, selected, *location in MUTANTS:
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(copy,filter='data')
     (copy/'.uzel-replay.json').write_text(json.dumps({'mode':'mutation-archive','app_sha':revision,'sdk_sha':identity['sdk']['sha'],'mutation':name}))
-    source, suite = location or ['src/lib.rs', 'host']
+    source, suite, *kind = location or ['src/lib.rs', 'host']
     path=copy/source
     text=path.read_text()
     if old not in text:
         raise SystemExit(f'mutation anchor absent: {name}')
     path.write_text(text.replace(old,new))
     env=dict(os.environ, CARGO_TARGET_DIR=str(run_dir/(name+'-target')), CARGO_BUILD_JOBS='2', CARGO_NET_OFFLINE='true')
-    result=subprocess.run(['cargo','+1.100.1','test','--offline','--locked','--test',suite,selected],cwd=copy,env=env,capture_output=True,text=True)
+    result=subprocess.run(['cargo','+1.100.1','test','--offline','--locked',kind[0] if kind else '--test',suite,selected],cwd=copy,env=env,capture_output=True,text=True)
     log=result.stdout+result.stderr
     (run_dir/(name+'.log')).write_text(log)
     if result.returncode == 0 or 'test result: FAILED' not in log or '0 passed; 0 failed' in log:

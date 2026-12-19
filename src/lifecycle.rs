@@ -32,11 +32,26 @@ pub struct Approval {
     pub author: String,
 }
 
+/// Authoritative lifecycle observation for trusted presentation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Waiting,
+    Approved,
+    Active,
+    Denied,
+    Suspended,
+    TimedOut,
+    Closed,
+    Stopped,
+}
+
 struct State {
     caller: String,
     approval: Option<Approval>,
     incarnation: Option<Handle>,
     closed: bool,
+    retired: Phase,
 }
 
 /// Two authenticated endpoints, each with at most one grant incarnation.
@@ -76,6 +91,7 @@ impl Coordinator {
             approval: None,
             incarnation: None,
             closed: false,
+            retired: Phase::Waiting,
         });
         Ok(Endpoint {
             owner: self.owner.clone(),
@@ -114,6 +130,9 @@ impl Coordinator {
     /// Denial immediately revokes pending reads, queued callbacks and held aliases.
     pub fn decide(&mut self, endpoint: &Endpoint, decision: Decision) -> Result<(), Error> {
         let i = self.available(endpoint)?;
+        if matches!(decision, Decision::Deny) {
+            self.endpoints[i].retired = Phase::Denied;
+        }
         match decision {
             Decision::Deny => self.invalidate(i),
             Decision::Allow { source, author } => {
@@ -167,6 +186,7 @@ impl Coordinator {
     /// Trusted suspend clears approval even when no grant exists. Idempotent.
     pub fn suspend(&mut self, endpoint: &Endpoint) -> Result<(), Error> {
         let i = self.index(endpoint)?;
+        self.endpoints[i].retired = Phase::Suspended;
         self.invalidate(i)
     }
 
@@ -178,6 +198,26 @@ impl Coordinator {
             state.incarnation = None;
             state.approval = None;
         }
+    }
+
+    /// Observe actual authority and terminal snapshot without pumping input.
+    pub fn phase(&self, endpoint: &Endpoint) -> Result<Phase, Error> {
+        let state = &self.endpoints[self.index(endpoint)?];
+        Ok(if self.stopped {
+            Phase::Stopped
+        } else if state.closed {
+            Phase::Closed
+        } else if let Some(handle) = &state.incarnation {
+            if self.host.snapshot(handle)?.terminal == Some(Error::Timeout) {
+                Phase::TimedOut
+            } else {
+                Phase::Active
+            }
+        } else if state.approval.is_some() {
+            Phase::Approved
+        } else {
+            state.retired
+        })
     }
 
     pub fn approval(&self, endpoint: &Endpoint) -> Result<Option<&Approval>, Error> {
