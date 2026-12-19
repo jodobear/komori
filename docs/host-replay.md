@@ -343,7 +343,9 @@ B's Unmatched diagnostics, retained signed events with distinct R1/R2 sources,
 rank/revision, pending reads, queued callbacks and terminal state. B already
 holds OLD_41 before A changes. Each case reopens A on R1, rejects the old held
 delivery and late sender, accepts OLD_41 in the fresh store, then advances B.
-The active case also revokes with an unread input and queued callback. Stop
+The active case also revokes with unread newer STRAY_D_44 and a queued callback.
+A2 has a pending read before stale work is released; its complete snapshot stays
+empty before OLD_41 and unchanged after B progresses. Stop
 invalidates both grants and senders. Existing all-target CI and SDK replay run
 these native tests without changing sealed E5, ranks or lifecycle cases.
 

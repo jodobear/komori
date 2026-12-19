@@ -580,6 +580,20 @@ fn same_source_diagnostics_retention(second: Option<&str>) {
     let high = f["HIGH_42"]["id"].as_str().unwrap();
     let low = f["LOW_42"]["id"].as_str().unwrap();
     let author = f["HIGH_42"]["pubkey"].as_str().unwrap();
+    if second.is_none() {
+        // Positive control: unread stale input would be eligible if admitted.
+        let (mut control, h, peer) = setup();
+        control.read(&h).unwrap();
+        let request = peer.request().unwrap();
+        request.send(frame(&f["STRAY_D_44"])).unwrap();
+        control.turn();
+        let d = control.take_delivery(&h).unwrap().unwrap();
+        assert_eq!(
+            control.deliver(d).unwrap(),
+            f["STRAY_D_44"]["id"].as_str().unwrap()
+        );
+        control.stop();
+    }
     let mut host = Host::new(100);
     let budget = if second.is_some() { 1 } else { 8 };
     let (a, pa) = host
@@ -653,7 +667,7 @@ fn same_source_diagnostics_retention(second: Option<&str>) {
     );
     sibling_unchanged(&host);
     if second.is_none() {
-        ra.send(frame(&f["OLD_41"])).unwrap();
+        ra.send(frame(&f["STRAY_D_44"])).unwrap();
     } else {
         assert_eq!(host.read(&a), Err(Error::HistoryLost));
         assert!(matches!(host.take_delivery(&a), Err(Error::HistoryLost)));
@@ -664,6 +678,8 @@ fn same_source_diagnostics_retention(second: Option<&str>) {
         .bind_with_event_budget("caller-a", "wss://r1.example/", author, budget)
         .unwrap();
     assert_eq!(host.active_grants(), 2);
+    host.read(&fresh).unwrap();
+    let rf = pf.request().unwrap();
     assert_eq!(host.deliver(held), Err(Error::Revoked));
     assert_eq!(ra.send(frame(&f["HIGH_42"])), Err(Error::Revoked));
     assert_eq!(host.read(&a), Err(Error::Revoked));
@@ -675,13 +691,11 @@ fn same_source_diagnostics_retention(second: Option<&str>) {
         serde_json::json!({
             "results": [], "cache": [], "current": null, "revision": 0,
             "diagnostics": [], "source": "wss://r1.example/", "caller": "caller-a",
-            "pending_read": false, "queued_callbacks": 0, "terminal": null
+            "pending_read": true, "queued_callbacks": 0, "terminal": null
         })
     );
     sibling_unchanged(&host);
     assert_eq!(host.callbacks, 1);
-    host.read(&fresh).unwrap();
-    let rf = pf.request().unwrap();
     rf.send(frame(&f["OLD_41"])).unwrap();
     host.turn();
     sibling_unchanged(&host);
@@ -707,6 +721,15 @@ fn same_source_diagnostics_retention(second: Option<&str>) {
             "results": [old, high], "cache": [[f["HIGH_42"], ["wss://r2.example/"]], [f["OLD_41"], ["wss://r2.example/"]]],
             "current": high, "revision": 2, "diagnostics": ["Unmatched"],
             "source": "wss://r2.example/", "caller": "caller-b",
+            "pending_read": true, "queued_callbacks": 0, "terminal": null
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(host.snapshot(&fresh).unwrap()).unwrap(),
+        serde_json::json!({
+            "results": [old], "cache": [[f["OLD_41"], ["wss://r1.example/"]]],
+            "current": old, "revision": 1, "diagnostics": [],
+            "source": "wss://r1.example/", "caller": "caller-a",
             "pending_read": true, "queued_callbacks": 0, "terminal": null
         })
     );
