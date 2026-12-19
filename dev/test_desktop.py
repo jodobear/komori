@@ -290,30 +290,50 @@ class DesktopControls(unittest.TestCase):
         binary=ROOT/'desktop-owner';binary.write_bytes(b'inert executable, never launched')
         expected=dict(runtime_binding=dict(revision='a'*40,sdk=dict(sha='b'*40),context=dict(mode='sdk-archive-replay',app_sha='a'*40,sdk_sha='b'*40)),desktop_inputs={'source':'c'*64,'fixture':'d'*64})
         output=ROOT/'archive';output.mkdir()
-        (output/'compiled/transport').mkdir(parents=True)
-        (output/'compiled/transport/adapter.stdout').write_text(json.dumps(expected)+'\n')
-        (output/'compiled/transport/cleanup.json').write_text(json.dumps(dict(
-            complete=True,direct_child_reaped=True,pipe_eof=True,
-            group_sweep_before_reap=True,forced_live_leader=False,errors=[])))
-        for case,rows in check.cases().items():
+        for case in ['compiled',*check.cases()]:
             dest=output/case;(dest/'transport').mkdir(parents=True)
-            observed=[]
+            command=[str(binary),*(['--build-binding'] if case=='compiled' else [])]
+            now=10.
+            events=[dict(launch=command,pid=77,started=now)]
+            lines=[];admission=None;timeout=None
+            rows=[dict(wire=None,idle=False,expect=expected)] if case=='compiled' else check.cases()[case]
             for row in rows:
+                sent=10.
+                if row['wire'] is not None:
+                    sent=now+.01;now=sent+.001
+                    events.append(dict(sent=sent,completed=now,command=row['wire'],written=len(row['wire'].encode())))
+                if (case=='eof' and row['expect']['event']=='stopped') or (case=='truncated' and row['wire']):
+                    sent=now+.001;now=sent+.001
+                    events.append(dict(input_eof=sent,completed=now))
+                received=admission['send']+5.1 if row['idle'] else now+.01
                 value=copy.deepcopy(row['expect'])
-                value['elapsed_ms']=5000 if case=='idle-timeout' and row['expect']['seq']>=4 else 0
-                observed.append(value)
-            cleanup=dict(complete=True,direct_child_reaped=True,pipe_eof=True,
-                         group_sweep_before_reap=True,forced_live_leader=False,errors=[])
-            files={'transport/adapter.stdout':''.join(json.dumps(v)+'\n' for v in observed),
-                   'transport/adapter.stderr':'',
-                   'transport/journal.jsonl':''.join(json.dumps(dict(response=v))+'\n' for v in observed),
-                   'transport/cleanup.json':json.dumps(cleanup),
-                   'binary.json':json.dumps(dict(path=str(binary.resolve()),sha256=digest(binary)))}
-            # JSON keyword pass cannot be a Python keyword argument.
-            result=dict(case=case,selected=1,cleanup=cleanup,timeout=dict(send_to_observed_seconds=5.1))
-            result['pass']=True;files['result.json']=json.dumps(result)
+                if case!='compiled':
+                    value['elapsed_ms']=round((received-10.)*1000)
+                raw=(json.dumps(value)+'\n').encode();lines.append(raw)
+                events.append(dict(received=received,first_byte=received,response=value,bytes=len(raw)))
+                if case=='idle-timeout' and row['expect']['seq']==3:
+                    admission=dict(send=sent,receipt=received,owner_ms=value['elapsed_ms'],seq=3)
+                if row['idle']:
+                    timeout=dict(send_to_observed_seconds=received-admission['send'],
+                        ack_to_observed_seconds=received-admission['receipt'],
+                        owner_delta_ms=value['elapsed_ms']-admission['owner_ms'])
+                now=received
+            streams=dict(stdout=dict(observed=sum(map(len,lines)),stored=sum(map(len,lines)),truncated=False,eof=True),
+                         stderr=dict(observed=0,stored=0,truncated=False,eof=True))
+            status=0 if case in ['compiled','lifecycle','idle-timeout','quit-active'] else 2
+            events.append(dict(exit_observed=now+.01,code=os.CLD_EXITED,status=status,streams=streams))
+            cleanup=dict(started=now+.011,reaped_at=now+.012,completed=now+.013,pid=77,exit=status,
+                complete=True,direct_child_reaped=True,pipe_eof=True,group_sweep_before_reap=True,forced_live_leader=False,errors=[])
+            result=dict(case=case,selected=1,cleanup=cleanup,**{'pass':True})
+            if admission is not None:result.update(admission=admission,timeout=timeout)
+            files={'selection.json':json.dumps(dict(case=case,command=command)),
+                   'binary.json':json.dumps(dict(path=str(binary),sha256=digest(binary))),
+                   'result.json':json.dumps(result),'transport/adapter.stderr':'',
+                   'transport/journal.jsonl':''.join(json.dumps(v)+'\n' for v in events),
+                   'transport/cleanup.json':json.dumps(cleanup)}
             for path,text in files.items():(dest/path).write_text(text)
-        record=dict(build=expected,binary=str(binary.resolve()),binary_sha256=digest(binary),
+            (dest/'transport/adapter.stdout').write_bytes(b''.join(lines))
+        record=dict(build=expected,binary=str(binary),binary_sha256=digest(binary),
                     cases=list(check.cases()),evidence=evidence_files(output))
         (output/'binding.json').write_text(json.dumps(record))
         return output,binary,expected
@@ -344,6 +364,87 @@ class DesktopControls(unittest.TestCase):
             (output/'binding.json').write_text(json.dumps(record))
             with self.assertRaises(ValueError):validate_replay(output,binary,expected)
         p.write_text(original)
+
+    def test_each_saved_fact_is_required_and_causal(self):
+        import shutil
+        from desktop_replay import validate_replay,evidence_files
+        from desktop_saved import FILES
+        output,binary,expected=self.archive()
+        serial=0
+        def reject(label,case,change):
+            nonlocal serial
+            serial+=1
+            dest=ROOT/('mutation-'+str(serial));shutil.copytree(output,dest)
+            change(dest/case)
+            record=json.loads((dest/'binding.json').read_text())
+            record['evidence']=evidence_files(dest)
+            (dest/'binding.json').write_text(json.dumps(record))
+            with self.subTest(mutation=label,case=case):
+                with self.assertRaises((ValueError,KeyError,TypeError,FileNotFoundError)):
+                    validate_replay(dest,binary,expected)
+        def edit(file,fn):
+            def change(dest):
+                p=dest/file;data=json.loads(p.read_text());fn(data);p.write_text(json.dumps(data))
+            return change
+        def journal(fn):
+            def change(dest):
+                p=dest/'transport/journal.jsonl'
+                data=[json.loads(l) for l in p.read_text().splitlines()]
+                fn(data);p.write_text(''.join(json.dumps(v)+'\\n' for v in data))
+            return change
+        for case in ['compiled',*check.cases()]:
+            for file in FILES:
+                reject('missing '+file,case,lambda dest,file=file:(dest/file).unlink())
+            reject('wrong launch',case,journal(lambda e:e[0].update(launch=['/wrong/program'])))
+            reject('missing launch',case,journal(lambda e:e.pop(0)))
+            reject('extra record',case,journal(lambda e:e.append(e[-1])))
+            reject('wrong selection',case,edit('selection.json',lambda x:x.update(command=['/wrong/program'])))
+            reject('boolean PID',case,journal(lambda e:e[0].update(pid=True)))
+            reject('negative start',case,journal(lambda e:e[0].update(started=-1)))
+            reject('ready deadline',case,journal(lambda e:e[1].update(received=11.1,first_byte=11.1)))
+            reject('first byte after receipt',case,journal(lambda e:e[1].update(first_byte=11)))
+            reject('first byte before launch',case,journal(lambda e:e[1].update(first_byte=0)))
+            reject('boolean timestamp',case,journal(lambda e:e[1].update(received=True)))
+            reject('wrong response bytes',case,journal(lambda e:e[1].update(bytes=0)))
+            reject('boolean response bytes',case,journal(lambda e:e[1].update(bytes=True)))
+            reject('observed exit',case,journal(lambda e:e[-1].update(status=99)))
+            reject('signal exit',case,journal(lambda e:e[-1].update(code=os.CLD_KILLED)))
+            reject('late termination',case,journal(lambda e:e[-1].update(exit_observed=e[-2]['received']+1.1)))
+            reject('backward exit',case,journal(lambda e:e[-1].update(exit_observed=0)))
+            reject('stream bytes',case,journal(lambda e:e[-1]['streams']['stdout'].update(observed=0)))
+            reject('reaped exit',case,edit('transport/cleanup.json',lambda x:x.update(exit=99)))
+            reject('late cleanup',case,edit('transport/cleanup.json',lambda x:x.update(completed=x['started']+1.1)))
+            reject('reap before exit',case,edit('transport/cleanup.json',lambda x:x.update(reaped_at=0)))
+            reject('cleanup PID mismatch',case,edit('transport/cleanup.json',lambda x:x.update(pid=78)))
+            reject('boolean selected',case,edit('result.json',lambda x:x.update(selected=True)))
+            reject('false pass',case,edit('result.json',lambda x:x.update(**{'pass':False})))
+            reject('stderr contradiction',case,lambda dest:(dest/'transport/adapter.stderr').write_bytes(b'bad'))
+            reject('raw response contradiction',case,lambda dest:(dest/'transport/adapter.stdout').write_bytes(b'{}\\n'))
+            reject('truncated journal',case,lambda dest:(dest/'transport/journal.jsonl').write_bytes(b'{}'))
+        # Independently corrupt each send/EOF/response, preserving all other facts.
+        for case in check.cases():
+            events=[json.loads(l) for l in (output/case/'transport/journal.jsonl').read_text().splitlines()]
+            for index,event in enumerate(events):
+                if 'sent' in event:
+                    for field,value in [('command','wat\\n'),('written',0),('written',True),
+                                        ('completed',event['sent']+1.1),('sent',0)]:
+                        reject('send '+str(index)+' '+field,case,journal(lambda e,i=index,f=field,v=value:e[i].update({f:v})))
+                    reject('missing write '+str(index),case,journal(lambda e,i=index:e.pop(i)))
+                    reject('reordered write '+str(index),case,journal(lambda e,i=index:e.insert(i+1,e.pop(i))))
+                if 'input_eof' in event:
+                    reject('missing EOF',case,journal(lambda e,i=index:e.pop(i)))
+                    reject('late EOF',case,journal(lambda e,i=index:e[i].update(completed=e[i]['input_eof']+1.1)))
+                if 'response' in event:
+                    reject('missing response '+str(index),case,journal(lambda e,i=index:e.pop(i)))
+        reject('false timeout summary','idle-timeout',edit('result.json',lambda x:x['timeout'].update(send_to_observed_seconds=5.99)))
+        reject('false admission summary','idle-timeout',edit('result.json',lambda x:x['admission'].update(send=0)))
+        reject('early timeout','idle-timeout',journal(lambda e:next(v for v in e if 'response' in v and v['response']['event']=='timeout').update(received=14.,first_byte=14.)))
+        reject('late timeout','idle-timeout',journal(lambda e:next(v for v in e if 'response' in v and v['response']['event']=='timeout').update(received=17.,first_byte=17.)))
+        for raw in [b'{"case":"compiled","case":"compiled"}',b'{"time":NaN}',b'{"time":1e999}',b'[]',b'null']:
+            reject('malformed metadata selection','compiled',lambda dest,raw=raw:(dest/'selection.json').write_bytes(raw))
+        reject('oversize stdout','compiled',lambda dest:(dest/'transport/adapter.stdout').write_bytes(b'x'*(2*1024*1024+1)))
+        reject('oversize journal','compiled',lambda dest:(dest/'transport/journal.jsonl').write_bytes(b'x'*(8*1024*1024+1)))
+        print('individually rejected saved-evidence mutations:',serial)
 
 if __name__=='__main__':
     # Inert suite must never start a child or issue real signals, even under -O.

@@ -15,13 +15,21 @@ def evidence_files(output):
     return {str(p.relative_to(output)): digest(p) for p in sorted(output.rglob('*'))
             if p.is_file() and p != output/'binding.json'}
 
+def check_metadata(process, expected):
+    received, observed = process.read(process.started+1,process.started)
+    oracle.require(oracle.same(observed,expected),'compiled desktop source/SDK binding mismatch')
+    process.finish(0,deadline=received+1)
+
 def compiled_binding(binary, output, expected):
-    process = oracle.Process([str(binary), '--build-binding'], output)
+    output.mkdir(parents=True,exist_ok=False)
+    command=[str(binary),'--build-binding']
+    (output/'selection.json').write_text(json.dumps(dict(case='compiled',command=command))+'\n')
+    (output/'binary.json').write_text(json.dumps(dict(path=str(binary),sha256=digest(binary)))+'\n')
+    process = oracle.Process(command, output)
     error = None
     try:
-        _, observed = process.read(process.started+1, process.started)
-        oracle.require(oracle.same(observed, expected), 'compiled desktop source/SDK binding mismatch')
-        process.finish(0)
+        process.record(dict(launch=command,pid=process.process.pid,started=process.started))
+        check_metadata(process,expected)
     except BaseException as caught:
         error = caught
     finally:
@@ -31,56 +39,30 @@ def compiled_binding(binary, output, expected):
         raise error
     oracle.require(cleanup['complete'] and process.finished and not cleanup['forced_live_leader'],
                    'compiled binding cleanup failed')
+    (output/'result.json').write_text(json.dumps(dict(case='compiled',selected=1,**{'pass':True},cleanup=cleanup))+'\n')
 
 def validate_replay(output, binary, expected):
     output, binary = Path(output), Path(binary)
-    record = oracle.decode((output/'binding.json').read_bytes())
+    from desktop_saved import SavedProcess, FILES, load
+    record = oracle.decode(load(output/'binding.json',1024*1024))
+    required={folder+'/'+file for folder in ['compiled',*oracle.cases()] for file in FILES}
+    oracle.require(set(record['evidence'])==required,'complete replay evidence required')
     oracle.require(oracle.same(record['build'], expected), 'desktop source/SDK/archive binding mismatch')
     oracle.require(record['binary'] == str(binary.resolve()) and record['binary_sha256'] == digest(binary),
                    'desktop binary mismatch')
     oracle.require(oracle.same(record['evidence'], evidence_files(output)), 'desktop evidence manifest mismatch')
-    compiled = oracle.decode((output/'compiled/transport/adapter.stdout').read_bytes())
-    oracle.require(oracle.same(compiled, expected), 'compiled desktop source/SDK binding mismatch')
-    setup_cleanup = oracle.decode((output/'compiled/transport/cleanup.json').read_bytes())
-    oracle.require(setup_cleanup['complete'] is True and setup_cleanup['direct_child_reaped'] is True
-                   and setup_cleanup['pipe_eof'] is True and setup_cleanup['group_sweep_before_reap'] is True
-                   and setup_cleanup['forced_live_leader'] is False and not setup_cleanup['errors'],
-                   'compiled binding cleanup incomplete')
-    cases = oracle.cases()
-    oracle.require(record['cases'] == list(cases), 'all nine desktop cases required')
-    for case, rows in cases.items():
-        dest = output/case
-        result = oracle.decode((dest/'result.json').read_bytes())
-        cleanup = oracle.decode((dest/'transport/cleanup.json').read_bytes())
-        oracle.require(result['pass'] is True and result['selected'] == 1 and
-                       type(result['selected']) is int and result['case'] == case, 'desktop case failed')
-        oracle.require(oracle.same(cleanup,result['cleanup']) and cleanup['complete'] is True and
-                       cleanup['direct_child_reaped'] is True and cleanup['pipe_eof'] is True and
-                       cleanup['group_sweep_before_reap'] is True and
-                       cleanup['forced_live_leader'] is False and not cleanup['errors'], 'desktop cleanup incomplete')
-        identity = oracle.decode((dest/'binary.json').read_bytes())
-        oracle.require(identity == dict(path=str(binary.resolve()),sha256=record['binary_sha256']),
-                       'desktop case binary mismatch')
-        raw = (dest/'transport/adapter.stdout').read_bytes()
-        oracle.require(raw.endswith(b'\n') and not (dest/'transport/adapter.stderr').read_bytes(),
-                       'desktop framing/stderr mismatch')
-        observed = [oracle.decode(line) for line in raw.splitlines()]
-        journal = [oracle.decode(line) for line in (dest/'transport/journal.jsonl').read_bytes().splitlines()]
-        responses = [j['response'] for j in journal if 'response' in j]
-        oracle.require(oracle.same(observed,responses) and len(observed)==len(rows), 'desktop journal/record mismatch')
-        last_ms, admission_ms = 0, None
-        previous = None
-        for row, value in zip(rows,observed):
-            elapsed = value.pop('elapsed_ms',None)
-            oracle.require(type(elapsed) is int and elapsed>=last_ms, 'monotonic elapsed_ms required')
-            last_ms=elapsed
-            oracle.require(oracle.same(value,row['expect']), 'desktop frozen observation mismatch')
-            if case=='idle-timeout' and previous is not None and admission_ms is None and oracle.admission_transition(previous,value):
-                admission_ms=elapsed
-            if row['idle']:
-                oracle.require(admission_ms is not None and 5000<=elapsed-admission_ms<=6000, 'desktop timeout mismatch')
-                oracle.require(4.98<=result['timeout']['send_to_observed_seconds']<=6, 'desktop external timeout mismatch')
-            previous=value
+    metadata=SavedProcess([str(binary.resolve()),'--build-binding'],output/'compiled','compiled',record['binary_sha256'])
+    check_metadata(metadata,expected)
+    cleanup=metadata.cleanup()
+    oracle.require(oracle.same(metadata.result,dict(case='compiled',selected=1,**{'pass':True},cleanup=cleanup)),
+                   'metadata result mismatch')
+    oracle.require(record['cases']==list(oracle.cases()),'all nine desktop cases required')
+    for case in oracle.cases():
+        process=SavedProcess([str(binary.resolve())],output/case,case,record['binary_sha256'])
+        recomputed=dict(case=case,selected=1)
+        recomputed.update(oracle.check_case(process,case))
+        recomputed['cleanup']=process.cleanup()
+        oracle.require(oracle.same(process.result,recomputed),'case result/observation mismatch')
     return record
 
 def replay(output, binary_root=None):

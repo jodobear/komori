@@ -5,7 +5,7 @@ from host_binding import ROOT, binding
 
 INPUTS = [
     'src/bin/desktop-owner.rs', 'dev/desktop_binding.py',
-    'dev/desktop_contract.py', 'dev/desktop_replay.py', 'dev/run-desktop.py', 'dev/test_desktop.py',
+    'dev/desktop_contract.py', 'dev/desktop_saved.py', 'dev/desktop_replay.py', 'dev/run-desktop.py', 'dev/test_desktop.py',
     'dev/check-sdk', '.github/workflows/grant-contract.yml',
 ]
 def desktop_binding():

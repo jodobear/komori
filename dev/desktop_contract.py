@@ -3,6 +3,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import selectors
@@ -34,7 +35,11 @@ def pairs(items):
 def decode(raw):
     def nonfinite(value):
         raise ValueError('nonfinite JSON')
-    return json.loads(raw, object_pairs_hook=pairs, parse_constant=nonfinite)
+    def finite(value):
+        number = float(value)
+        require(math.isfinite(number), 'nonfinite JSON')
+        return number
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=nonfinite, parse_float=finite)
 
 
 def same(actual, expected):
@@ -232,7 +237,7 @@ class Process(Transport):
                     self.buffer = rest
                     self.buffer_first = observed if rest else None
                     record = decode(line)
-                    self.record({'received': observed, 'first_byte': first, 'response': record})
+                    self.record({'received': observed, 'first_byte': first, 'response': record, 'bytes': len(line)+1})
                     self.within(deadline)
                     self.records.append((first, observed, record))
                 require(len(self.buffer) <= 16384, 'response line limit')
@@ -259,7 +264,7 @@ class Process(Transport):
         # Commands are <=33 bytes on an empty private pipe. EAGAIN/partial fails.
         count = os.write(self.process.stdin.fileno(), data)
         self.within(deadline)
-        self.record({'sent': sent, 'command': wire, 'written': count})
+        self.record({'sent': sent, 'completed': time.monotonic(), 'command': wire, 'written': count})
         self.within(deadline)
         require(count == len(data), 'partial command write')
         return sent
@@ -269,7 +274,7 @@ class Process(Transport):
         sent = time.monotonic()
         self.process.stdin.close()
         self.within(sent+ACK_SECONDS)
-        self.record({'input_eof': sent})
+        self.record({'input_eof': sent, 'completed': time.monotonic()})
         self.within(sent+ACK_SECONDS)
         return sent
 
@@ -309,6 +314,10 @@ class Process(Transport):
         require(result.si_code == os.CLD_EXITED and result.si_status == expected_exit, 'exit mismatch')
         require(self.state['stderr']['observed'] == 0, 'unexpected stderr')
         self.within(deadline)
+        self.record({'exit_observed': time.monotonic(), 'code': result.si_code,
+                     'status': result.si_status,
+                     'streams': {n: dict(self.state[n]) for n in ['stdout', 'stderr']}})
+        self.within(deadline)
         self.finished = True
         # No wait/poll/reap here. Direct child anchors group cleanup.
 
@@ -316,7 +325,9 @@ class Process(Transport):
         if self.closed:
             return self.cleanup_result
         self.closed = True
-        end = time.monotonic()+1
+        cleanup_started = time.monotonic()
+        end = cleanup_started+1
+        reaped_at = None
         errors = []
         reaped = False
         forced = False
@@ -331,6 +342,7 @@ class Process(Transport):
             while not all(self.state[n]['eof'] for n in ['stdout', 'stderr']):
                 self.tick(end, cleanup=True)
             self.process.wait(timeout=max(.001, end-time.monotonic()))
+            reaped_at = time.monotonic()
             reaped = self.process.returncode is not None
             require(time.monotonic() <= end, 'cleanup deadline')
         except BaseException as error:
@@ -348,7 +360,10 @@ class Process(Transport):
             except BaseException as error:
                 errors.append('dispose: '+repr(error)[:256])
         errors += self.state.get('resource_errors', []) + self.state.get('cleanup_io_errors', [])
-        self.cleanup_result = {'pid': self.process.pid, 'exit': self.process.returncode,
+        completed = time.monotonic()
+        if completed > end:
+            errors.append('cleanup deadline')
+        self.cleanup_result = {'started': cleanup_started, 'reaped_at': reaped_at, 'completed': completed, 'pid': self.process.pid, 'exit': self.process.returncode,
             'direct_child_reaped': reaped, 'group_sweep_before_reap': anchored and self.state.get('owned_group_kill', False),
             'pipe_eof': all(self.state[n]['eof'] for n in ['stdout', 'stderr']),
             'forced_live_leader': forced, 'errors': errors, 'complete': reaped and not errors}
@@ -369,6 +384,56 @@ def admission_transition(previous, observed):
             and observed['error'] is None)
 
 
+def check_case(process, case, outcome=None):
+    """Single frozen semantic/timing driver for live and saved observations."""
+    outcome = {} if outcome is None else outcome
+    last_ms = 0
+    admission_send = admission_receipt = admission_ms = None
+    previous = None
+    last_receipt = process.started
+    for row in cases()[case]:
+        eof_row = case == 'eof' and row['expect']['event'] == 'stopped'
+        sent = process.started
+        if row['wire'] is not None:
+            sent = process.send(row['wire'])
+        request_start = sent
+        if eof_row or case == 'truncated' and row['wire']:
+            eof_sent = process.eof()
+            request_start = eof_sent
+            if eof_row:
+                sent = eof_sent
+        if row['idle']:
+            require(admission_send is not None, 'idle admission anchor missing')
+            deadline, not_before = admission_send+TIMEOUT_SECONDS, last_receipt
+        else:
+            deadline, not_before = sent+ACK_SECONDS, request_start
+        received, observed = process.read(deadline, not_before)
+        require(type(observed) is dict, 'record object required')
+        observed = copy.deepcopy(observed)
+        elapsed = observed.pop('elapsed_ms', None)
+        require(type(elapsed) is int and elapsed >= last_ms, 'monotonic elapsed_ms required')
+        last_ms = elapsed
+        require(same(observed, row['expect']), 'observation mismatch at seq '+str(row['expect']['seq']))
+        if (case == 'idle-timeout' and previous is not None and admission_send is None
+                and row['wire'] == 'reconnect A\n' and admission_transition(previous, observed)):
+            admission_send, admission_receipt, admission_ms = sent, received, elapsed
+            outcome['admission'] = {'send': sent, 'receipt': received, 'owner_ms': elapsed,
+                                     'seq': observed['seq']}
+        if row['idle']:
+            external = received-admission_send
+            require(4.98 <= external <= 6, 'real idle timeout outside [4.98,6] seconds')
+            require(5000 <= elapsed-admission_ms <= 6000, 'owner timeout outside [5000,6000] ms')
+            outcome['timeout'] = {'send_to_observed_seconds': external,
+                                  'ack_to_observed_seconds': received-admission_receipt,
+                                  'owner_delta_ms': elapsed-admission_ms}
+        process.within(deadline)
+        previous, last_receipt = observed, received
+    process.finish(0 if case in ['lifecycle', 'idle-timeout', 'quit-active'] else 2, deadline=last_receipt+1)
+    process.within(process.deadline)
+    outcome['pass'] = True
+    return outcome
+
+
 def run_case(command, case, output):
     output.mkdir(parents=True, exist_ok=False)
     process = None
@@ -381,50 +446,7 @@ def run_case(command, case, output):
         (output/'binary.json').write_text(json.dumps({'path': str(executable), 'sha256': binary_hash}, indent=2)+'\n')
         process = Process(command, output)
         process.record({'launch': command, 'pid': process.process.pid, 'started': process.started})
-        last_ms = 0
-        admission_send = admission_receipt = admission_ms = None
-        previous = None
-        last_receipt = process.started
-        for row in cases()[case]:
-            eof_row = case == 'eof' and row['expect']['event'] == 'stopped'
-            sent = process.started
-            if row['wire'] is not None:
-                sent = process.send(row['wire'])
-            request_start = sent
-            if eof_row or case == 'truncated' and row['wire']:
-                eof_sent = process.eof()
-                request_start = eof_sent
-                if eof_row:
-                    sent = eof_sent
-            if row['idle']:
-                require(admission_send is not None, 'idle admission anchor missing')
-                deadline, not_before = admission_send+TIMEOUT_SECONDS, last_receipt
-            else:
-                deadline, not_before = sent+ACK_SECONDS, request_start
-            received, observed = process.read(deadline, not_before)
-            require(type(observed) is dict, 'record object required')
-            observed = copy.deepcopy(observed)
-            elapsed = observed.pop('elapsed_ms', None)
-            require(type(elapsed) is int and elapsed >= last_ms, 'monotonic elapsed_ms required')
-            last_ms = elapsed
-            require(same(observed, row['expect']), 'observation mismatch at seq '+str(row['expect']['seq']))
-            if (case == 'idle-timeout' and previous is not None and admission_send is None
-                    and row['wire'] == 'reconnect A\n' and admission_transition(previous, observed)):
-                admission_send, admission_receipt, admission_ms = sent, received, elapsed
-                outcome['admission'] = {'send': sent, 'receipt': received, 'owner_ms': elapsed,
-                                         'seq': observed['seq']}
-            if row['idle']:
-                external = received-admission_send
-                require(4.98 <= external <= 6, 'real idle timeout outside [4.98,6] seconds')
-                require(5000 <= elapsed-admission_ms <= 6000, 'owner timeout outside [5000,6000] ms')
-                outcome['timeout'] = {'send_to_observed_seconds': external,
-                                      'ack_to_observed_seconds': received-admission_receipt,
-                                      'owner_delta_ms': elapsed-admission_ms}
-            process.within(deadline)
-            previous, last_receipt = observed, received
-        process.finish(0 if case in ['lifecycle', 'idle-timeout', 'quit-active'] else 2, deadline=last_receipt+1)
-        process.within(process.deadline)
-        outcome['pass'] = True
+        check_case(process, case, outcome)
     except BaseException as error:
         outcome['error'] = repr(error)[:2048]
         if notes := getattr(error, '__notes__', ()):
