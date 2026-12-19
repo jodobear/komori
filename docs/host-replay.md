@@ -333,3 +333,22 @@ and explicit virtual-clock deadlines. These checks prove no scheduler preemption
 OS suspend, GUI, browser, real socket transport, total allocator bound or general
 multi-author rank behavior. Acceptance requires paired SDK replay, independent
 adapter/evidence review and hosted CI. Offline hashes and JSON cannot attest execution.
+
+## Same-source diagnostics and retention acceptance
+
+`cargo +1.100.1 test --locked --test host headless_h` runs three public Host
+cases: active revoke, budget-1 refusal of OLD_41 after HIGH_42, and budget-1
+eviction by LOW_42. Literal complete snapshots require A's InvalidInput and
+B's Unmatched diagnostics, retained signed events with distinct R1/R2 sources,
+rank/revision, pending reads, queued callbacks and terminal state. B already
+holds OLD_41 before A changes. Each case reopens A on R1, rejects the old held
+delivery and late sender, accepts OLD_41 in the fresh store, then advances B.
+The active case also revokes with unread newer STRAY_D_44 and a queued callback.
+A2 has a pending read before stale work is released; its complete snapshot stays
+empty before OLD_41 and unchanged after B progresses. Stop
+invalidates both grants and senders. Existing all-target CI and SDK replay run
+these native tests without changing sealed E5, ranks or lifecycle cases.
+
+This closes the combined same-source diagnostics/retention Host check only.
+It complements worker/lifecycle witnesses; wider H1, GUI, real socket and OS
+lifecycle limits above remain.
