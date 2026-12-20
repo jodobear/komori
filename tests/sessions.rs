@@ -1,0 +1,136 @@
+//! Trusted caller observations. No routing by document-supplied fields.
+use koodu::{Error, admission::Build, sessions::*};
+use serde_json::Value;
+use std::{cell::Cell, rc::Rc, time::Duration};
+
+const AUTHOR: &str = "385c3a6ec0b9d57a4330dbd6284989be5bd00e41c535f9ca39b6ae7c521b81cd";
+const A: &str = "wss://r1.example/";
+const B: &str = "wss://r2.example/";
+fn build() -> Build {
+    Build::verify(
+        include_bytes!("../dev/admission/valid.json"),
+        include_bytes!("../dev/admission/index.html"),
+    )
+    .unwrap()
+}
+fn event(key: &str) -> Vec<u8> {
+    let f: Value =
+        serde_json::from_str(include_str!("../dev/headless/signed-fixtures.json")).unwrap();
+    serde_json::to_vec(&f[key]).unwrap()
+}
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+fn start() -> (Sessions, Rc<Cell<Duration>>) {
+    let clock = Rc::new(Cell::new(ms(0)));
+    let now = clock.clone();
+    (Sessions::with_clock(move || now.get()), clock)
+}
+fn allow(s: &mut Sessions, p: &Port, source: &str, ttl: u64) -> Grant {
+    let prompt = s.prompt(p, source, AUTHOR, ms(ttl)).unwrap();
+    s.approve(prompt).unwrap()
+}
+
+#[test]
+fn obsolete_decisions_never_authorize_a_fresh_prompt() {
+    let (mut s, clock) = start();
+    let a = s.open(build(), || {}).unwrap();
+    for end in ["deny", "suspend", "expiry", "replacement"] {
+        let old = s.prompt(&a, A, AUTHOR, ms(100)).unwrap();
+        match end {
+            "deny" => s.deny(&a).unwrap(),
+            "suspend" => s.suspend(&a).unwrap(),
+            "expiry" => clock.set(ms(100)),
+            _ => (),
+        }
+        let fresh = s.prompt(&a, B, AUTHOR, ms(200)).unwrap();
+        assert_eq!(s.approve(old).err(), Some(Error::Revoked), "{end}");
+        let g = s.approve(fresh).unwrap();
+        let read = s.begin(&g).unwrap();
+        assert_eq!(s.effect(&read).unwrap().source(), B);
+        s.deny(&a).unwrap();
+        assert_eq!(s.effect(&read).err(), Some(Error::Revoked));
+    }
+    let old = s.prompt(&a, A, AUTHOR, ms(10)).unwrap();
+    clock.set(ms(110));
+    assert_eq!(s.approve(old).err(), Some(Error::Revoked));
+    s.close(&a).unwrap();
+    assert_eq!(s.len(), 0);
+}
+
+#[test]
+fn retirement_stales_held_and_queued_work_while_sibling_progresses() {
+    let (mut s, clock) = start();
+    let a = s.open(build(), || {}).unwrap();
+    let b = s.open(build(), || {}).unwrap();
+    let ga = allow(&mut s, &a, A, 100);
+    let gb = allow(&mut s, &b, B, 2000);
+    let ra = s.begin(&ga).unwrap();
+    let rb = s.begin(&gb).unwrap();
+    clock.set(ms(99));
+    let held = s.commit(&ra, &event("HIGH_42"), 100).unwrap().unwrap();
+    let sibling = s.commit(&rb, &event("OLD_41"), 100).unwrap().unwrap();
+    assert!(s.profile(&ga).unwrap().is_some());
+    let late = s.prompt(&a, A, AUTHOR, ms(900)).unwrap();
+    clock.set(ms(100));
+    assert_eq!(s.approve(late).err(), Some(Error::Revoked));
+    assert_eq!(s.profile(&ga).err(), Some(Error::Revoked));
+    let fresh = allow(&mut s, &a, A, 900);
+    assert!(s.profile(&fresh).unwrap().is_none());
+    assert_eq!(
+        s.commit(&ra, &event("HIGH_42"), 100).err(),
+        Some(Error::Revoked)
+    );
+    assert_eq!(s.deliver(held).err(), Some(Error::Revoked));
+    assert_eq!(s.deliver(sibling).unwrap().source, B);
+    let now = s.begin(&fresh).unwrap();
+    let work = s.commit(&now, &event("OLD_41"), 100).unwrap().unwrap();
+    assert_eq!(s.deliver(work).unwrap().source, A);
+    assert_eq!(s.profile(&gb).unwrap().unwrap().source, B);
+    s.stop();
+    assert_eq!(s.len(), 0);
+    assert_eq!(s.open(build(), || {}).err(), Some(Error::Stopped));
+}
+
+#[test]
+fn repeated_replacement_releases_each_port_and_rejects_cross_owner_tokens() {
+    let (mut s, _) = start();
+    let (mut other, _) = start();
+    let sibling = s.open(build(), || {}).unwrap();
+    let grant = allow(&mut s, &sibling, B, 900);
+    let closed = Rc::new(Cell::new(0));
+    for n in 1..=32 {
+        let count = closed.clone();
+        let port = s.open(build(), move || count.set(count.get() + 1)).unwrap();
+        let stale = s.prompt(&port, A, AUTHOR, ms(100)).unwrap();
+        assert_eq!(other.close(&port), Err(Error::Revoked));
+        assert_eq!(s.len(), 2);
+        s.close(&port).unwrap();
+        assert_eq!(s.len(), 1);
+        assert_eq!(closed.get(), n);
+        assert_eq!(s.approve(stale).err(), Some(Error::Revoked));
+        assert_eq!(s.close(&port), Err(Error::Revoked));
+        assert!(s.profile(&grant).unwrap().is_none());
+    }
+    s.stop();
+    s.stop();
+    assert!(s.is_empty());
+}
+
+#[test]
+fn timeout_at_actual_read_deadline_does_not_extend_approval() {
+    let (mut s, clock) = start();
+    let p = s.open(build(), || {}).unwrap();
+    let g = allow(&mut s, &p, A, 6000);
+    clock.set(ms(500));
+    let r = s.begin(&g).unwrap();
+    assert_eq!(s.begin(&g).err(), Some(Error::Capacity));
+    clock.set(ms(5499));
+    assert_eq!(s.effect(&r).unwrap().author(), AUTHOR);
+    clock.set(ms(5500));
+    assert_eq!(s.effect(&r).err(), Some(Error::Timeout));
+    clock.set(ms(5499));
+    assert_eq!(s.begin(&g).err(), Some(Error::InvalidInput));
+    clock.set(ms(6000));
+    assert_eq!(s.begin(&g).err(), Some(Error::Revoked));
+}
