@@ -1,6 +1,7 @@
 //! Inspect a local signed pair without giving any authority to its contents.
 #![forbid(unsafe_code)]
 
+mod choose;
 mod inspect;
 mod window;
 use inspect::Pair;
@@ -24,9 +25,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        [manifest, html] if manifest != "--inspect" => window::run(Pair::new(manifest, html)),
+        [] => window::run(None),
+        [manifest, html] if manifest != "--inspect" => window::run(Some(Pair::new(manifest, html))),
         _ => {
-            eprintln!("Usage: koodu [--inspect] MANIFEST HTML");
+            eprintln!("Usage: koodu | koodu [--inspect] MANIFEST HTML");
             ExitCode::from(2)
         }
     }
