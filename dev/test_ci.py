@@ -1,6 +1,7 @@
 """Challenge the local gate without running Cargo or trusting its selection."""
 from pathlib import Path
 import contextlib
+import hashlib
 import io
 import runpy
 import tempfile
@@ -26,7 +27,7 @@ class Gate(unittest.TestCase):
                 for name in ci["FAULTS"]]
         check = ci["validate"]
         check("mutations", "".join(rows))
-        for bad in (rows[:-1], rows + rows[:1], rows[1:] + rows[1:2], [], ["killed other:"]):
+        for bad in (rows[:-1], rows + rows[:1], rows + ["test result: FAILED. 1 failed"], rows[1:] + rows[1:2], [], ["killed other:"]):
             with self.assertRaises(ValueError):
                 check("mutations", "".join(bad))
 
@@ -37,6 +38,32 @@ class Gate(unittest.TestCase):
         for bad in ("Ran 1 tests in 1s\nOK", "Ran 0 tests in 1s\nOK", "Ran 14 tests in 1s\nOK (skipped=1)"):
             with self.assertRaises(ValueError):
                 ci["validate"]("release", bad)
+
+    def test_all_stages_required_and_bound(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            head = "a" * 40
+            hashes = {}
+            for name in ("release", "native", "desktop", "mutations"):
+                log = dest / f"{name}.log"
+                log.write_text(name)
+                hashes[name] = hashlib.sha256(log.read_bytes()).hexdigest()
+            for missing in hashes:
+                subset = {k: v for k, v in hashes.items() if k != missing}
+                with self.assertRaises(SystemExit):
+                    ci["finish"](dest, head, subset)
+                self.assertFalse((dest / "passed").exists())
+            ci["finish"](dest, head, hashes)
+            ci["verify"](dest, head)
+            for name in ("passed", "SHA256SUMS", *(f"{s}.log" for s in hashes)):
+                path = dest / name
+                old = path.read_bytes()
+                path.write_bytes(old[:-1])
+                with self.assertRaises(SystemExit):
+                    ci["verify"](dest, head)
+                path.write_bytes(old)
+            with self.assertRaises(SystemExit):
+                ci["verify"](dest, "b" * 40)
 
     def test_late_failure_keeps_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:

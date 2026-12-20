@@ -34,7 +34,7 @@ dev/ci
 
 The gate runs release fixtures, both U1 selections, desktop checks and the 17 [workflow](../.github/workflows/grant-contract.yml) mutations. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Koodu package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
 
-Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the four logs. Verify with `sha256sum -c SHA256SUMS` inside that directory. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
+Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the four logs and commit marker. Use `dev/ci --verify DIRECTORY` on the same clean revision to reject incomplete or changed records. This checks consistency only. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
 
 ## Independent acceptance
 

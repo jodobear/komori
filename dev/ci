@@ -20,24 +20,43 @@ approval-expiry-invalidate approval-expiry-replacement
 
 
 def validate(name, log):
+    if re.search(r"^test result: FAILED|^test .+ \.\.\. (ignored|FAILED)|^FAILED\b", log, re.M):
+        raise ValueError(f"ignored or failed test in {name}")
     if name == "mutations":
         observed = re.findall(r"^killed (\S+): regression failed, clean control passed; evidence .+$", log, re.M)
         if sorted(observed) != sorted(FAULTS):
             raise ValueError("expected each CI mutation exactly once")
         return
+    if name == "native":
+        for case in ("valid optional independent required signature changed duplicate ambiguous "
+                     "blank uppercase kind missing malformed").split():
+            if len(re.findall(rf"^{case} (?:allow|deny .+)$", log, re.M)) != 1:
+                raise ValueError(f"missing or repeated admission case {case}")
+        if len(set(re.findall(r"^Passed (\w+)$", log, re.M))) < 9:
+            raise ValueError("incomplete focused checks")
+    if name == "desktop" and len(re.findall(r"^test result: ok\. [1-9]\d* passed; 0 failed; 0 ignored;", log, re.M)) < 3:
+        raise ValueError("incomplete desktop suites")
+    if name == "release":
+        counts = re.findall(r"^Ran (\d+) tests in .+$", log, re.M)
+        if len(counts) != 1 or int(counts[0]) < 14:
+            raise ValueError("incomplete release suite")
     expected = {
-        "native": [(2, r"Checker controls PASS: .+"), (2, r"PASS: \d+ case positives, .+"),
+        "native": [(2, r"Checker controls PASS: .+"), (2, r"PASS: [1-9]\d* case positives, [1-9]\d* trace negatives;.+"),
                    (1, r"Passed [1-9]\d*, ignored 0"), (1, r"rust matched [1-9]\d* histories, [1-9]\d* steps"),
+                   (2, r"PASS e5-runtime: .+"), (2, r"PASS conflicting-ranks: .+"),
+                   (2, r"PASS offline E5 correlation and binding.+"),
+                   (1, r"[1-9]\d* negative controls rejected, restored history passed"),
                    (1, r"PASS native lifecycle, .+"), (1, r"Scripted checks passed\..+")],
-        "desktop": [(1, r"test inspect_offline_without_a_renderer \.\.\. ok"),
+        "desktop": [(1, r"test inspect::tests::untrusted_fields_are_short_and_cannot_inject_terminal_or_bidi_controls \.\.\. ok"),
+                    (1, r"test refuse_non_regular_files_without_disclosing_their_paths \.\.\. ok"),
+                    (1, r"test window::tests::reload_drops_the_old_identity_even_on_failure \.\.\. ok"),
+                    (1, r"test inspect_offline_without_a_renderer \.\.\. ok"),
                     (1, r"test window::tests::cancel_discards_the_pending_report \.\.\. ok")],
-        "release": [(1, r"Ran (?:1[4-9]|[2-9]\d|[1-9]\d{2,}) tests in .+"), (1, "OK")],
+        "release": [(1, "OK")],
     }
     for count, pattern in expected[name]:
         if len(re.findall(f"^{pattern}$", log, re.M)) != count:
             raise ValueError(f"incomplete {name} output, expected {count} x {pattern}")
-    if re.search(r"^test result: FAILED|^test .+ \.\.\. (ignored|FAILED)|^FAILED\b", log, re.M):
-        raise ValueError(f"ignored or failed test in {name}")
 
 
 def stage(dest, name, command, env):
@@ -65,11 +84,43 @@ def revision():
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 
 
+STAGES = ("release", "native", "desktop", "mutations")
+
+
+def manifest(head, hashes):
+    if tuple(hashes) != STAGES:
+        raise SystemExit("missing or reordered CI stages")
+    rows = [f"{digest}  {name}.log" for name, digest in hashes.items()]
+    digest = hashlib.sha256((head + "\n").encode()).hexdigest()
+    return "\n".join([*rows, f"{digest}  passed", ""])
+
+
+def verify(dest, head):
+    hashes = {s: hashlib.sha256((dest / f"{s}.log").read_bytes()).hexdigest() for s in STAGES}
+    if ((dest / "passed").read_bytes() != (head + "\n").encode()
+            or (dest / "SHA256SUMS").read_bytes() != manifest(head, hashes).encode()):
+        raise SystemExit("CI evidence changed or belongs to another commit")
+
+
+def finish(dest, head, hashes):
+    receipt = manifest(head, hashes)
+    for name, digest in hashes.items():
+        if hashlib.sha256((dest / f"{name}.log").read_bytes()).hexdigest() != digest:
+            raise SystemExit(f"{name} log changed")
+    (dest / "SHA256SUMS").write_text(receipt)
+    (dest / "passed").write_text(head + "\n")
+    verify(dest, head)
+
+
 def main():
-    if len(sys.argv) != 1:
-        raise SystemExit("usage: dev/ci")
     os.chdir(ROOT)
     head = revision()
+    if len(sys.argv) == 3 and sys.argv[1] == "--verify":
+        verify(Path(sys.argv[2]), head)
+        print(f"Verified saved local CI logs for {head}")
+        return
+    if len(sys.argv) != 1:
+        raise SystemExit("usage: dev/ci [--verify DIRECTORY]")
     dest = Path(tempfile.mkdtemp(prefix="koodu-ci-"))
     print(f"Checking {head}  {dest}", flush=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR", dest / "targets"))
@@ -92,12 +143,7 @@ def main():
         hashes[name] = stage(dest, name, command, env)
         if revision() != head:
             raise SystemExit("checkout changed during local CI")
-    with (dest / "SHA256SUMS").open("x") as receipt:
-        for name, digest in hashes.items():
-            if hashlib.sha256((dest / f"{name}.log").read_bytes()).hexdigest() != digest:
-                raise SystemExit(f"{name} log changed")
-            print(f"{digest}  {name}.log", file=receipt)
-    (dest / "passed").write_text(head + "\n")
+    finish(dest, head, hashes)
     print(f"Local CI passed {head}  {dest}")
 
 
