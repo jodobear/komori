@@ -22,7 +22,7 @@ fn inspect_offline_without_a_renderer() {
             .env_clear()
             .output()
             .unwrap();
-        assert_eq!(result.status.success(), ok);
+        assert_eq!(result.status.code(), Some(if ok { 0 } else { 1 }));
         let text = String::from_utf8(result.stdout).unwrap();
         assert!(text.contains(expected), "{text}");
         assert!(text.contains("No grant"));

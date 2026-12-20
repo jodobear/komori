@@ -11,3 +11,7 @@ gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
 relm4 = { version = "0.11", default-features = false, features = ["macros"] }
 libc = "0.2"
 tokio = { version = "1", features = ["signal"] }
+
+[[bin]]
+name = "koodu"
+path = "src/main.rs"

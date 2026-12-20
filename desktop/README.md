@@ -1,0 +1,30 @@
+# Koodu offline inspector
+
+Build from a trusted Koodu checkout on Linux with Python 3.12+, Git, Rust
+1.100.1 and GTK 4.12+ development files. Keep a separate absolute
+`CARGO_TARGET_DIR` for this package. Both Cargo locks must have their
+dependencies cached for offline builds. From this directory run
+
+```sh
+cargo +1.100.1 build --locked --offline
+cargo +1.100.1 test --locked --offline
+cargo +1.100.1 clippy --all-targets --locked --offline -- -D warnings
+"$CARGO_TARGET_DIR/debug/koodu" --inspect ../dev/admission/valid.json ../dev/admission/index.html
+```
+
+Use `koodu --inspect MANIFEST HTML` without a display. Exit codes are 0 for
+verified, 1 for refused, 2 for incorrect usage. Remove `--inspect` for the
+GTK window. For GUI trials follow [desktop isolation](../docs/DELIVERY.md#desktop-isolation-and-shutdown).
+
+Choose local regular files. The inspector rejects final symlinks, reads at
+most one byte past each size limit, verifies the signed pair and drops the
+HTML. Treat displayed identifiers and domains as untrusted publisher text.
+Long labels and domain lists use bounded previews. No document runs, no
+domain is available and no approval is requested or stored.
+
+Ctrl+R or F5 clears the previous report before reading the same paths again.
+Escape requests cancellation. The current read may finish, but its result
+is discarded before another inspection can start. The six most recent
+decisions contain no paths, identifiers or payloads. Ctrl+Q, F12, window
+close and SIGINT exit the inspector. Quit does not wait for a blocked
+filesystem operation. No renderer, child driver or network task is started.
