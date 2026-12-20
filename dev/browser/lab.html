@@ -28,12 +28,20 @@ async function ports() {
         port1.postMessage(1);
     }
     for (let i=0; i<100 && replies.some(r => r.length === 0); ++i) await delay(20);
+    // Exercise the actual listeners before interpreting an empty event log.
+    for (const c of channels) {
+        c.port1.dispatchEvent(new Event("close"));
+        c.port1.dispatchEvent(new Event("messageerror"));
+    }
+    const controls = events.splice(0);
     channels[0].port2.close();
     channels[1].port2.onmessage = () => {};
     for (const c of channels) c.port1.postMessage(2);
+    await fetch("/armed");
     await delay(3000);
+    await fetch("/observed");
     for (const c of channels) { c.port1.close(); c.port2.close(); }
-    return {replies, events};
+    return {replies, events, controls};
 }
 async function run() {
     await fetch("/control");

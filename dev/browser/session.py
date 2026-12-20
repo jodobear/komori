@@ -1,6 +1,7 @@
 """Disposable session supervisor. Only run via trial.py."""
 
 import ctypes
+import hashlib
 import http.server
 import json
 import os
@@ -86,17 +87,22 @@ page = (
     .replace("__LISTEN__", json.dumps(os.environ["DISABLE"] == "0"))
     .replace("__PORTS__", json.dumps(case == "ports"))
 ).encode()
-hits, focus = [], []
+hits, focus, port_times = [], [], []
+timeline = {}
 pending = threading.Event()
 disconnected = threading.Event()
 
 
 class Witness(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path in ("/armed", "/observed"):
+            port_times.append(time.monotonic_ns())
         hits.append([self.path, self.headers.get("Cookie")])
         if self.path == "/pending":
+            timeline["pending"] = time.monotonic_ns()
             pending.set()
             if self.connection.recv(1) == b"":
+                timeline["disconnect"] = time.monotonic_ns()
                 disconnected.set()
             return
         self.send_response(200)
@@ -161,6 +167,7 @@ action = case if case in ("death", "close", "interrupt") else "quit"
 verify(p.pid)
 stops = []
 if case == "death":
+    timeline["stop"] = time.monotonic_ns()
     signal.pidfd_send_signal(fd, signal.SIGTERM)
 else:
     if case == "suspend":
@@ -169,6 +176,8 @@ else:
         require("State:\tT" in stat.read_text(), "renderer still running")
         verify(p.pid)
     for attempt in range(2):
+        if attempt == 0:
+            timeline["stop"] = time.monotonic_ns()
         if action == "interrupt":
             p.send_signal(signal.SIGINT)
         else:
@@ -218,7 +227,11 @@ print(
             "network": socket.if_nameindex(),
             "pending_disconnected": True,
             "children": 0,
+            "timeline": timeline,
             "case": case,
+            "run": os.environ["RUN"],
+            "input": hashlib.sha256(Path("input.html").read_bytes()).hexdigest(),
+            "port_times": port_times,
         }
     ),
     flush=True,
