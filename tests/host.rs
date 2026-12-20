@@ -1,10 +1,10 @@
-use applecider_uzel::{Error, Frame, Host, RECORD_BYTES};
+use koodu::{Error, Frame, Host, RECORD_BYTES};
 use serde_json::Value;
 use std::time::Duration;
 fn fixtures() -> Value {
     serde_json::from_str(include_str!("../dev/headless/signed-fixtures.json")).unwrap()
 }
-fn setup() -> (Host, applecider_uzel::Handle, applecider_uzel::Peer) {
+fn setup() -> (Host, koodu::Handle, koodu::Peer) {
     let f = fixtures();
     let mut host = Host::new(100);
     let (h, peer) = host

@@ -1,23 +1,25 @@
-# Oozel
+# Koodu
 
-Oozel is the working name for a native Linux developer runtime for web napplets.
-The repository and Cargo package keep the name `applecider-uzel`.
+A native Linux developer runtime for signed web napplets. First goal is to open a local build, inspect its identity and capabilities, run it unchanged, reload and close safely.
 
-**Today:** two trusted callers read signed profile fixtures through a Rust host.
-Qt panels exercise that host. No web napplet runs here yet. See
-[host replay and gaps](docs/host-replay.md), [desktop owner](docs/desktop-owner.md)
-and [Qt acceptance](docs/desktop-panels.md).
+The current checkout contains a scripted Rust host and independent acceptance tools. No application binary, browser integration, real relay or supported web domain. WebKitGTK 6 is selected for GTK4. The engine experiment ran outside this repository. Implementation awaits review of the [handoff](docs/HANDOFF.md).
 
-## Build toward one working napplet
+## Start here
 
-| Decision | Owner |
+With the [prerequisites](docs/TESTING.md#local-checks) installed, run one real deadline test and then the native suite.
+
+```sh
+dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
+dev/check
+```
+
+| Question | Owner |
 |---|---|
-| Users, constraints, first workflow and exclusions | [Product](docs/PRODUCT.md) |
-| Draft revisions, wire behavior and exposed capabilities | [Protocol](docs/PROTOCOL.md) |
-| Isolation, authority, lifecycle and Applecider boundary | [Architecture](docs/ARCHITECTURE.md) |
-| Executable acceptance, browser and UI trials, delivery order | [Delivery](docs/DELIVERY.md) |
+| What can an author do first? | [Product](docs/PRODUCT.md) |
+| Which drafts, capabilities and launch rules apply? | [Protocol](docs/PROTOCOL.md) |
+| Who owns authority and cleanup? | [Architecture](docs/ARCHITECTURE.md) |
+| What evidence would establish support? | [Acceptance and delivery](docs/DELIVERY.md) |
+| What can I run today? | [Testing](docs/TESTING.md) and [scripted coverage](docs/host-replay.md#limits-and-remaining-work) |
+| How do I change it? | [Contributing](CONTRIBUTING.md), [Rust style](STYLE.md) and [release limits](docs/RELEASING.md) |
 
-Start with [the next check](docs/DELIVERY.md#next-check). Product targets do
-not change [grant expectations](docs/grant-acceptance.md), the
-[headless contract](docs/headless-contract.md), [independent controls](docs/headless-acceptance.md)
-or [release policy](docs/RELEASING.md).
+The unpublished Cargo package is `koodu`. Koodu owns its product and delivery. Applecider is a [pinned dependency](Cargo.toml).

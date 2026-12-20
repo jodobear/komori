@@ -17,7 +17,7 @@ import tempfile
 
 SEALS = {
     'dev/check-headless.py': '8e20ef160c7c514256b59153e99903c45146a567d6c9a2c9f23b15bc8bca538b',
-    'dev/check-grants.py': 'd225278f098dab507764a1569a3611bbd1b823cca940d478d3bb4b3e89e52204',
+    'dev/check-grants.py': 'c830cf942bec71c82b8b58e099b5db2d600139b5e87a6f37fab4c2ee9e0425a4',
     'dev/headless/inputs.json': 'bc3e29e08098cdaa7a1bbdefda3f04953faa9bfee0facbe716bb493c2405e048',
 }
 BUILD = ['src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock', 'dev/run-host.py', 'build.rs']

@@ -86,7 +86,7 @@ Resolved cases define ordered observations, bounds and forbidden behaviors.
 Controls vary exact leaves and exercise below/at/above-bound CLI inputs,
 including zero I/O counts, cache/source leaks, hidden drops and sibling state.
 Acceptance reuses 28 preflight groups plus refusal admission
-control and hidden-rank-loss pair. All have executable checker controls. Current Uzel execution
+control and hidden-rank-loss pair. All have executable checker controls. Current Koodu execution
 is limited to the host replay scope linked above. `ready` means observation contract defined for future adapter;
 `planned` means extra wire/allocation/scheduler instrumentation still required.
 Read status per case; synthetic pass cannot close planned gap.

@@ -12,21 +12,16 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
-    ('approval-admission-anchor', 'self.admission_at = Some(admission_at);', 'self.admission_at = None;', 'unbounded_reconnect_preserves_read_timeout_anchor', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
-    ('approval-expiry-sibling', 'self.advance(observed).map_err(|e| e.to_string())?;', 'if i == 0 { self.advance(observed).map_err(|e| e.to_string())?; }', 'reconnect_final_sample_expires_populated_sibling', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
-    ('approval-expiry-admission', 'self.advance(observed).map_err(|e| e.to_string())?;', 'let _ = observed;', 'finite_approval_reconnect_final_sample_boundary', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
     ('approval-expiry-boundary', 'now >= deadline', 'now > deadline', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
     ('approval-expiry-install', 'self.endpoints[i].expires_at = Some(expires_at);', 'self.endpoints[i].expires_at = None;', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
     ('approval-expiry-deadline', 'if expires_at <= self.host.now {', 'if false {', 'approval_expiry_without_demand', 'src/lifecycle.rs', 'coordinator'),
     ('approval-expiry-invalidate', 'self.invalidate(i)?;\n                self.endpoints[i].retired = Phase::Expired;', 'self.endpoints[i].expires_at = None;\n                self.endpoints[i].retired = Phase::Expired;', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
     ('approval-expiry-replacement', 'self.endpoints[i].expires_at = None;\n                self.endpoints[i].approval = Some(Approval {', 'self.endpoints[i].approval = Some(Approval {', 'approval_expiry_replacement', 'src/lifecycle.rs', 'coordinator'),
-    ('approval-expiry-source', 'self.sources[i] = None;\n                if before[i] != Phase::Expired {', 'if before[i] != Phase::Expired {', 'finite_approval', 'src/bin/desktop-owner.rs', 'desktop_owner'),
 
     ('approval-author', 'ProfileSlot::new(author).map_err(|_| Error::InvalidBinding)?;', 'let _ = ProfileSlot::new(author);', 'approval_rejects_nonhex', 'src/lib.rs', 'coordinator'),
     ('approval-canonical-length', 'if source.as_str().len() > 256 {', 'if false {', 'reject_oversize_canonical_source_without_replacing_approval', 'src/lib.rs', 'coordinator'),
     ('approval-raw-length', 'if source.len() > 256 || author.len() != 64 {', 'if author.len() != 64 {', 'approval_rejects_source_bounds', 'src/lib.rs', 'coordinator'),
 
-    ('desktop-refusal-clock', 'let advanced = self.advance(clock());', 'let advanced = if result.is_ok() { self.advance(clock()) } else { Ok(false) };', 'refused_', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
     ('lifecycle-clock', 'self.host.advance(now)', 'let _ = now; Ok(())', 'coordinator_clock', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-permission', 'let approval = state.approval.as_ref().ok_or(Error::Revoked)?;', 'let approval = state.approval.clone().unwrap_or(Approval { source: "wss://r1.example/".into(), author: "aa".repeat(32) });', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
     ('lifecycle-deny', 'Decision::Deny => self.invalidate(i)', 'Decision::Deny => Ok(())', 'permission_and_terminal_lifecycle', 'src/lifecycle.rs', 'coordinator'),
@@ -54,15 +49,7 @@ def mutate(text, old, new, name):
     return text.replace(old, new, 1)
 
 
-CANCELLATION = 'test tests::refused_cancellation_advances_sibling_deadline_and_discards_stale_work'
-APPROVAL = 'test tests::refused_approval_advances_sibling_nearest_control'
-
-
 def selected_failed(log, selected):
-    if selected == 'refused_':
-        rows = log.splitlines()
-        return (CANCELLATION + ' ... FAILED' in rows and
-                APPROVAL + ' ... ok' in rows)
     return any(selected in match.group(1).split('::')[-1]
                for match in re.finditer(r'^test (\S+) \.\.\. FAILED$', log, re.MULTILINE))
 
@@ -84,19 +71,10 @@ if sys.argv[1:] == ['--self-test']:
     ]:
         if selected_failed(log, 'target') != expected:
             raise AssertionError(log)
-    for cancel, approve, expected in [
-        ('FAILED', 'ok', True),
-        ('ok', 'FAILED', False),
-        ('FAILED', 'FAILED', False),
-        ('FAILED', 'ignored', False),
-    ]:
-        log = f'{CANCELLATION} ... {cancel}\n{APPROVAL} ... {approve}\n'
-        if selected_failed(log, 'refused_') != expected:
-            raise AssertionError(log)
     print('mutation controls passed')
     raise SystemExit(0)
 
-base = Path(os.environ['UZEL_MUTATION_ROOT']) if 'UZEL_MUTATION_ROOT' in os.environ else Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
+base = Path(os.environ['KOODU_MUTATION_ROOT']) if 'KOODU_MUTATION_ROOT' in os.environ else Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
 base.mkdir(parents=True, exist_ok=True)
 run_dir=Path(tempfile.mkdtemp(prefix='run-',dir=base))
 if subprocess.check_output(['git','status','--porcelain'],cwd=ROOT).strip():
@@ -113,13 +91,13 @@ for name, old, new, selected, *location in MUTANTS:
     copy=run_dir/name
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(copy,filter='data')
-    (copy/'.uzel-replay.json').write_text(json.dumps({'mode':'mutation-archive','app_sha':revision,'sdk_sha':identity['sdk']['sha'],'mutation':name}))
-    source, suite, *kind = location or ['src/lib.rs', 'host']
+    (copy/'.koodu-replay.json').write_text(json.dumps({'mode':'mutation-archive','app_sha':revision,'sdk_sha':identity['sdk']['sha'],'mutation':name}))
+    source, suite = location or ['src/lib.rs', 'host']
     path=copy/source
     text=path.read_text()
     path.write_text(mutate(text, old, new, name))
     env=dict(os.environ, CARGO_TARGET_DIR=str(run_dir/(name+'-target')), CARGO_BUILD_JOBS='2', CARGO_NET_OFFLINE='true')
-    result=subprocess.run(['cargo','+1.100.1','test','--offline','--locked',kind[0] if kind else '--test',suite,selected],cwd=copy,env=env,capture_output=True,text=True)
+    result=subprocess.run(['cargo','+1.100.1','test','--offline','--locked','--test',suite,selected],cwd=copy,env=env,capture_output=True,text=True)
     log=result.stdout+result.stderr
     (run_dir/(name+'.log')).write_text(log)
     if result.returncode != 101 or not selected_failed(result.stdout, selected):

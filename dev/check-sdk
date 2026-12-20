@@ -9,11 +9,16 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from sdk_replay_evidence import CASES, validate_case
+from sdk_replay_evidence import CASES, validate_case, verify_lock
 from host_binding import ROOT, tree_digest, native_target, metadata_command, metadata_env
 
-if len(sys.argv) != 3 or not re.fullmatch('[0-9a-f]{40}', sys.argv[2]):
-    raise SystemExit('usage: dev/check-sdk SDK_CHECKOUT FULL_SDK_SHA')
+expected_version = None
+if len(sys.argv) == 5 and sys.argv[3] == '--expect-sdk-version':
+    expected_version = sys.argv[4]
+elif len(sys.argv) != 3:
+    raise SystemExit('usage: dev/check-sdk SDK_CHECKOUT FULL_SDK_SHA [--expect-sdk-version VERSION]')
+if not re.fullmatch('[0-9a-f]{40}', sys.argv[2]):
+    raise SystemExit('expected a full SDK commit SHA')
 sdk_checkout = Path(sys.argv[1]).resolve()
 sdk_sha = sys.argv[2]
 target = native_target()
@@ -42,7 +47,7 @@ text, count = re.subn(r'^applecider = .*$', 'applecider = { path = "../sdk" }', 
 if count != 1:
     raise SystemExit('expected exactly one dependency override')
 manifest.write_text(text)
-(app/'.uzel-replay.json').write_text(json.dumps(context,indent=2)+'\n')
+(app/'.koodu-replay.json').write_text(json.dumps(context,indent=2)+'\n')
 env = dict(metadata_env(), CARGO_BUILD_TARGET=target, CARGO_TARGET_DIR=str(work/'target'), CARGO_BUILD_JOBS='2',
            CARGO_NET_OFFLINE='true', PYTHONDONTWRITEBYTECODE='1')
 records=[]
@@ -56,14 +61,15 @@ def command(args):
         raise SystemExit(f'failed: {args}; evidence {work}')
     return result.stdout
 command(['cargo','+1.100.1','generate-lockfile','--offline'])
-# Selection changes only the SDK source; all other locked versions must remain fixed.
+# Keep the committed lock immutable. Compare the archived path dependency exactly.
 import tomllib
 old=tomllib.loads((ROOT/'Cargo.lock').read_text())['package']
 new=tomllib.loads((app/'Cargo.lock').read_text())['package']
-def normalized(packages):
-    return [{k:v for k,v in p.items() if not (p['name']=='applecider' and k=='source')} for p in packages]
-if normalized(old) != normalized(new):
-    raise SystemExit(f'unexpected dependency drift; evidence {work}')
+candidate=tomllib.loads((sdk/'Cargo.toml').read_text())['package']
+try:
+    verify_lock(old, new, candidate, expected_version)
+except ValueError as error:
+    raise SystemExit(f'{error}; evidence {work}') from error
 metadata=command(metadata_command(target))
 (work/'metadata.json').write_text(metadata)
 output=command(['cargo','+1.100.1','test','--offline','--locked','--test','host','--target',target])
@@ -73,12 +79,9 @@ if not match:
 lifecycle_tests=command(['cargo','+1.100.1','test','--offline','--locked','--test','lifecycle','--test','coordinator','--target',target])
 if len(re.findall(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;', lifecycle_tests)) != 2:
     raise SystemExit('nonzero lifecycle/coordinator suites not observed')
-desktop_tests=command(['cargo','+1.100.1','test','--offline','--locked','--bin','desktop-owner','--test','desktop_owner','--target',target])
-if len(re.findall(r'test result: ok\. ([1-9][0-9]*) passed; 0 failed;', desktop_tests)) != 2:
-    raise SystemExit('nonzero desktop owner/pipe suites not observed')
-command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--example','ranks','--example','lifecycle','--bin','desktop-owner','--target',target])
+command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--example','ranks','--example','lifecycle','--target',target])
 compiled=command(['python3','dev/host_binding.py'])
-expected=json.loads(next(line.removeprefix('UZEL_BINDING=') for line in compiled.splitlines() if line.startswith('UZEL_BINDING=')))
+expected=json.loads(next(line.removeprefix('KOODU_BINDING=') for line in compiled.splitlines() if line.startswith('KOODU_BINDING=')))
 if expected['revision'] != app_sha or expected['sdk']['sha'] != sdk_sha or expected['context'] != context or expected['target'] != target:
     raise SystemExit('archived source/SDK/target binding mismatch')
 command(['python3','dev/run-host.py','--output',str(work/'e5')])
@@ -95,17 +98,5 @@ command(['python3','dev/run-lifecycle.py','--output',str(work/'lifecycle')])
 lifecycle_record=json.loads((work/'lifecycle/binding.json').read_text())
 if lifecycle_record['runtime_binding'] != expected:
     raise SystemExit('lifecycle archived source/SDK binding mismatch')
-# Desktop uses the same archived app/SDK context and checked native target.
-command(['python3','dev/test_desktop.py'])
-command(['python3','-O','dev/test_desktop.py'])
-command(['python3','dev/run-desktop.py','--output',str(work/'desktop')])
-# Import helpers from archived app, never from this checkout.
-desktop_record=json.loads((work/'desktop/binding.json').read_text())
-if desktop_record['build']['runtime_binding'] != expected:
-    raise SystemExit('desktop archived source/SDK binding mismatch')
-# Archive-local validation uses its own root/fixture/source selection.
-command(['python3','-c',
-    'import sys; sys.path.insert(0,"dev"); from pathlib import Path; from desktop_binding import desktop_binding; from desktop_replay import validate_replay; validate_replay(Path(sys.argv[1]),Path(sys.argv[2]),desktop_binding())',
-    str(work/'desktop'),str(work/'target'/target/'debug/desktop-owner')])
-(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases,'lifecycle':lifecycle_record,'desktop':desktop_record},indent=2)+'\n')
-print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; lifecycle; desktop nine cases; evidence {work}',flush=True)
+(work/'summary.json').write_text(json.dumps({'context':context,'expected_sdk_version':expected_version,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases,'lifecycle':lifecycle_record},indent=2)+'\n')
+print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; lifecycle; evidence {work}',flush=True)

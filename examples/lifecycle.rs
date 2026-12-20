@@ -1,6 +1,6 @@
 //! Test-only JSONL routing for a trusted local runner. Channel labels are not auth.
-use applecider_uzel::lifecycle::{CallerCommand, Coordinator, Decision, Endpoint};
-use applecider_uzel::{Delivery, Error, Frame, Request};
+use koodu::lifecycle::{CallerCommand, Coordinator, Decision, Endpoint};
+use koodu::{Delivery, Error, Frame, Request};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -181,7 +181,7 @@ impl Adapter {
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Same compiled source/SDK binding used by existing scripted host examples.
-    eprintln!("{}", env!("UZEL_BINDING"));
+    eprintln!("{}", env!("KOODU_BINDING"));
     let mut coordinator = Coordinator::new(100);
     let endpoints = ["A", "B"]
         .into_iter()

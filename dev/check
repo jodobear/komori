@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Keep raw test output for the caller. Run from any directory.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+usage() {
+  echo 'usage: dev/check [lib EXACT_NAME | test TARGET EXACT_NAME]' >&2
+  exit 2
+}
+case "$#:${1-}" in
+  0:) ;;
+  2:lib) target=(--lib); name=$2 ;;
+  3:test) [[ $2 =~ ^[[:alnum:]_-]+$ && $2 != -* ]] || usage
+          target=(--test "$2"); name=$3 ;;
+  *) usage ;;
+esac
+if (( $# )); then
+  [[ $name =~ ^[[:alnum:]_:]+$ ]] || usage
+fi
+log=$(mktemp -d "${TMPDIR:-/tmp}/check.XXXXXXXX")
+echo "Logs $log"
+run_step() {
+  local file="$log/$1.log"
+  shift
+  if ! "$@" >"$file" 2>&1; then
+    tail -40 "$file" >&2
+    return 1
+  fi
+}
+if (( $# )); then
+  run_step focused cargo +1.100.1 test --locked "${target[@]}" -- "$name" --exact
+  awk -v name="$name" '
+    $0 == "test " name " ... ok" { matches++ }
+    /^test result: ok\./ { passed += $4 }
+    END { exit !(passed == 1 && matches == 1) }
+  ' "$log/focused.log" || { echo "Expected one passing test named $name" >&2; exit 1; }
+  echo "Passed $name"
+  exit 0
+fi
+run_step diff git diff --check HEAD
+run_step mutations python3 -B dev/mutate-host.py --self-test
+run_step format cargo +1.100.1 fmt --check
+run_step lint cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+run_step tests cargo +1.100.1 test --locked --all-targets
+awk '/^test result: ok\./ { passed += $4; ignored += $8 }
+     END { printf "Passed %d, ignored %d\n", passed, ignored; exit !passed }' "$log/tests.log" ||
+  { echo 'No native tests passed' >&2; exit 1; }
+run_step doctests cargo +1.100.1 test --locked --doc
+run_step rustdoc env RUSTDOCFLAGS="-D warnings" cargo +1.100.1 doc --locked --no-deps
+run_step examples cargo +1.100.1 build --locked --examples
+echo 'Native checks passed'

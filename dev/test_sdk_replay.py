@@ -7,8 +7,30 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from sdk_replay_evidence import CASES, validate_case
+from sdk_replay_evidence import CASES, validate_case, verify_lock
 from rank_evidence import host, rank_model
+
+
+class LockTests(unittest.TestCase):
+    def test_only_reviewed_sdk_version_may_change(self):
+        sdk = dict(name='applecider', version='1', dependencies=['other'])
+        other = dict(name='other', version='1')
+        original = [dict(sdk, source='git+test'), other]
+        candidate = dict(sdk, version='2')
+        verify_lock(original, [sdk, other], sdk)
+        verify_lock(original, [candidate, other], candidate, '2')
+        for version in [None, '3']:
+            with self.assertRaisesRegex(ValueError, 'version mismatch'):
+                verify_lock(original, [candidate, other], candidate, version)
+        for drift in [[candidate, dict(other, version='2')],
+                      [dict(candidate, dependencies=[]), other],
+                      [dict(candidate, source='git+test'), other],
+                      [sdk, other], [candidate]]:
+            with self.assertRaisesRegex(ValueError, 'dependency drift'):
+                verify_lock(original, drift, candidate, '2')
+        with self.assertRaisesRegex(ValueError, 'single locked Git SDK'):
+            verify_lock(original + [sdk], [candidate, other], candidate, '2')
+
 
 class ReplayTests(unittest.TestCase):
     def setUp(self):

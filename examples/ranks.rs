@@ -1,5 +1,5 @@
 //! Public-host conflicting-rank observations. No expected trace imported.
-use applecider_uzel::{Frame, Host, Snapshot};
+use koodu::{Frame, Host, Snapshot};
 use serde_json::{Value, json};
 use std::io::Write;
 
@@ -39,7 +39,7 @@ fn main() {
     let mut journal = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(std::env::var_os("UZEL_RAW_JOURNAL").expect("journal path"))
+        .open(std::env::var_os("KOODU_RAW_JOURNAL").expect("journal path"))
         .unwrap();
     let mut raw = vec![];
     let mut host = Host::new(100);
@@ -51,7 +51,7 @@ fn main() {
         &mut journal,
         "host",
         "host",
-        json!({"bindings":[["A1","R1","wss://r1.example/"],["B1","R2","wss://r2.example/"]],"author":author,"event_budget":8,"sdk":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()["sdk"]["sha"]}),
+        json!({"bindings":[["A1","R1","wss://r1.example/"],["B1","R2","wss://r2.example/"]],"author":author,"event_budget":8,"sdk":serde_json::from_str::<Value>(env!("KOODU_BINDING")).unwrap()["sdk"]["sha"]}),
     );
     host.read(&a).unwrap();
     let ra = pa.request().unwrap();
@@ -179,6 +179,6 @@ fn main() {
     assert_eq!(host.active_grants(), 0);
     println!(
         "{}",
-        json!({"trace":trace,"observations":raw,"build_revision":env!("UZEL_REVISION"),"build_inputs":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()["git_inputs"],"build_binding":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()})
+        json!({"trace":trace,"observations":raw,"build_revision":env!("KOODU_REVISION"),"build_inputs":serde_json::from_str::<Value>(env!("KOODU_BINDING")).unwrap()["git_inputs"],"build_binding":serde_json::from_str::<Value>(env!("KOODU_BINDING")).unwrap()})
     );
 }

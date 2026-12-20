@@ -10,11 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Synthetic controls only, Uzel runtime coverage missing
+      - name: Synthetic grant controls
         run: |
           python3 dev/check-grants.py --self-test
           python3 -O dev/check-grants.py --self-test
-      - name: Independent H1 controls only, product coverage missing
+      - name: Independent headless controls
         run: |
           python3 dev/check-headless.py --self-test
           python3 -O dev/check-headless.py --self-test
@@ -37,21 +37,21 @@ jobs:
         run: |
           python3 dev/test_sdk_replay.py
           python3 -O dev/test_sdk_replay.py
-          python3 dev/mutate-host.py --self-test
           python3 dev/test_host_binding.py
           python3 -O dev/test_host_binding.py
-          cargo +1.100.1 fmt --check
-          cargo +1.100.1 clippy --locked --all-targets -- -D warnings
-          cargo +1.100.1 test --locked --all-targets
-          cargo +1.100.1 test --locked --doc
-          RUSTDOCFLAGS="-D warnings" cargo +1.100.1 doc --locked --no-deps
-          cargo +1.100.1 build --locked --examples --bin desktop-owner
+          dev/check
+          dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
+          if dev/check test coordinator approval_expiry_boundary 2>"$RUNNER_TEMP/selection-error"; then
+            echo "Accepted an inexact test name" >&2
+            exit 1
+          fi
+          grep -Fx "Expected one passing test named approval_expiry_boundary" "$RUNNER_TEMP/selection-error"
       - name: Real runtime observations, external watchdog
         run: |
-          python3 dev/run-host.py --output "$RUNNER_TEMP/uzel-e5"
-          python3 dev/check-headless.py --case e5-runtime --trace "$RUNNER_TEMP/uzel-e5/e5.json" --raw "$RUNNER_TEMP/uzel-e5/raw.json"
-          python3 dev/sdk_replay_evidence.py --case e5-runtime --evidence "$RUNNER_TEMP/uzel-e5" --binary-root "$CARGO_TARGET_DIR"
-          python3 -O dev/sdk_replay_evidence.py --case e5-runtime --evidence "$RUNNER_TEMP/uzel-e5" --binary-root "$CARGO_TARGET_DIR"
+          python3 dev/run-host.py --output "$RUNNER_TEMP/koodu-e5"
+          python3 dev/check-headless.py --case e5-runtime --trace "$RUNNER_TEMP/koodu-e5/e5.json" --raw "$RUNNER_TEMP/koodu-e5/raw.json"
+          python3 dev/sdk_replay_evidence.py --case e5-runtime --evidence "$RUNNER_TEMP/koodu-e5" --binary-root "$CARGO_TARGET_DIR"
+          python3 -O dev/sdk_replay_evidence.py --case e5-runtime --evidence "$RUNNER_TEMP/koodu-e5" --binary-root "$CARGO_TARGET_DIR"
 
       - name: Independent correlation controls and pinned runtime evidence
         env:
@@ -62,15 +62,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/correlation-controls"
           python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
           python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
-          python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/uzel-e5"
-          python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/uzel-e5"
+          python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/koodu-e5"
+          python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/koodu-e5"
 
       - name: Public host conflicting ranks and retention regressions
         run: |
-          python3 dev/run-host.py --case conflicting-ranks --output "$RUNNER_TEMP/uzel-ranks"
-          python3 dev/check-headless.py --case conflicting-ranks --trace "$RUNNER_TEMP/uzel-ranks/conflicting-ranks.json" --raw "$RUNNER_TEMP/uzel-ranks/raw.json"
-          python3 dev/sdk_replay_evidence.py --case conflicting-ranks --evidence "$RUNNER_TEMP/uzel-ranks" --binary-root "$CARGO_TARGET_DIR"
-          python3 -O dev/sdk_replay_evidence.py --case conflicting-ranks --evidence "$RUNNER_TEMP/uzel-ranks" --binary-root "$CARGO_TARGET_DIR"
+          python3 dev/run-host.py --case conflicting-ranks --output "$RUNNER_TEMP/koodu-ranks"
+          python3 dev/check-headless.py --case conflicting-ranks --trace "$RUNNER_TEMP/koodu-ranks/conflicting-ranks.json" --raw "$RUNNER_TEMP/koodu-ranks/raw.json"
+          python3 dev/sdk_replay_evidence.py --case conflicting-ranks --evidence "$RUNNER_TEMP/koodu-ranks" --binary-root "$CARGO_TARGET_DIR"
+          python3 -O dev/sdk_replay_evidence.py --case conflicting-ranks --evidence "$RUNNER_TEMP/koodu-ranks" --binary-root "$CARGO_TARGET_DIR"
           cargo +1.100.1 test --locked --test host retention -- --nocapture
       - name: Loss and cross-grant regression sensitivity
         env:
@@ -82,42 +82,13 @@ jobs:
           python3 dev/lifecycle/setup_controls.py --output-root "$RUNNER_TEMP"
           python3 dev/lifecycle/controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$RUNNER_TEMP"
           python3 dev/lifecycle/check_contract_controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$RUNNER_TEMP"
-          python3 dev/run-lifecycle.py --output "$RUNNER_TEMP/uzel-lifecycle"
+          python3 dev/run-lifecycle.py --output "$RUNNER_TEMP/koodu-lifecycle"
       - name: Lifecycle clock, permission and stale capability mutations
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow lifecycle-active-reconnect incarnation desktop-refusal-clock
+        run: python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow lifecycle-active-reconnect incarnation
 
       - name: Finite approval boundary and authority sensitivity
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py approval-expiry-boundary approval-expiry-install approval-expiry-deadline approval-expiry-invalidate approval-expiry-replacement approval-expiry-source approval-expiry-admission approval-admission-anchor approval-expiry-sibling
-
-      - name: Desktop inert controls and nine real private-pipe cases
-        run: |
-          python3 dev/test_desktop.py
-          python3 -O dev/test_desktop.py
-          python3 dev/run-desktop.py --output "$RUNNER_TEMP/uzel-desktop"
-      - name: Retain desktop build and case identities in job log
-        if: always()
-        run: |
-          python3 - <<'PYLOG'
-          import os
-          from pathlib import Path
-          root=Path(os.environ['RUNNER_TEMP'])/'uzel-desktop'
-          for p in sorted(root.rglob('*.json')):
-              if p.name in ['binding.json', 'result.json', 'cleanup.json']:
-                  print(str(p.relative_to(root)), p.read_text())
-          PYLOG
-
-  qt-core:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Install Qt build dependencies
-        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev cmake make g++
-      - name: Build shell and check pure protocol controls
-        run: |
-          mkdir -p "$HOME/.cache/tmp"
-          python3 dev/check-qt.py --output "$RUNNER_TEMP/uzel-qt"
-          python3 dev/mutate-qt.py --output "$RUNNER_TEMP/uzel-qt-mutants"
+        run: python3 dev/mutate-host.py approval-expiry-boundary approval-expiry-install approval-expiry-deadline approval-expiry-invalidate approval-expiry-replacement

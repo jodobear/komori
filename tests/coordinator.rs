@@ -1,5 +1,5 @@
-use applecider_uzel::lifecycle::{CallerCommand, Coordinator, Decision};
-use applecider_uzel::{Error, Frame};
+use koodu::lifecycle::{CallerCommand, Coordinator, Decision};
+use koodu::{Error, Frame};
 
 fn allow() -> Decision {
     Decision::Allow {
@@ -80,10 +80,7 @@ fn signed_allow(source: &str) -> Decision {
         author: fixtures["HIGH_42"]["pubkey"].as_str().unwrap().into(),
     }
 }
-fn clock_state(
-    host: &Coordinator,
-    endpoint: &applecider_uzel::lifecycle::Endpoint,
-) -> serde_json::Value {
+fn clock_state(host: &Coordinator, endpoint: &koodu::lifecycle::Endpoint) -> serde_json::Value {
     serde_json::to_value(host.snapshot(endpoint).unwrap()).unwrap()
 }
 
@@ -239,7 +236,7 @@ fn coordinator_clock_timeout_suppresses_work_preserves_sibling_and_recovers() {
     }
 }
 
-use applecider_uzel::lifecycle::{Endpoint, Phase};
+use koodu::lifecycle::{Endpoint, Phase};
 fn approval_pair(h: &Coordinator, e: &Endpoint) -> Option<(String, String)> {
     h.approval(e)
         .unwrap()
@@ -599,10 +596,7 @@ fn approval_expiry_later_than_read_timeout_retires_terminal_grant() {
     let peer = h.command(&a, CallerCommand::Reconnect).unwrap().unwrap();
     let request = peer.request().unwrap();
     h.advance(Duration::from_secs(5)).unwrap();
-    assert_eq!(
-        h.phase(&a).unwrap(),
-        applecider_uzel::lifecycle::Phase::TimedOut
-    );
+    assert_eq!(h.phase(&a).unwrap(), koodu::lifecycle::Phase::TimedOut);
     assert!(h.approval(&a).unwrap().is_some());
     assert_eq!(
         h.snapshot(&a).unwrap().unwrap().terminal,
@@ -612,10 +606,7 @@ fn approval_expiry_later_than_read_timeout_retires_terminal_grant() {
         .unwrap();
     assert!(h.approval(&a).unwrap().is_some());
     h.advance(Duration::from_secs(6)).unwrap();
-    assert_eq!(
-        h.phase(&a).unwrap(),
-        applecider_uzel::lifecycle::Phase::Expired
-    );
+    assert_eq!(h.phase(&a).unwrap(), koodu::lifecycle::Phase::Expired);
     assert!(h.approval(&a).unwrap().is_none());
     assert!(h.snapshot(&a).unwrap().is_none());
     assert_eq!(
