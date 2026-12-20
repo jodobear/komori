@@ -1,5 +1,8 @@
 name: Grant controls and hosted E5 evidence
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -26,6 +29,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Install pinned Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Release candidate controls
+        run: python3 -B dev/test-release.py
       - name: Hosted regressions and strict checks
         run: |
           python3 dev/test_sdk_replay.py
