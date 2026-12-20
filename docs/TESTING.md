@@ -1,0 +1,42 @@
+# Testing Uzel
+
+## Local checks
+
+Use Linux, Git, Bash, awk, Python 3.12+ and Rust 1.100.1 with rustfmt and Clippy. Start from the repository root. The scripted examples embed Git and SDK identity using Python at build time. Build a trusted Git checkout. For cold setup, fetch locked dependencies before going offline.
+
+```sh
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+cargo +1.100.1 fetch --locked
+export TMPDIR="$(mktemp -d)" CARGO_BUILD_JOBS=2
+export CARGO_TARGET_DIR="$TMPDIR/target" CARGO_NET_OFFLINE=true
+dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
+dev/check
+```
+
+[dev/check](../dev/check) prints a log directory. The focused form requires exactly one named passing test. Try `dev/check test coordinator approval_expiry_boundary` and expect a nonzero exit. Discover names with `cargo +1.100.1 test --locked --test coordinator -- --list`. The full command checks diff whitespace, mutation helper controls, format, strict lint, native tests, doctests, strict docs and example builds. It excludes hosted replay, actual mutations, release fixtures and GUI tests.
+
+## Independent acceptance
+
+Choose the observable result and forbidden effects before implementation. Freeze the inputs, positive control, failure and cleanup independently. Run the failing case against the old revision. A missing feature stays uncovered until an actual caller demonstrates the result. Distinguish a test runner failure from a behavioral failure. Never calculate expected outputs with the code under test.
+
+| Evidence | Entry point | Limit |
+|---|---|---|
+| Checker sensitivity | [Grant](grant-acceptance.md) and [headless controls](headless-acceptance.md#commands) | Altered synthetic traces only |
+| Scope and cancellation | [Scripted replay](host-replay.md#replay) and [correlation](host-replay.md#independent-correlation) | Verify actual requests, provenance, callbacks and worker shutdown. No sockets |
+| Deadlines and permissions | [Native lifecycle](host-replay.md#native-endpoint-lifecycle) | Simulated clock and signed input. No browser scheduling |
+| Retention | [Rank cases](scoped-rank-retention.md) | Distinguish SDK history from a grant stopped on loss |
+| Desktop and browser | [Required observations](DELIVERY.md) | Future drivers. No current product coverage |
+
+Use [CI](../.github/workflows/grant-contract.yml) for the full commands. Start process replay and fault checks on a clean committed checkout. Give each source tree and fault its own Cargo target. For instance, run `python3 -B dev/mutate-host.py approval-expiry-boundary`. Require the named regression to fail at runtime. Then rerun the unchanged positive case. A build failure earns no credit. Keep raw evidence private and retain failed attempts.
+
+## SDK replay
+
+Choose a trusted SDK checkout containing both commits. Set `SDK` to its absolute path and `CANDIDATE` to a reviewed full commit. Use the same clean Uzel commit and a fresh scratch root as above.
+
+```sh
+pin=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["dependencies"]["applecider"]["rev"])')
+dev/check-sdk "$SDK" "$pin"
+dev/check-sdk "$SDK" "$CANDIDATE"
+```
+
+Check each [archived selection](host-replay.md#exact-sdk-downstream-replay) and nonzero host, coordinator and lifecycle runs. Check both E5 and conflicting-rank journals against their traces and verify lifecycle identity. Missing binding, lock drift or unequal inputs invalidate the result. Archive replay covers the scripted host only. Before adoption, separately test the ordinary Git dependency, lock and active CI references. Report differences through [the owning issue](../CONTRIBUTING.md#applecider-feedback).

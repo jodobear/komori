@@ -1,16 +1,7 @@
-# Releases
+# Release limits
 
-Follow [shared process](https://github.com/jodobear/rustic-applesauce/blob/master/docs/RELEASING.md).
+No application binary exists in this revision. The retired private pipe fixture has no replacement package. Do not run release workflows until the product, package contents and target acceptance have independent review. Cargo publication remains disabled.
 
-- Independent version; exact SDK pin + lockfile.
-- **Release candidate**: VERSION on reviewed commit. Metadata check precedes CI/build.
-- Artifacts: Linux x86-64 GNU binaries, source, identity, notes, checksums. Built on Ubuntu 24.04; other targets unsupported.
-- **Publish release**: VERSION + candidate run ID. Requires protected `release` environment, enable variable, matching annotated tag. GitHub assets only; no registry token.
+The retained [candidate helper](../dev/release.py) requires matching versioned notes, a clean revision and at least one binary. The [release tests](../dev/test-release.py) exercise disposable fixtures. A passing fixture cannot qualify Uzel for release.
 
-Local, clean checkout, Python 3.12+, Rust 1.100.1, Linux x86-64 GNU:
-
-```sh
-python3 dev/release.py VERSION --check
-python3 dev/release.py VERSION /absolute/new/output
-```
-Uzel: `desktop-owner`; Qt/Python host source-only.
+Before proposing a release, review the complete Linux application and runtime dependencies, WebKitGTK updates, target build, observed KDE behavior, installation and cleanup. Recheck the [candidate workflow](../.github/workflows/release.yml) and [publication controls](../.github/workflows/publish.yml). Verify source identity and checksums on the same reviewed commit. Tags, publication, enabling publication or changing credentials each need separate authorization.

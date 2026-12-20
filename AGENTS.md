@@ -1,21 +1,17 @@
-# Working on applecider-uzel
+# Working on Uzel
 
-Use shared [contribution, API and review rules](https://github.com/jodobear/rustic-applesauce/blob/master/CONTRIBUTING.md#review), [checks](https://github.com/jodobear/rustic-applesauce/blob/master/CONTRIBUTING.md#checks) and [incremental delivery](https://github.com/jodobear/rustic-applesauce/blob/master/docs/PRODUCT.md#incremental-delivery). Keep local caller priorities below.
+Start with [current status](README.md), [product scope](docs/PRODUCT.md) and [the handoff](docs/HANDOFF.md). Follow [contributing](CONTRIBUTING.md) and [Rust style](STYLE.md). A roadmap grants no authority to start implementation, push, merge, publish or change permissions.
 
-Apply shared [parallel-work safety](https://github.com/jodobear/rustic-applesauce/blob/master/AGENTS.md#parallel-development): one writer per checkout, separate Cargo targets, integrate only released commits, rerun affected checks after integration. Apply shared [recurring-failure prevention](https://github.com/jodobear/rustic-applesauce/blob/master/AGENTS.md#while-working): assign one prevention owner per recurring failure. These links import only these safety rules; use this repo's commands and local trust guidance.
+## Before changing anything
 
-## Executable acceptance
+- Check worktrees, branch, diff, actual base and outstanding review. Preserve unrelated edits. State the caller result, forbidden effect, cleanup and smallest check.
+- Trace the caller through its owner, existing contracts and tests. Identify which layer can actually observe failure. Define [independent acceptance](docs/TESTING.md) before feature work. Preserve a failure and nearest success. Measure first for performance work.
+- Keep browser code out of the Rust policy core. Trust neither a document nor its claims about identity, time or grants. Do not expand capabilities, contact public relays, introduce a daemon or change protocol pins implicitly.
 
-Before features, define permanent independent [executable acceptance](https://github.com/jodobear/rustic-applesauce/blob/master/docs/TESTING.md#executable-behavior). Use local cases below. Keep unsupported behavior visible; preserve app priorities and architecture choices within observable acceptance.
+## During delivery
 
-## First caller checks
-
-Start headless with two grants and distinct relay permissions. Check cached results and diagnostics as well as network requests. Revoke one grant during a request. Verify pending work stops, queued and late callbacks cannot reach a reopened grant and the sibling continues.
-
-Before desktop changes, exercise suspend, reconnect and shutdown through public handles. Measure timer and cancellation progress during verification bursts. Keep authority in the host. Headless checks cannot establish GUI acceptance.
-
-## SDK changes
-
-Run unchanged [host cases](docs/host-replay.md#exact-sdk-downstream-replay) against pinned and reviewed candidate SDKs. Follow [downstream replay](https://github.com/jodobear/rustic-applesauce/blob/master/docs/TESTING.md#downstream-replay). Keep both revisions, nonzero test counts and [independent trace correlation](docs/host-replay.md#independent-correlation) private.
-
-[Grant scenarios](docs/grant-acceptance.md) define expected behavior. Checker controls cannot establish host behavior. Keep [uncovered H1 cases](docs/host-replay.md#limits-and-remaining-work) separate.
+- One writer per checkout, separate Cargo targets including mutation copies. Give overlapping edits to one integrator. Delegate a specific outcome, allowed paths, input revisions, expected observations and stopping point. Recheck the combined tree.
+- Use exact focused checks, then `dev/check` and [affected gates](CONTRIBUTING.md#checks). Never credit an empty selection or synthetic controls as product behavior. Inspect failures before retrying. Never weaken an oracle to obtain a pass.
+- On every confirmed regression, retain a deterministic case. For recurrence, remove the cause at its owner, use types or static checks when sufficient, otherwise test the actual effect. Show that the defense detects the original fault. Document only judgment the checks cannot encode.
+- Continue routine fixes within the assignment. Stop on conflicting evidence, missing authority or a consequential change in trust. For interruptions keep one private checkpoint outside source with revisions, edits, failing input, commands, results, review state and next action.
+- Report what changed, tests, missing observations and remaining decisions. Follow [dependency feedback](CONTRIBUTING.md#applecider-feedback) only when another project has an action.

@@ -1,4 +1,4 @@
-# Oozel product definition
+# Uzel product definition
 
 ## 1. Principles
 

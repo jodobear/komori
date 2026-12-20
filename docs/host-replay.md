@@ -13,12 +13,12 @@ clock advances finite deadlines; caller cannot set clock or source bindings.
 Rust 1.100.1. Build separately from external 10-second runtime watchdog:
 
 ```sh
-export TMPDIR=$HOME/.cache/tmp TMP=$HOME/.cache/tmp TEMP=$HOME/.cache/tmp
-export CARGO_TARGET_DIR=$HOME/.cache/tmp/applecider-coordination/h2b-host/target
+export TMPDIR="$(mktemp -d)"
+export CARGO_TARGET_DIR=$TMPDIR/target
 export CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true
 cargo +1.100.1 build --offline --locked --example e5
-python3 dev/run-host.py --output "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay"
-python3 dev/check-headless.py --case e5-runtime --trace "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay/e5.json" --raw "$HOME/.cache/tmp/applecider-coordination/h2b-host/replay/raw.json"
+python3 dev/run-host.py --output "$TMPDIR/replay"
+python3 dev/check-headless.py --case e5-runtime --trace "$TMPDIR/replay/e5.json" --raw "$TMPDIR/replay/raw.json"
 cargo +1.100.1 test --offline --locked --all-targets
 python3 dev/mutate-host.py --self-test
 python3 dev/mutate-host.py
@@ -74,14 +74,9 @@ Acceptance requires downstream replay, correlation, independent review and hoste
 
 ## Exact SDK downstream replay
 
-From clean app checkout, preserve original manifest pin and lock:
+Use the [paired commands](TESTING.md#sdk-replay) without changing the checked-in manifest or lock.
 
-```sh
-dev/check-sdk /path/to/public-sdk f128a7309c110a41964d2fb37a8d98ad0851e971
-dev/check-sdk /path/to/public-sdk f0e4ad5d59eb73f18efc53b3d61a586fb1cbc7bb
-```
-
-Same scratch/Rust/offline env as above. Each command archives exact app HEAD and
+Each command archives exact app HEAD and
 full SDK commit into fresh `h2c-sdk` directory. No checkout writes, network or
 copied `.git`. Scratch manifest uses archived SDK path. Regenerated scratch lock
 must preserve every other selected package/version. Cargo metadata verifies
@@ -293,8 +288,7 @@ at its absolute host deadline, even when its read timed out earlier. It starts n
 demand and cannot renew an active grant. Invalid deadlines/bindings fail unchanged.
 At expiry, queued/held/late work cannot reach fresh same-source reapproval; fresh
 approval and reconnect start empty with no inherited cutoff. See
-[finite approval process acceptance](desktop-owner.md#explicit-finite-approval) for
-command-driven ACK versus idle `expired` events and real restart coverage.
+[successor acceptance](DELIVERY.md#retired-desktop-coverage) for the outstanding process checks.
 Coordinator regressions cover silent reads immediately before/at five seconds,
 backward rejection, queued/held/input suppression, later-start sibling progress and
 recovery deadlines measured from advanced time. Existing signed-burst tests still
@@ -309,7 +303,7 @@ files under `dev/lifecycle` adopted unchanged from independent v4 acceptance.
 From clean committed checkout, with fresh output paths:
 
 ```sh
-export TMPDIR=$HOME/.cache/tmp TMP=$HOME/.cache/tmp TEMP=$HOME/.cache/tmp
+export TMPDIR="$(mktemp -d)"
 export PYTHONDONTWRITEBYTECODE=1 CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true
 lifecycle_run=$(mktemp -d "$TMPDIR/uzel-lifecycle.XXXXXXXX")
 export CARGO_TARGET_DIR="$lifecycle_run/target"

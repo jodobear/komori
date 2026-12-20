@@ -1,6 +1,6 @@
 # Headless grant acceptance
 
-Scenario from [Headless Uzel](https://github.com/jodobear/rustic-applesauce/blob/master/docs/APPLICATIONS.md#headless-uzel). [Host replay](host-replay.md#limits-and-remaining-work) owns current tested scope and gaps. No TS observation. Source-restricted reads chosen for this scenario. Internal architecture remains open; host retains authority.
+Uzel owns this [restricted-read policy](headless-contract.md). [Host replay](host-replay.md#limits-and-remaining-work) owns current tested scope and gaps. No TS observation. Source-restricted reads chosen for this scenario. Internal architecture remains open; host retains authority.
 
 Use fixed Alice fixtures: R1 profile `p1`, R2 silent until `b1`. Grant A1 permits R1, B1 permits R2. Read Alice through both public handles. A1 sees `p1`; B1 sees no result, cache entry or R1 metadata. Requests must stay within each grant's source permission.
 

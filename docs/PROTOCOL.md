@@ -50,13 +50,21 @@ snapshots and kind `15129` need separate evidence.
    handoff times out. Never bind a later message as a replacement.
 4. Route subsequent NAP traffic exclusively over the bound port. Ignore
    unknown NAP types silently. A further window message from that frame,
-   second load, nested browsing context, port error or port closure retires
+   second load, nested browsing context, port error or observed port closure retires
    the document. Prevent child contexts and unauthorized navigation.
    Apply [retirement](ARCHITECTURE.md#retirement) before any relaunch.
 
+### Port retirement
+
+The [HTML change](https://github.com/whatwg/html/commit/5facb53a8b013f209aa789ea0726e404f12c83d9) removed the peer close event. The WebKitGTK 2.54.3 trial could not distinguish a silent peer from a closed one. Keep both cases. An absent notification is not proof of a live peer.
+
+On a direct retirement signal, invalidate authority immediately, explicitly close the host port, drop held work and remove the frame. On an overdue operation, report unresponsiveness and retire conservatively. A deadline cannot identify the instant of peer closure. An acknowledgement proves only past responsiveness. It cannot grant or renew authority.
+
+Use defined operation deadlines. The pinned shell exchange is one-shot. Do not add heartbeat messages to the wire contract. Keep idle privileged sessions disabled pending a reviewed compatible mechanism and independent Rust-host evidence. If the pinned draft requires an observation we cannot establish, record the gap and withhold that claim.
+
 ## 6. Capability policy
 
-Evaluate all required `R` domains before launch. Oozel rejects missing required
+Evaluate all required `R` domains before launch. Uzel rejects missing required
 domains and names them. Missing optional `O` domains leave the build usable.
 Expose only backed domain objects before scripts run. Neither declarations,
 namespace presence nor routing hints grant an operation. Check each operation.

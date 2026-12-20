@@ -38,9 +38,10 @@ tests. Scripted frame limits do not bound browser memory.
 | Napplet | Render its own UI and request advertised operations. No control over host identity, time, routing or policy |
 
 Use the existing [Host](../src/lib.rs) and [Coordinator](../src/lifecycle.rs)
-for scripted behavior. The [desktop owner](desktop-owner.md) accepts trusted
-pipe commands. The [Qt panels](desktop-panels.md) are lifecycle controls.
-Neither caller labels nor a pipe message authenticate a web document.
+only as a scripted reference. Their two endpoint slots and single-author bindings
+are fixture constraints. The runtime needs a new document generation on every
+launch, including repeated replacement while a sibling stays live. Caller labels,
+a reused window and pipe messages cannot authenticate a document.
 
 Target one local application, separate authority and rendering. A trusted
 adapter submits a request with an endpoint assigned by the host. Resolve scope
@@ -54,14 +55,14 @@ On denial of an active grant, expiry, suspension or revocation, invalidate the
 grant before cancelling demand. Drop pending sends, queued and held callbacks,
 watches and private state. Ignore late results. Reconnect cannot restore
 revoked authority. A read timeout can leave committed data visible only while
-approval remains valid. Preserve [approval expiry behavior](desktop-owner.md).
+approval remains valid. Preserve [approval expiry behavior](host-replay.md#native-endpoint-lifecycle).
 
-On document replacement, crash or close, explicitly close ports, remove the frame,
-discard its session and retire its endpoint. A reload starts a fresh launch.
+On document replacement, crash or close, retire the endpoint first. Explicitly close
+ports, remove the frame and discard its session. A reload starts a fresh launch.
 At shutdown stop admission, retire every endpoint, await owned drivers and
 processes, then check for late callbacks. Report incomplete cleanup as failure.
-The current desktop owner stops on pipe loss. Preserve this until a service has
-its own tested lifetime.
+Loss of trusted supervision retires the session. Keep deadlines in Rust, independent
+of renderer scheduling. See [port retirement](PROTOCOL.md#port-retirement).
 
 A later daemon may support zero or more attached clients. Before remote use,
 decide where code executes, how the host authenticates clients and binds a
@@ -73,7 +74,7 @@ Headless policy tests prove no ability to execute web napplets without a UI.
 
 Use the pinned public [Applecider dependency](../Cargo.toml). The library
 verifies Nostr events and owns matching, retention, rank and source tracking.
-The SDK coordinates relay work and cancellation. Oozel chooses permitted
+The SDK coordinates relay work and cancellation. Uzel chooses permitted
 sources and views, drives operations, invalidates handles and checks delivery.
 Start with separate stores per restricted grant. Share only with evidence of
 equivalent visibility, budgets, lifetime and failure behavior.
