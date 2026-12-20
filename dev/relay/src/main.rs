@@ -53,7 +53,12 @@ async fn receive(ws: &mut Socket) -> Value {
     frame
 }
 
-async fn peer(listener: TcpListener, case: Case, ready: oneshot::Sender<()>) -> Socket {
+async fn peer(
+    listener: TcpListener,
+    case: Case,
+    ready: oneshot::Sender<()>,
+    revoked: Option<&std::cell::Cell<bool>>,
+) -> Socket {
     let (tcp, _) = listener.accept().await.unwrap();
     let mut ws = accept_async(tcp).await.unwrap();
     let req = receive(&mut ws).await;
@@ -76,6 +81,13 @@ async fn peer(listener: TcpListener, case: Case, ready: oneshot::Sender<()>) -> 
             .unwrap();
     }
     assert_eq!(receive(&mut ws).await, json!(["CLOSE", id]));
+    if case == Case::Cancel {
+        assert!(
+            revoked.unwrap().get(),
+            "observed CLOSE before host cancellation"
+        );
+        println!("peer observed CLOSE after cancellation hook");
+    }
     ws
 }
 
@@ -224,7 +236,7 @@ async fn finite(
     let (tx, _rx) = oneshot::channel();
     let approved = target(host, &op, addr).unwrap();
     let (ws, outcome) = tokio::join!(
-        peer(listener, case, tx),
+        peer(listener, case, tx, None),
         read(pool, approved, case, pending())
     );
     match outcome {
@@ -267,14 +279,17 @@ async fn cancellation(
     let (port, grant) = approve(host, addr);
     let (ready, requested) = oneshot::channel();
     let (cancel, cancelled) = oneshot::channel();
+    let revoked = std::rc::Rc::new(std::cell::Cell::new(false));
+    let witness = revoked.clone();
     let op = host
         .begin_with_cancel(&grant, move || {
-            let _ = cancel.send(());
+            witness.set(true);
+            cancel.send(()).expect("live SDK cancellation listener");
         })
         .unwrap();
     let approved = target(host, &op, addr).unwrap();
     let (a, outcome, b) = tokio::join!(
-        peer(listener, Case::Cancel, ready),
+        peer(listener, Case::Cancel, ready, Some(&revoked)),
         read(pool, approved, Case::Cancel, async {
             cancelled.await.unwrap()
         }),
