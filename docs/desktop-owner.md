@@ -43,6 +43,10 @@ A blocked pipe can prevent final JSON receipt. Input queue overflow emits final
 stops authority, reports `ClockSampleExpired`, exits 2. No implicit retry. The final reconnect sample also advances finite approval
 deadlines before exposing a peer or incrementing admission. Crossing expiry
 within the 20 ms sample budget refuses admission and removes stale state.
+A successful new-read ACK keeps `elapsed_ms` at the read-start sample so its
+five-second deadline retains that anchor. Both panels include the final sample
+expiry sweep, even when a sibling expires between admission and ACK. The owner
+and Coordinator keep the final clock for later turns; they never roll it back.
 
 ## Durable acceptance
 

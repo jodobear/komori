@@ -101,6 +101,7 @@ struct Owner {
     stopped: bool,
     fixtures: Value,
     last_expired: bool,
+    admission_at: Option<Duration>,
 }
 impl Owner {
     fn new() -> Self {
@@ -120,6 +121,7 @@ impl Owner {
             now: Duration::ZERO,
             stopped: false,
             last_expired: false,
+            admission_at: None,
             fixtures: serde_json::from_str(include_str!("../../dev/headless/signed-fixtures.json"))
                 .expect("sealed fixtures"),
         }
@@ -160,6 +162,7 @@ impl Owner {
         command: Command,
         clock: impl Fn() -> Duration,
     ) -> (Option<String>, Vec<Value>) {
+        self.admission_at = None;
         self.ack += 1;
         let i = command.slot;
         let endpoint = &self.endpoints[i];
@@ -218,6 +221,7 @@ impl Owner {
             ),
             Verb::Reconnect => {
                 self.advance(clock()).map_err(|e| e.to_string())?;
+                let admission_at = self.now;
                 let admission = self
                     .coordinator
                     .command(&endpoint, CallerCommand::Reconnect);
@@ -239,6 +243,7 @@ impl Owner {
                         let request = peer.request()?;
                         self.ordinals[i] += 1;
                         self.admitted += 1;
+                        self.admission_at = Some(admission_at);
                         self.sources[i] = Some(Source {
                             request,
                             ordinal: self.ordinals[i],
@@ -323,8 +328,15 @@ impl Owner {
                 )
             })
             .collect();
+        // New-read ACKs anchor the read deadline. Panels include the final
+        // post-admission expiry sweep; subsequent turns keep its later clock.
+        let elapsed = if event == "ack" {
+            self.admission_at.take().unwrap_or(self.now)
+        } else {
+            self.now
+        };
         let value = json!({"v":1,"seq":self.seq,"ack":ack,"event":event,"error":error,
-            "elapsed_ms":self.now.as_millis(),"stopped":self.stopped,"active":self.coordinator.active_grants(),
+            "elapsed_ms":elapsed.as_millis(),"stopped":self.stopped,"active":self.coordinator.active_grants(),
             "admitted":self.admitted,"panels":panels,"deliveries":deliveries});
         self.seq += 1;
         let mut bytes = serde_json::to_vec(&value).expect("record serializes");
@@ -655,6 +667,91 @@ mod tests {
         assert!(o.stopped);
         assert_eq!(o.coordinator.active_grants(), 0);
         assert!(o.coordinator.approval(&o.endpoints[0]).unwrap().is_none());
+    }
+    #[test]
+    fn unbounded_reconnect_preserves_read_timeout_anchor() {
+        for last_ms in [0, 1] {
+            let mut o = Owner::new();
+            cmd(&mut o, b"approve A\n", 0);
+            let count = std::cell::Cell::new(0);
+            let (error, deliveries) = o.command(parse(b"reconnect A\n").unwrap(), || {
+                let n = count.get();
+                count.set(n + 1);
+                Duration::from_millis(if n < 2 { 0 } else { last_ms })
+            });
+            assert_eq!(error, None);
+            assert!(deliveries.is_empty());
+            let ack: Value =
+                serde_json::from_slice(&o.record("ack", Some(2), None, vec![])).unwrap();
+            assert_eq!(ack["elapsed_ms"], 0);
+            assert!(o.advance(Duration::from_secs(5)).unwrap());
+            let timeout: Value =
+                serde_json::from_slice(&o.record("timeout", None, None, vec![])).unwrap();
+            assert_eq!(
+                timeout["elapsed_ms"].as_u64().unwrap() - ack["elapsed_ms"].as_u64().unwrap(),
+                5000
+            );
+            assert_eq!(timeout["panels"]["A"]["snapshot"]["terminal"], "Timeout");
+        }
+    }
+    #[test]
+    fn reconnect_final_sample_expires_populated_sibling_without_moving_read_anchor() {
+        let mut o = Owner::new();
+        cmd(&mut o, b"approve-expiring A\n", 0);
+        cmd(&mut o, b"reconnect A\n", 0);
+        cmd(&mut o, b"next A\n", 0);
+        let bytes = serde_json::to_vec(&o.fixtures["HIGH_42"]).unwrap();
+        o.sources[0]
+            .as_ref()
+            .unwrap()
+            .request
+            .send(Frame::new(&bytes).unwrap())
+            .unwrap();
+        o.coordinator.turn();
+        let held = o
+            .coordinator
+            .take_delivery(&o.endpoints[0])
+            .unwrap()
+            .unwrap();
+        let bytes = serde_json::to_vec(&o.fixtures["LOW_42"]).unwrap();
+        o.sources[0]
+            .as_ref()
+            .unwrap()
+            .request
+            .send(Frame::new(&bytes).unwrap())
+            .unwrap();
+        cmd(&mut o, b"approve B\n", 0);
+        let count = std::cell::Cell::new(0);
+        let (error, deliveries) = o.command(parse(b"reconnect B\n").unwrap(), || {
+            let n = count.get();
+            count.set(n + 1);
+            Duration::from_millis(if n < 2 { 999 } else { 1000 })
+        });
+        assert_eq!(error, None);
+        assert!(deliveries.is_empty());
+        let ack: Value =
+            serde_json::from_slice(&o.record("ack", Some(o.ack), None, vec![])).unwrap();
+        assert_eq!(ack["elapsed_ms"], 999);
+        assert_eq!(
+            ack["panels"]["A"],
+            json!({"phase":"expired","approved":false,"incarnation":null,"snapshot":null})
+        );
+        assert_eq!(
+            ack["panels"]["B"],
+            json!({"phase":"active","approved":true,"incarnation":"B1","snapshot":{"results":[],"cache":[],"current":null,"revision":0,"diagnostics":[],"source":"wss://r2.example/","caller":"B","pending_read":true,"queued_callbacks":0,"terminal":null}})
+        );
+        assert!(o.sources[0].is_none());
+        assert_eq!(o.coordinator.deliver(held), Err(Error::Revoked));
+        assert!(!o.advance(Duration::from_millis(5998)).unwrap());
+        assert!(o.advance(Duration::from_millis(5999)).unwrap());
+        let timeout: Value =
+            serde_json::from_slice(&o.record("timeout", None, None, vec![])).unwrap();
+        assert_eq!(
+            timeout["elapsed_ms"].as_u64().unwrap() - ack["elapsed_ms"].as_u64().unwrap(),
+            5000
+        );
+        assert_eq!(timeout["panels"]["A"], ack["panels"]["A"]);
+        assert_eq!(timeout["panels"]["B"]["snapshot"]["terminal"], "Timeout");
     }
     #[test]
     fn finite_approval_reconnect_final_sample_boundary() {

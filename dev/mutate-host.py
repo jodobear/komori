@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('approval-admission-anchor', 'self.admission_at = Some(admission_at);', 'self.admission_at = None;', 'unbounded_reconnect_preserves_read_timeout_anchor', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
+    ('approval-expiry-sibling', 'self.advance(observed).map_err(|e| e.to_string())?;', 'if i == 0 { self.advance(observed).map_err(|e| e.to_string())?; }', 'reconnect_final_sample_expires_populated_sibling', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
     ('approval-expiry-admission', 'self.advance(observed).map_err(|e| e.to_string())?;', 'let _ = observed;', 'finite_approval_reconnect_final_sample_boundary', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
     ('approval-expiry-boundary', 'now >= deadline', 'now > deadline', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
     ('approval-expiry-install', 'self.endpoints[i].expires_at = Some(expires_at);', 'self.endpoints[i].expires_at = None;', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
