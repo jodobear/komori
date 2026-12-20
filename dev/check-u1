@@ -16,6 +16,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$TMPDIR/target}"
 echo "Logs $TMPDIR"
 # CI runs these in a parallel Python-only job. Default local runs include both selections.
 if [[ ${1-} != runtime ]]; then
+  python3 dev/browser/test_frames.py
   python3 dev/check-grants.py --self-test
   python3 -O dev/check-grants.py --self-test
   python3 dev/check-headless.py --self-test
@@ -24,6 +25,7 @@ if [[ ${1-} != runtime ]]; then
 fi
 
 python3 dev/boundaries.py
+dev/check test sessions replacement_isolates_old_callbacks_in_every_order
 dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
 if dev/check test coordinator approval_expiry_boundary 2>"$TMPDIR/partial"; then
   echo 'Accepted partial test name' >&2

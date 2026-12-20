@@ -11,6 +11,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 FOCUSED = """
+replacement_isolates_old_callbacks_in_every_order
 approval_expiry_boundary_cancels_old_work_and_preserves_sibling
 deny_stales_unanswered_before_another_prompt
 suspend_stales_unanswered_before_another_prompt
@@ -22,6 +23,7 @@ retention_loss_invalidates_held_and_queued_sibling_and_fresh_continue
 retention_loss_preserves_populated_sibling_history
 """.split()
 FAULTS = """
+late-disconnect-cancel
 loss-stop success-after-loss cross-grant-suppression overflow overflow-turn
 lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend
 lifecycle-active-allow lifecycle-active-reconnect incarnation
@@ -52,7 +54,7 @@ def validate(name, log):
         if len(counts) != 1 or int(counts[0]) < 14:
             raise ValueError("incomplete release suite")
     expected = {
-        "native": [(2, r"Checker controls PASS: .+"), (2, r"PASS: [1-9]\d* case positives, [1-9]\d* trace negatives;.+"),
+        "native": [(1, r"Native frame controls passed"), (2, r"Checker controls PASS: .+"), (2, r"PASS: [1-9]\d* case positives, [1-9]\d* trace negatives;.+"),
                    (1, r"Passed [1-9]\d*, ignored 0"), (1, r"rust matched [1-9]\d* histories, [1-9]\d* steps"),
                    (2, r"PASS e5-runtime: .+"), (2, r"PASS conflicting-ranks: .+"),
                    (2, r"PASS offline E5 correlation and binding.+"),
