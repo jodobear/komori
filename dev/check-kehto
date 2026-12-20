@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Replay pinned Kehto components against a fresh offline inspector build."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+NAMESPACE = {
+    "base", "optional absent", "required absent", "offered even if undeclared",
+    "required present", "missing frame policy", "static child",
+    "different principal", "replacement during decision",
+}
+
+
+def replay(*args):
+    result = subprocess.run(["node", *args], text=True, stdout=subprocess.PIPE, timeout=45)
+    print(result.stdout, end="", flush=True)
+    result.check_returncode()
+    return result.stdout
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: dev/check-kehto PATH_TO_KEHTO_WEB")
+    source = Path(sys.argv[1]).resolve(strict=True)
+    target = Path(os.environ["CARGO_TARGET_DIR"]).resolve()
+    os.chdir(ROOT)
+    subprocess.run(["sha256sum", "--check", "--strict", "SHA256SUMS"],
+                   cwd="dev/admission", check=True)
+    report = replay("--test-reporter=tap", "dev/kehto/reference.mjs", source)
+    names = re.findall(r"^ok [0-9]+ - (.+)$", report, re.M)
+    if sorted(names) != sorted(NAMESPACE):
+        raise SystemExit("missing, skipped or unexpected Kehto reference case")
+    subprocess.run(["cargo", "+1.100.1", "build", "--offline", "--locked", "--manifest-path",
+                    "desktop/Cargo.toml", "--target-dir", target, "--bin", "koodu"], check=True)
+    traces = replay("dev/kehto/compare.mjs", source, target / "debug/koodu")
+    cases = re.findall(r"^(\w+) [0-9a-f]{64} preflight matched$", traces, re.M)
+    registry = re.findall(r"^(\w+) register admit .*", traces, re.M)
+    if cases != ["valid", "optional", "required", "independent"] or registry != ["active", "replaced", "cancel"]:
+        raise SystemExit("incomplete Kehto comparison")
+
+
+if __name__ == "__main__":
+    main()
