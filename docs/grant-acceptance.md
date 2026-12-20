@@ -1,6 +1,6 @@
 # Headless grant acceptance
 
-Uzel owns this [restricted-read policy](headless-contract.md). [Host replay](host-replay.md#limits-and-remaining-work) owns current tested scope and gaps. No TS observation. Source-restricted reads chosen for this scenario. Internal architecture remains open; host retains authority.
+Koodu owns this [restricted-read policy](headless-contract.md). [Host replay](host-replay.md#limits-and-remaining-work) owns current tested scope and gaps. No TS observation. Source-restricted reads chosen for this scenario. Internal architecture remains open; host retains authority.
 
 Use fixed Alice fixtures: R1 profile `p1`, R2 silent until `b1`. Grant A1 permits R1, B1 permits R2. Read Alice through both public handles. A1 sees `p1`; B1 sees no result, cache entry or R1 metadata. Requests must stay within each grant's source permission.
 
@@ -36,7 +36,7 @@ python3 dev/check-grants.py --trace /path/to/observed.json
 
 Use external observation hooks to record queued/inflight/release milestones. `retired` requires observed pending-work cancellation; `rejected` requires old-handle error. After both old releases, snapshot A2 and B1 through their public result/cache/diagnostic interfaces. Drain callbacks after stop before `clean`. Adapter must document how each absence and cleanup is observed. Trace checker cannot prove adapter honesty, completeness, signature verification or app provenance.
 
-CI runs positive and negative synthetic controls under normal Python and `-O`. These controls check oracle sensitivity, including cache/diagnostic leaks and deleted milestones. These synthetic controls run no Uzel implementation. Hosted runtime checks run separately under the linked host replay scope. Do not count literal examples or self-tests as SDK parity or runtime evidence. Keep independent acceptance permanent.
+CI runs positive and negative synthetic controls under normal Python and `-O`. These controls check oracle sensitivity, including cache/diagnostic leaks and deleted milestones. These synthetic controls run no Koodu implementation. Hosted runtime checks run separately under the linked host replay scope. Do not count literal examples or self-tests as SDK parity or runtime evidence. Keep independent acceptance permanent.
 
 
 ## Independent acceptance

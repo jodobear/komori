@@ -1,4 +1,4 @@
-# Uzel product definition
+# Koodu product definition
 
 ## 1. Principles
 
@@ -46,6 +46,6 @@ selection belongs to trusted host code. Keep the existing build bytes intact.
 Do not translate HTML into native widgets.
 
 Paja supplies comparison workflows. Kehto supplies implementation examples.
-The earlier Napp and Uzel experiments supply test ideas. Recheck each against
+Earlier experiments with Napp and the scripted host supply test ideas. Recheck each against
 [the pinned contracts](PROTOCOL.md). No dependency on those runtimes, separate
-host SDK, repository rename or new public Applecider API follows from this plan.
+host SDK or new public Applecider API follows from this plan.

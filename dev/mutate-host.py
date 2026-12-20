@@ -74,7 +74,7 @@ if sys.argv[1:] == ['--self-test']:
     print('mutation controls passed')
     raise SystemExit(0)
 
-base = Path(os.environ['UZEL_MUTATION_ROOT']) if 'UZEL_MUTATION_ROOT' in os.environ else Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
+base = Path(os.environ['KOODU_MUTATION_ROOT']) if 'KOODU_MUTATION_ROOT' in os.environ else Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
 base.mkdir(parents=True, exist_ok=True)
 run_dir=Path(tempfile.mkdtemp(prefix='run-',dir=base))
 if subprocess.check_output(['git','status','--porcelain'],cwd=ROOT).strip():
@@ -91,7 +91,7 @@ for name, old, new, selected, *location in MUTANTS:
     copy=run_dir/name
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(copy,filter='data')
-    (copy/'.uzel-replay.json').write_text(json.dumps({'mode':'mutation-archive','app_sha':revision,'sdk_sha':identity['sdk']['sha'],'mutation':name}))
+    (copy/'.koodu-replay.json').write_text(json.dumps({'mode':'mutation-archive','app_sha':revision,'sdk_sha':identity['sdk']['sha'],'mutation':name}))
     source, suite = location or ['src/lib.rs', 'host']
     path=copy/source
     text=path.read_text()

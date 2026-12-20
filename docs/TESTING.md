@@ -1,4 +1,4 @@
-# Testing Uzel
+# Testing Koodu
 
 ## Local checks
 
@@ -31,7 +31,7 @@ Use [CI](../.github/workflows/grant-contract.yml) for the full commands. Start p
 
 ## SDK replay
 
-Choose a trusted SDK checkout containing both commits. Set `SDK` to its absolute path and `CANDIDATE` to a reviewed full commit. Use the same clean Uzel commit and a fresh scratch root as above.
+Choose a trusted SDK checkout containing both commits. Set `SDK` to its absolute path and `CANDIDATE` to a reviewed full commit. Use the same clean Koodu commit and a fresh scratch root as above.
 
 ```sh
 pin=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["dependencies"]["applecider"]["rev"])')

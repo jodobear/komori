@@ -67,7 +67,7 @@ def self_test():
             continue
         raise RuntimeError(f"negative control {index} accepted")
     print(f"Checker controls PASS: 1 positive, {len(bad)} negative. "
-          "COVERAGE GAP: no Uzel runtime or trace adapter tested.")
+          "COVERAGE GAP: no Koodu runtime or trace adapter tested.")
 
 
 def main():
@@ -85,7 +85,7 @@ def main():
         print(f"FAIL: {error}", file=sys.stderr)
         sys.exit(1)
     print("Supplied trace matches future contract. COVERAGE GAP: origin and "
-          "completeness unverified; no Uzel runtime tested by this checker.")
+          "completeness unverified; no Koodu runtime tested by this checker.")
 
 
 if __name__ == "__main__":

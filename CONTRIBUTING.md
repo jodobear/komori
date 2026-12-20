@@ -1,4 +1,4 @@
-# Contributing to Uzel
+# Contributing to Koodu
 
 Start from verified `master`. Keep a change small enough to review and reverse with its test and guide. State who observes success and how to disprove it. A changed implementation may retire obsolete internals. Preserve behavioral guarantees, show the migration and name any lost coverage. The scripted harness has no public compatibility promise. The [wire contracts](docs/PROTOCOL.md) have independent version pins.
 
@@ -29,6 +29,6 @@ For authorized delivery only, verify the remote pair, feedback and required chec
 Use one GitHub issue in the repository that owns the fix. Search first. Either team's agents can file actionable reports within their granted scope.
 
 - [Applecider issues](https://github.com/jodobear/rustic-applesauce/issues) own failures reproducible through the public SDK or a missing reusable operation. Supply the smallest public caller and a passing control. Avoid a local SDK fork.
-- [Uzel issues](https://github.com/jodobear/applecider-uzel/issues) own browser behavior, policy, integration, tooling and adoption work. Keep sensitive reports private.
+- [Koodu issues](https://github.com/jodobear/applecider-uzel/issues) own browser behavior, policy, integration, tooling and adoption work. Keep sensitive reports private.
 
 Include exact revisions, command, expected and observed effects, cleanup and what is blocked. Link the fixing PR. Return the paired result on that issue or PR. Close after verification. A second linked issue needs a separate action. Use direct coordination for a time-sensitive blocker. Skip status mirrors, routine cross-posts and unrelated SDK updates.

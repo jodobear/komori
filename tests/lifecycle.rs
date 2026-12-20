@@ -1,5 +1,5 @@
 //! Independent public-handle probes. No suspend/reconnect API assumed.
-use applecider_uzel::{Error, Frame, Handle, Host, Peer};
+use koodu::{Error, Frame, Handle, Host, Peer};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -46,7 +46,7 @@ fn inert_mailbox(peer: &Peer) {
     }
     assert!(matches!(peer.request(), Err(Error::PeerClosed)));
 }
-fn progressed_a(s: &applecider_uzel::Snapshot) {
+fn progressed_a(s: &koodu::Snapshot) {
     assert_eq!(s.terminal, None);
     assert_eq!(s.revision, 1);
     assert_eq!(s.cache.len(), 1);

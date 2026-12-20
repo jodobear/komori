@@ -50,7 +50,7 @@ def tree_digest(root):
     return hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest()
 
 def binding():
-    archive = ROOT / '.uzel-replay.json'
+    archive = ROOT / '.koodu-replay.json'
     if archive.exists():
         context = json.loads(archive.read_text())
         revision = context['app_sha']
@@ -91,5 +91,5 @@ def binding():
 
 if __name__ == '__main__':
     b = binding()
-    print('UZEL_REVISION=' + b['revision'])
-    print('UZEL_BINDING=' + json.dumps(b, sort_keys=True, separators=(',', ':')))
+    print('KOODU_REVISION=' + b['revision'])
+    print('KOODU_BINDING=' + json.dumps(b, sort_keys=True, separators=(',', ':')))

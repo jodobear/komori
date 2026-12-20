@@ -4,7 +4,7 @@
 
 ## Retired desktop coverage
 
-The [last fixture revision](https://github.com/jodobear/applecider-uzel/tree/147203e007ae167d00b6d02138285254be32a603) preserves the Qt panels, fixed A/B pipe owner and their tests. Its executable and commands have no supported replacement. The old H and I labels refer to headless isolation and native lifecycle respectively. Uzel now owns both obligations. Track the desktop work in [issue #9](https://github.com/jodobear/applecider-uzel/issues/9). Ghostty testing belongs to Timeline.
+The [last fixture revision](https://github.com/jodobear/applecider-uzel/tree/147203e007ae167d00b6d02138285254be32a603) preserves the Qt panels, fixed A/B pipe owner and their tests. Its executable and commands have no supported replacement. The old H and I labels refer to headless isolation and native lifecycle respectively. Koodu now owns both obligations. Track the desktop work in [issue #9](https://github.com/jodobear/applecider-uzel/issues/9). Ghostty testing belongs to Timeline.
 
 Retain the [scripted grant regressions](host-replay.md#native-endpoint-lifecycle). Before claiming desktop support, exercise these cases again at the real application interface.
 

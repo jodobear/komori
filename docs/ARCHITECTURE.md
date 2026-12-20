@@ -74,7 +74,7 @@ Headless policy tests prove no ability to execute web napplets without a UI.
 
 Use the pinned public [Applecider dependency](../Cargo.toml). The library
 verifies Nostr events and owns matching, retention, rank and source tracking.
-The SDK coordinates relay work and cancellation. Uzel chooses permitted
+The SDK coordinates relay work and cancellation. Koodu chooses permitted
 sources and views, drives operations, invalidates handles and checks delivery.
 Start with separate stores per restricted grant. Share only with evidence of
 equivalent visibility, budgets, lifetime and failure behavior.

@@ -1,4 +1,4 @@
-# Working on Uzel
+# Working on Koodu
 
 Start with [current status](README.md), [product scope](docs/PRODUCT.md) and [the handoff](docs/HANDOFF.md). Follow [contributing](CONTRIBUTING.md) and [Rust style](STYLE.md). A roadmap grants no authority to start implementation, push, merge, publish or change permissions.
 

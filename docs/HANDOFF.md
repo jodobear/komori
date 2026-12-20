@@ -1,4 +1,4 @@
-# Uzel orchestrator handoff
+# Koodu orchestrator handoff
 
 **Review hold.** This change prepares the repository. Wait for the owner's review and explicit direction before starting U1, assigning builders or changing product behavior. No phase authorizes a merge, release, credential change or public relay use.
 
@@ -6,7 +6,7 @@
 
 Deliver the [offline author workflow](PRODUCT.md#3-first-useful-workflow) on Debian/KDE Wayland. Open one existing signed build unchanged. Explain what ran and why a request was refused. Retire it safely on reload and close. A useful first build requires no network or optional domains. Authoring tools, a daemon, signing, publishing and a second engine stay outside this milestone.
 
-Own the Uzel repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
+Own the Koodu repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
 
 ## U0. Review the reset
 

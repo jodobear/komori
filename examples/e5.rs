@@ -1,5 +1,5 @@
 //! Runtime observation adapter. Fixture labels apply only after observed IDs.
-use applecider_uzel::{Error, Frame, Handle, Host, Snapshot};
+use koodu::{Error, Frame, Handle, Host, Snapshot};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::io::Write;
@@ -19,7 +19,7 @@ impl Recorder {
             raw: vec![],
             trace: vec![],
             bytes: 0,
-            journal: std::env::var_os("UZEL_RAW_JOURNAL").map(|path| {
+            journal: std::env::var_os("KOODU_RAW_JOURNAL").map(|path| {
                 std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
@@ -122,7 +122,7 @@ fn main() {
     let alice = r.fixtures["HIGH_42"]["pubkey"].as_str().unwrap().to_owned();
     let (a1, p1) = host.bind("caller-a", "wss://r1.example/", &alice).unwrap();
     let (b1, p2) = host.bind("caller-b", "wss://r2.example/", &alice).unwrap();
-    r.raw("host","host",json!({"bindings":[["A1","R1","wss://r1.example/"],["B1","R2","wss://r2.example/"]],"author":alice,"limits":{"grants":2,"sources":1,"reads":1,"profile_owners":1,"cache_events":8,"commits":8,"ingress":16,"delivery":16,"diagnostics":16,"record_bytes":65536,"inputs_per_control":8,"evidence_records":256,"evidence_bytes":2097152,"watchdog_ms":10000},"sdk":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()["sdk"]["sha"]}));
+    r.raw("host","host",json!({"bindings":[["A1","R1","wss://r1.example/"],["B1","R2","wss://r2.example/"]],"author":alice,"limits":{"grants":2,"sources":1,"reads":1,"profile_owners":1,"cache_events":8,"commits":8,"ingress":16,"delivery":16,"diagnostics":16,"record_bytes":65536,"inputs_per_control":8,"evidence_records":256,"evidence_bytes":2097152,"watchdog_ms":10000},"sdk":serde_json::from_str::<Value>(env!("KOODU_BINDING")).unwrap()["sdk"]["sha"]}));
     host.read(&a1).unwrap();
     let old = p1.request().unwrap();
     r.step(
@@ -291,7 +291,7 @@ fn main() {
     r.step("host","host",json!(["clean"]),json!({"callbacks_before":count,"callbacks_after":host.callbacks,"drain_turns":32,"pending_workers":0,"worker_joined":true,"active_grants":host.active_grants(),"cleanup_us":started.elapsed().as_micros(),"control_checks":host.control_checks,"max_turn_inputs":host.max_turn_inputs}));
     println!(
         "{}",
-        json!({"trace":r.trace,"observations":r.raw,"build_revision":env!("UZEL_REVISION"),"build_inputs":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()["git_inputs"],"build_binding":serde_json::from_str::<Value>(env!("UZEL_BINDING")).unwrap()})
+        json!({"trace":r.trace,"observations":r.raw,"build_revision":env!("KOODU_REVISION"),"build_inputs":serde_json::from_str::<Value>(env!("KOODU_BINDING")).unwrap()["git_inputs"],"build_binding":serde_json::from_str::<Value>(env!("KOODU_BINDING")).unwrap()})
     );
 }
 
