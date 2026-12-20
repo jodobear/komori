@@ -15,6 +15,12 @@ dev/check
 
 [dev/check](../dev/check) prints a log directory. The focused form requires exactly one named passing test. Try `dev/check test coordinator approval_expiry_boundary` and expect a nonzero exit. Discover names with `cargo +1.100.1 test --locked --test coordinator -- --list`. The full command checks diff whitespace, mutation helper controls, format, strict lint, native tests, doctests, strict docs and example builds. It excludes hosted replay, actual mutations, release fixtures and GUI tests.
 
+The release fixture asks Cargo to clone a temporary local Git repository. Clear offline mode for that command only.
+
+```sh
+env -u CARGO_NET_OFFLINE python3 -B dev/test-release.py
+```
+
 ## Independent acceptance
 
 Choose the observable result and forbidden effects before implementation. Freeze the inputs, positive control, failure and cleanup independently. Run the failing case against the old revision. A missing feature stays uncovered until an actual caller demonstrates the result. Distinguish a test runner failure from a behavioral failure. Never calculate expected outputs with the code under test.
@@ -25,7 +31,7 @@ Choose the observable result and forbidden effects before implementation. Freeze
 | Scope and cancellation | [Scripted replay](host-replay.md#replay) and [correlation](host-replay.md#independent-correlation) | Verify actual requests, provenance, callbacks and worker shutdown. No sockets |
 | Deadlines and permissions | [Native lifecycle](host-replay.md#native-endpoint-lifecycle) | Simulated clock and signed input. No browser scheduling |
 | Retention | [Rank cases](scoped-rank-retention.md) | Distinguish SDK history from a grant stopped on loss |
-| Desktop and browser | [Required observations](DELIVERY.md) | Future drivers. No current product coverage |
+| Desktop and browser | [Desktop isolation and shutdown](DELIVERY.md#desktop-isolation-and-shutdown) and [product cases](DELIVERY.md#product-cases) | Future drivers. No current product coverage |
 
 Use [CI](../.github/workflows/grant-contract.yml) for the full commands. Start process replay and fault checks on a clean committed checkout. Give each source tree and fault its own Cargo target. For instance, run `python3 -B dev/mutate-host.py approval-expiry-boundary`. Require the named regression to fail at runtime. Then rerun the unchanged positive case. A build failure earns no credit. Keep raw evidence private and retain failed attempts.
 

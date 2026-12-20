@@ -12,6 +12,12 @@ Retain the [scripted grant regressions](host-replay.md#native-endpoint-lifecycle
 - Advance the clock during rejected actions. Verify a read deadline against its actual admission time. A read timeout cannot extend authority. Expiry removes retained state, including after a previous timeout.
 - Show denial and cancellation in trusted controls. Exercise explicit host suspension, fresh approval, reconnect and terminal close while a sibling continues. Check process loss, application exit, restart with empty permissions and no surviving child. Test OS sleep separately.
 
+### Desktop isolation and shutdown
+
+Run GUI trials on a disposable KWin virtual display. Give each run its own HOME, XDG directories and private D-Bus with service activation disabled. Never inherit the user’s display, bus or settings. Keep all processes inside the disposable session. Before each input or capture, verify the display connection, window owner and focus. Capture only through that connection. Abort on unknown windows or lost ownership.
+
+Test application quit, window close and SIGINT separately with work pending. Repeat stop during shutdown. Cancel outstanding work once, discard queued actions and preserve the first shutdown deadline and any earlier work deadline. Require observed authority removal, no late delivery, normal exit and independent confirmation that every child was reaped. An EOF alone proves nothing. Fail on timeout, watchdog intervention, forced cleanup or any unreaped process. Record the tested binaries, display, exit status and cleanup on every run.
+
 ## Product cases
 
 These cases need executable drivers. No row below establishes current support.
