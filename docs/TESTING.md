@@ -13,7 +13,7 @@ dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserv
 dev/check
 ```
 
-[dev/check](../dev/check) prints a log directory. The focused form requires exactly one named passing test. Try `dev/check test coordinator approval_expiry_boundary` and expect a nonzero exit. Discover names with `cargo +1.100.1 test --locked --test coordinator -- --list`. The full command checks diff whitespace, mutation helper controls, format, strict lint, native tests, doctests, strict docs and example builds. It excludes hosted replay, actual mutations, release fixtures and GUI tests.
+[dev/check](../dev/check) prints a log directory. The focused form requires exactly one named passing test. Try `dev/check test coordinator approval_expiry_boundary` and expect a nonzero exit. Discover names with `cargo +1.100.1 test --locked --test coordinator -- --list`. The full command checks diff whitespace, mutation helper controls, format, strict lint, native tests, doctests, strict docs and example builds. The [native transcript check](../dev/native_results.py) requires a passing revocation case in host, expiry in coordinator and signed deadline handling in lifecycle. Extra passes elsewhere cannot cover a missing suite or ignored required case. The full command excludes hosted replay, actual mutations, release fixtures and GUI tests.
 
 The release fixture asks Cargo to clone a temporary local Git repository. Clear offline mode for that command only.
 
@@ -33,7 +33,7 @@ Choose the observable result and forbidden effects before implementation. Freeze
 | Retention | [Rank cases](scoped-rank-retention.md) | Distinguish SDK history from a grant stopped on loss |
 | Desktop and browser | [Desktop isolation and shutdown](DELIVERY.md#desktop-isolation-and-shutdown) and [product cases](DELIVERY.md#product-cases) | Future drivers. No current product coverage |
 
-Use [CI](../.github/workflows/grant-contract.yml) for the full commands. Start process replay and fault checks on a clean committed checkout. Give each source tree and fault its own Cargo target. For instance, run `python3 -B dev/mutate-host.py approval-expiry-boundary`. Require the named regression to fail at runtime. Then rerun the unchanged positive case. A build failure earns no credit. Keep raw evidence private and retain failed attempts.
+Use [CI](../.github/workflows/grant-contract.yml) for the full commands. Start process replay and fault checks on a clean committed checkout. Give each source tree and fault its own Cargo target. For instance, run `python3 -B dev/mutate-host.py approval-expiry-boundary`. The [mutation runner](../dev/mutate-host.py) selects full test names with `--exact`. Every selected case must fail in its own test with the expected diagnostic. The runner repeats that selection on the clean checkout and requires all cases to pass. Inspect the failing assertions. A diagnostic alone cannot identify the cause. Missing cases, build errors and unexpected failures earn no credit. Run without names for all defined faults. Budget a separate build per fault. Hosted checks select a subset. Keep raw evidence private and retain failed attempts.
 
 ## SDK replay
 
@@ -51,4 +51,4 @@ Default replay rejects any version change. If the reviewed SDK manifest changes 
 dev/check-sdk "$SDK" "$CANDIDATE" --expect-sdk-version "$VERSION"
 ```
 
-Check each [archived selection](host-replay.md#exact-sdk-downstream-replay) and nonzero host, coordinator and lifecycle runs. Check both E5 and conflicting-rank journals against their traces and verify lifecycle identity. Missing binding, lock drift or unequal inputs invalidate the result. Archive replay covers the scripted host only. Before adoption, separately test the ordinary Git dependency, lock and active CI references. Report differences through [the owning issue](../CONTRIBUTING.md#applecider-feedback).
+Check each [archived selection](host-replay.md#exact-sdk-downstream-replay) and the same three required native cases. Check both E5 and conflicting-rank journals against their traces and verify lifecycle identity. Missing binding, lock drift or unequal inputs invalidate the result. Archive replay covers the scripted host only. Before adoption, separately test the ordinary Git dependency, lock and active CI references. Report differences through [the owning issue](../CONTRIBUTING.md#applecider-feedback).
