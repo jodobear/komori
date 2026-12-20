@@ -6,7 +6,9 @@ case "$#:${1-}" in
   0:|1:controls|1:runtime) ;;
   *) echo 'usage: dev/check-u1 [controls | runtime]' >&2; exit 2 ;;
 esac
-export CARGO_NET_OFFLINE=true CARGO_TERM_COLOR=never PYTHONDONTWRITEBYTECODE=1
+export CARGO_NET_OFFLINE=true PYTHONDONTWRITEBYTECODE=1
+# Native transcript checks need standard suite headers and test rows.
+export CARGO_TERM_COLOR=never CARGO_TERM_QUIET=false CARGO_TERM_VERBOSE=false
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/koodu-check.XXXXXXXX")"
 export TMPDIR
