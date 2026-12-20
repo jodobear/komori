@@ -30,6 +30,11 @@ if dev/check test coordinator approval_expiry_boundary 2>"$TMPDIR/partial"; then
   exit 1
 fi
 grep -Fx 'Expected one passing test named approval_expiry_boundary' "$TMPDIR/partial"
+dev/check test sessions deny_stales_unanswered_before_another_prompt
+dev/check test sessions suspend_stales_unanswered_before_another_prompt
+dev/check test sessions cancellation_crossing_deadline_blocks_held_delivery
+dev/check test sessions cancellation_crossing_deadline_blocks_sibling_effect
+dev/check test sessions replacement_cancellation_crossing_deadline_stales_new_approval
 dev/check test host retention_budget_default_positive_and_invalid_admission
 dev/check test host retention_loss_invalidates_held_and_queued_sibling_and_fresh_continue
 dev/check test host retention_loss_preserves_populated_sibling_history

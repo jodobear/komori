@@ -11,7 +11,7 @@ SOURCE = "https://github.com/jodobear/rustic-applesauce"
 
 def check(package, identity):
     edges = package["dependencies"]
-    if sorted(e["name"] for e in edges) != ["applecider", "serde", "serde_json"]:
+    if sorted(e["name"] for e in edges) != ["applecider", "bitcoin_hashes", "serde", "serde_json"]:
         raise ValueError("unreviewed direct dependency")
     for edge in edges:
         name = edge["name"]
@@ -21,7 +21,7 @@ def check(package, identity):
             or edge["rename"]
             or edge["optional"]
             or not edge["uses_default_features"]
-            or edge["features"] != (["derive"] if name == "serde" else [])
+            or edge["features"] != {"serde": ["derive"], "bitcoin_hashes": ["hex"]}.get(name, [])
         ):
             raise ValueError(f"unreviewed edge {name}")
     if (
@@ -43,6 +43,8 @@ def current():
     manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
     if manifest["dependencies"]["applecider"] != {"git": SOURCE, "rev": PIN}:
         raise ValueError("changed SDK declaration")
+    if manifest["dependencies"]["bitcoin_hashes"] != {"version": "1.2", "features": ["hex"]}:
+        raise ValueError("changed hash declaration")
     meta = json.loads(cargo_metadata(native_target()))
     (package,) = [p for p in meta["packages"] if p["id"] == meta["resolve"]["root"]]
     identity = binding()

@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUTS = ['examples/verify_fixture.rs', 'dev/admission/check.py', 'dev/admission/SHA256SUMS',
+INPUTS = ['src/admission.rs', 'src/sessions.rs', 'tests/admission.rs', 'tests/sessions.rs',
+          'examples/verify_fixture.rs', 'dev/admission/check.py', 'dev/admission/SHA256SUMS',
           'examples/history.rs', 'dev/histories.py', 'src/lifecycle.rs', 'examples/lifecycle.rs', 'dev/run-lifecycle.py',
           *[str(p.relative_to(ROOT)) for p in sorted((ROOT/'dev/lifecycle').glob('*.py'))],
           'tests/lifecycle.rs', 'tests/coordinator.rs', 'examples/ranks.rs', 'src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock',
@@ -87,7 +88,7 @@ def binding():
         if archive.exists() and sha != context['sdk_sha']:
             raise RuntimeError('mutation SDK differs from selected baseline')
     inputs = {p: hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in INPUTS}
-    git_inputs=run(['git','hash-object',*['src/lib.rs','examples/e5.rs','Cargo.toml','Cargo.lock','dev/run-host.py','build.rs']]).replace('\n',',')
+    git_inputs=run(['git','hash-object',*['src/lib.rs', 'src/admission.rs', 'src/sessions.rs', 'examples/e5.rs','Cargo.toml','Cargo.lock','dev/run-host.py','build.rs']]).replace('\n',',')
     return {'target':target,'git_inputs':git_inputs,'revision': revision, 'context': context, 'sdk': sdk, 'inputs': inputs}
 
 if __name__ == '__main__':

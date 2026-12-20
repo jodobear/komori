@@ -20,7 +20,7 @@ SEALS = {
     'dev/check-grants.py': 'c830cf942bec71c82b8b58e099b5db2d600139b5e87a6f37fab4c2ee9e0425a4',
     'dev/headless/inputs.json': 'bc3e29e08098cdaa7a1bbdefda3f04953faa9bfee0facbe716bb493c2405e048',
 }
-BUILD = ['src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock', 'dev/run-host.py', 'build.rs']
+BUILD = ['src/lib.rs', 'src/admission.rs', 'src/sessions.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock', 'dev/run-host.py', 'build.rs']
 LIMITS = dict(grants=2, sources=1, reads=1, profile_owners=1, cache_events=8,
               commits=8, ingress=16, delivery=16, diagnostics=16, record_bytes=65536,
               inputs_per_control=8, evidence_records=256, evidence_bytes=2097152,
