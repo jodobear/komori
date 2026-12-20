@@ -23,6 +23,19 @@ env -u CARGO_NET_OFFLINE python3 -B dev/test-release.py
 
 Run [the local U1 gate](VERIFICATION.md#local-gate) with `dev/check-u1`. Check [unmet acceptance](VERIFICATION.md#unmet-acceptance) separately.
 
+## Before pushing
+
+Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.
+
+```sh
+env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked --manifest-path desktop/Cargo.toml
+dev/ci
+```
+
+The gate runs release fixtures, both U1 selections, desktop checks and the 17 [workflow](../.github/workflows/grant-contract.yml) mutations. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Koodu package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
+
+Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the four logs. Verify with `sha256sum -c SHA256SUMS` inside that directory. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
+
 ## Independent acceptance
 
 Choose the observable result and forbidden effects before implementation. Freeze the inputs, positive control, failure and cleanup independently. Run the failing case against the old revision. A missing feature stays uncovered until an actual caller demonstrates the result. Distinguish a test runner failure from a behavioral failure. Never calculate expected outputs with the code under test.
@@ -35,7 +48,7 @@ Choose the observable result and forbidden effects before implementation. Freeze
 | Retention | [Rank cases](scoped-rank-retention.md) | Distinguish SDK history from a grant stopped on loss |
 | Desktop and browser | [Desktop isolation and shutdown](DELIVERY.md#desktop-isolation-and-shutdown) and [product cases](DELIVERY.md#product-cases) | [Inspector checks](../desktop/README.md) and [isolated WebKit lab](../dev/browser/README.md) cover different executables |
 
-Use [CI](../.github/workflows/grant-contract.yml) for the full commands. Start process replay and fault checks on a clean committed checkout. Give each source tree and fault its own Cargo target. For instance, run `python3 -B dev/mutate-host.py approval-expiry-boundary`. The [mutation runner](../dev/mutate-host.py) selects full test names with `--exact`. Every selected case must fail in its own test with the expected diagnostic. The runner repeats that selection on the clean checkout and requires all cases to pass. Inspect the failing assertions. A diagnostic alone cannot identify the cause. Missing cases, build errors and unexpected failures earn no credit. Run without names for all defined faults. Budget a separate build per fault. Hosted checks select a subset. Keep raw evidence private and retain failed attempts.
+Use the [local gate](#before-pushing) for the full selection. Start process replay and fault checks on a clean committed checkout. Give each source tree and fault its own Cargo target. For instance, run `python3 -B dev/mutate-host.py approval-expiry-boundary`. The [mutation runner](../dev/mutate-host.py) selects full test names with `--exact`. Every selected case must fail in its own test with the expected diagnostic. The runner repeats that selection on the clean checkout and requires all cases to pass. Inspect the failing assertions. A diagnostic alone cannot identify the cause. Missing cases, build errors and unexpected failures earn no credit. Run without names for all defined faults. Budget a separate build per fault. Local CI selects a subset. Keep raw evidence private and retain failed attempts.
 
 ## SDK replay
 

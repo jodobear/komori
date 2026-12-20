@@ -4,7 +4,7 @@ Start from verified `master`. Keep a change small enough to review and reverse w
 
 ## Checks
 
-Run [native and focused checks](docs/TESTING.md#local-checks). Use the [CI workflow](.github/workflows/grant-contract.yml) for exact process commands. Apply every relevant row.
+Run [native and focused checks](docs/TESTING.md#local-checks). Run [local CI](dev/ci) on the committed head before pushing. Require independent review of that head, base and evidence. Recheck after changes. GitHub push and PR workflows are off. Keep publication separate. Apply every relevant row.
 
 | Change | Additional evidence |
 |---|---|

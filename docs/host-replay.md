@@ -70,7 +70,7 @@ its own HIGH_42. This regression is native test evidence, not another H1 adapter
 Wire fragmentation, real socket allocation, broad author/rank saturation and
 separate H1 cases remain planned. Native lifecycle commands and signed-burst
 regressions are described below. OS lifecycle integration remains unsupported. No SDK driver or real-network support claim. No browser/NAP conformance claim.
-Acceptance requires downstream replay, correlation, independent review and hosted CI.
+Acceptance requires downstream replay, correlation, independent review and local CI.
 
 ## Exact SDK downstream replay
 
@@ -333,7 +333,7 @@ terminal close/stop. Signed-ready bursts exercise existing eight-input turn budg
 and explicit virtual-clock deadlines. These checks prove no scheduler preemption,
 OS suspend, GUI, browser, real socket transport, total allocator bound or general
 multi-author rank behavior. Acceptance requires paired SDK replay, independent
-adapter/evidence review and hosted CI. Offline hashes and JSON cannot attest execution.
+adapter/evidence review and local CI. Offline hashes and JSON cannot attest execution.
 
 ## Same-source diagnostics and retention acceptance
 

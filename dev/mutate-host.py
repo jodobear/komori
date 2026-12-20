@@ -6,6 +6,7 @@ import json
 import tarfile
 import io
 import re
+import shutil
 import sys
 from host_binding import binding
 import subprocess
@@ -183,6 +184,9 @@ def run_revision():
     return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
 
 
+warm = sys.argv[1:2] == ['--warm-deps']
+if warm:
+    del sys.argv[1]
 revision = run_revision()
 unknown=set(sys.argv[1:])-{row[0] for row in MUTANTS}
 if unknown:
@@ -193,6 +197,12 @@ if identity['revision'] != revision:
 base = Path(os.environ['KOODU_MUTATION_ROOT']).resolve() if 'KOODU_MUTATION_ROOT' in os.environ else Path(os.environ['TMPDIR']) / 'applecider-coordination/h2c-mutations'
 base.mkdir(parents=True, exist_ok=True)
 run_dir = Path(tempfile.mkdtemp(prefix='run-', dir=base))
+if warm:
+    # Build only locked dependencies here. No Koodu artifact enters this seed.
+    seed = run_dir / 'dependencies'
+    subprocess.run(['cargo', '+1.100.1', 'build', '--offline', '--locked',
+                    '--target-dir', seed, '-p', 'applecider', '-p', 'bitcoin_hashes@1.2.0',
+                    '-p', 'serde', '-p', 'serde_json'], cwd=ROOT, check=True)
 archive=subprocess.check_output(['git','archive','--format=tar',revision],cwd=ROOT)
 for name, old, new, selected, *location in MUTANTS:
     if len(sys.argv)>1 and name not in sys.argv[1:]:
@@ -206,6 +216,8 @@ for name, old, new, selected, *location in MUTANTS:
     text=path.read_text()
     path.write_text(mutate(text, old, new, name))
     env=dict(os.environ, CARGO_TARGET_DIR=str(run_dir/(name+'-target')), CARGO_BUILD_JOBS='2', CARGO_NET_OFFLINE='true')
+    if warm:
+        shutil.copytree(seed, env['CARGO_TARGET_DIR'])
     command = ['cargo', '+1.100.1', 'test', '--offline', '--locked', '--test', suite,
                '--', '--exact', *selected]
     for faulty, cwd, environment, suffix in [(True, copy, env, '.log'),
@@ -213,6 +225,13 @@ for name, old, new, selected, *location in MUTANTS:
         result = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, text=True)
         evidence = run_dir / (name + suffix)
         evidence.write_text(result.stdout + result.stderr)
+        if faulty and warm:
+            # A copied target must compile the altered package and run its own test.
+            runners = re.findall(rf'^ +Running tests/{suite}\.rs \((.+)\)$', result.stderr, re.M)
+            if ('Compiling koodu v' not in result.stderr or f'({copy})' not in result.stderr
+                    or len(runners) != 1 or not (copy / runners[0]).resolve(strict=True).is_relative_to(
+                        Path(env['CARGO_TARGET_DIR']).resolve())):
+                raise SystemExit(f'missing fresh mutation build or test: {evidence}')
         if not verify_result(result, suite, selected, faulty=faulty):
             raise SystemExit(f'unexpected mutation or control result: {name}; see {evidence}')
     if run_revision() != revision:

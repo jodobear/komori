@@ -32,8 +32,8 @@ run `dev/check-u1 controls` for Python grant and headless checks or
 The default runs both selections offline. Populate an empty cache first with
 `env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked`.
 
-CI also runs release controls and 17 named mutations in the Rust job.
-The commands below run separately from the local gate. The unfiltered
+[Local CI](TESTING.md#before-pushing) also runs desktop checks, release controls and 17 named mutations.
+Run the following individually for deeper coverage. The unfiltered
 mutation command includes eight additional faults.
 
 ```sh

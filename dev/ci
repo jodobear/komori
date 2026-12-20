@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Local pre-push checks. Keep one private, revision-bound transcript per stage."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+FAULTS = """
+loss-stop success-after-loss cross-grant-suppression overflow overflow-turn
+lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend
+lifecycle-active-allow lifecycle-active-reconnect incarnation
+approval-expiry-boundary approval-expiry-install approval-expiry-deadline
+approval-expiry-invalidate approval-expiry-replacement
+""".split()
+
+
+def validate(name, log):
+    if name == "mutations":
+        observed = re.findall(r"^killed (\S+): regression failed, clean control passed; evidence .+$", log, re.M)
+        if sorted(observed) != sorted(FAULTS):
+            raise ValueError("expected each CI mutation exactly once")
+        return
+    expected = {
+        "native": [(2, r"Checker controls PASS: .+"), (2, r"PASS: \d+ case positives, .+"),
+                   (1, r"Passed [1-9]\d*, ignored 0"), (1, r"rust matched [1-9]\d* histories, [1-9]\d* steps"),
+                   (1, r"PASS native lifecycle, .+"), (1, r"Scripted checks passed\..+")],
+        "desktop": [(1, r"test inspect_offline_without_a_renderer \.\.\. ok"),
+                    (1, r"test window::tests::cancel_discards_the_pending_report \.\.\. ok")],
+        "release": [(1, r"Ran (?:1[4-9]|[2-9]\d|[1-9]\d{2,}) tests in .+"), (1, "OK")],
+    }
+    for count, pattern in expected[name]:
+        if len(re.findall(f"^{pattern}$", log, re.M)) != count:
+            raise ValueError(f"incomplete {name} output, expected {count} x {pattern}")
+    if re.search(r"^test result: FAILED|^test .+ \.\.\. (ignored|FAILED)|^FAILED\b", log, re.M):
+        raise ValueError(f"ignored or failed test in {name}")
+
+
+def stage(dest, name, command, env):
+    start = time.monotonic()
+    path = dest / (name + ".log")
+    print(f"Running {name}  {path}", flush=True)
+    with path.open("xb") as stream:
+        result = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, env=env)
+    raw = path.read_bytes()
+    log = raw.decode()
+    try:
+        if result.returncode:
+            raise ValueError(f"exit {result.returncode}")
+        validate(name, log)
+    except ValueError as error:
+        print("\n".join(log.splitlines()[-15:]), file=sys.stderr)
+        raise SystemExit(f"{name} failed ({error}), see {path}") from error
+    print(f"Passed {name} in {time.monotonic() - start:.1f}s", flush=True)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def revision():
+    if subprocess.check_output(["git", "status", "--porcelain"]):
+        raise SystemExit("local CI requires a clean committed checkout")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+
+
+def main():
+    if len(sys.argv) != 1:
+        raise SystemExit("usage: dev/ci")
+    os.chdir(ROOT)
+    head = revision()
+    dest = Path(tempfile.mkdtemp(prefix="koodu-ci-"))
+    print(f"Checking {head}  {dest}", flush=True)
+    target = Path(os.environ.get("CARGO_TARGET_DIR", dest / "targets"))
+    if not target.is_absolute() or target.resolve().is_relative_to(ROOT) or dest.is_relative_to(ROOT):
+        raise SystemExit("keep TMPDIR and absolute CARGO_TARGET_DIR outside the checkout")
+    env = dict(os.environ, TMPDIR=str(dest), PYTHONDONTWRITEBYTECODE="1",
+               CARGO_NET_OFFLINE="true", CARGO_TERM_COLOR="never", CARGO_TERM_QUIET="false",
+               CARGO_TERM_VERBOSE="false", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
+    env.pop("KOODU_MUTATION_ROOT", None)
+    env.setdefault("CARGO_BUILD_JOBS", "2")
+    subprocess.run(["python3", "-B", "dev/test_ci.py"], check=True, env=env)
+    hashes = {}
+    for name, command in [
+        ("release", ["env", "-u", "CARGO_NET_OFFLINE", "python3", "-B", "dev/test-release.py"]),
+        ("native", ["dev/check-u1"]),
+        ("desktop", ["dev/check-desktop"]),
+        ("mutations", ["python3", "-B", "dev/mutate-host.py", "--warm-deps", *FAULTS]),
+    ]:
+        env["CARGO_TARGET_DIR"] = str(target / ("desktop" if name == "desktop" else "core"))
+        hashes[name] = stage(dest, name, command, env)
+        if revision() != head:
+            raise SystemExit("checkout changed during local CI")
+    with (dest / "SHA256SUMS").open("x") as receipt:
+        for name, digest in hashes.items():
+            if hashlib.sha256((dest / f"{name}.log").read_bytes()).hexdigest() != digest:
+                raise SystemExit(f"{name} log changed")
+            print(f"{digest}  {name}.log", file=receipt)
+    (dest / "passed").write_text(head + "\n")
+    print(f"Local CI passed {head}  {dest}")
+
+
+if __name__ == "__main__":
+    main()
