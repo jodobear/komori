@@ -2,13 +2,25 @@
 # Offline local selection. Keep costly mutations and platform-specific trials separate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $# == 0 ]] || { echo 'usage: dev/check-u1' >&2; exit 2; }
-export CARGO_NET_OFFLINE=true PYTHONDONTWRITEBYTECODE=1
+case "$#:${1-}" in
+  0:|1:controls|1:runtime) ;;
+  *) echo 'usage: dev/check-u1 [controls | runtime]' >&2; exit 2 ;;
+esac
+export CARGO_NET_OFFLINE=true CARGO_TERM_COLOR=never PYTHONDONTWRITEBYTECODE=1
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/koodu-check.XXXXXXXX")"
 export TMPDIR
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$TMPDIR/target}"
 echo "Logs $TMPDIR"
+# CI runs these in a parallel Python-only job. Default local runs include both selections.
+if [[ ${1-} != runtime ]]; then
+  python3 dev/check-grants.py --self-test
+  python3 -O dev/check-grants.py --self-test
+  python3 dev/check-headless.py --self-test
+  python3 -O dev/check-headless.py --self-test
+  if [[ ${1-} == controls ]]; then exit 0; fi
+fi
+
 python3 dev/boundaries.py
 dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
 if dev/check test coordinator approval_expiry_boundary 2>"$TMPDIR/partial"; then
@@ -16,6 +28,9 @@ if dev/check test coordinator approval_expiry_boundary 2>"$TMPDIR/partial"; then
   exit 1
 fi
 grep -Fx 'Expected one passing test named approval_expiry_boundary' "$TMPDIR/partial"
+dev/check test host retention_budget_default_positive_and_invalid_admission
+dev/check test host retention_loss_invalidates_held_and_queued_sibling_and_fresh_continue
+dev/check test host retention_loss_preserves_populated_sibling_history
 dev/check
 python3 dev/admission/check.py
 python3 dev/run-histories.py --output "$TMPDIR/history"
@@ -30,8 +45,6 @@ mkdir "$TMPDIR/correlation"
 for mode in normal optimized; do
   py=(python3)
   if [[ $mode == optimized ]]; then py+=(-O); fi
-  "${py[@]}" dev/check-grants.py --self-test
-  "${py[@]}" dev/check-headless.py --self-test
   "${py[@]}" dev/test_host_binding.py
   "${py[@]}" dev/test_sdk_replay.py
   "${py[@]}" dev/sdk_replay_evidence.py --case e5-runtime --evidence "$TMPDIR/e5" --binary-root "$CARGO_TARGET_DIR"

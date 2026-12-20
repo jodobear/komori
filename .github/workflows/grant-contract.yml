@@ -10,20 +10,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Synthetic grant controls
-        run: |
-          python3 dev/check-grants.py --self-test
-          python3 -O dev/check-grants.py --self-test
-      - name: Independent headless controls
-        run: |
-          python3 dev/check-headless.py --self-test
-          python3 -O dev/check-headless.py --self-test
+      - name: Synthetic grant and headless controls
+        run: dev/check-u1 controls
 
   hosted-slice:
     runs-on: ubuntu-latest
     env:
       PYTHONDONTWRITEBYTECODE: 1
       CARGO_BUILD_JOBS: 2
+      CARGO_TERM_COLOR: never
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
@@ -33,56 +28,18 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - name: Release candidate controls
         run: python3 -B dev/test-release.py
-      - name: Hosted regressions and strict checks
-        run: |
-          python3 dev/test_sdk_replay.py
-          python3 -O dev/test_sdk_replay.py
-          python3 dev/test_host_binding.py
-          python3 -O dev/test_host_binding.py
-          dev/check
-          dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
-          if dev/check test coordinator approval_expiry_boundary 2>"$RUNNER_TEMP/selection-error"; then
-            echo "Accepted an inexact test name" >&2
-            exit 1
-          fi
-          grep -Fx "Expected one passing test named approval_expiry_boundary" "$RUNNER_TEMP/selection-error"
-      - name: Real runtime observations, external watchdog
-        run: |
-          python3 dev/run-host.py --output "$RUNNER_TEMP/koodu-e5"
-          python3 dev/check-headless.py --case e5-runtime --trace "$RUNNER_TEMP/koodu-e5/e5.json" --raw "$RUNNER_TEMP/koodu-e5/raw.json"
-          python3 dev/sdk_replay_evidence.py --case e5-runtime --evidence "$RUNNER_TEMP/koodu-e5" --binary-root "$CARGO_TARGET_DIR"
-          python3 -O dev/sdk_replay_evidence.py --case e5-runtime --evidence "$RUNNER_TEMP/koodu-e5" --binary-root "$CARGO_TARGET_DIR"
-
-      - name: Independent correlation controls and pinned runtime evidence
+      - name: Fetch locked dependencies before offline verification
+        run: cargo +1.100.1 fetch --locked
+      - name: Native checks, signed fixtures and scripted replay
         env:
-          PYTHONDONTWRITEBYTECODE: 1
-        run: |
-          app_sha=$(git rev-parse HEAD)
-          sdk_sha=f128a7309c110a41964d2fb37a8d98ad0851e971
-          mkdir -p "$RUNNER_TEMP/correlation-controls"
-          python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
-          python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$RUNNER_TEMP/correlation-controls"
-          python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/koodu-e5"
-          python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$RUNNER_TEMP/koodu-e5"
+          TMPDIR: ${{ runner.temp }}
+        run: dev/check-u1 runtime
 
-      - name: Public host conflicting ranks and retention regressions
-        run: |
-          python3 dev/run-host.py --case conflicting-ranks --output "$RUNNER_TEMP/koodu-ranks"
-          python3 dev/check-headless.py --case conflicting-ranks --trace "$RUNNER_TEMP/koodu-ranks/conflicting-ranks.json" --raw "$RUNNER_TEMP/koodu-ranks/raw.json"
-          python3 dev/sdk_replay_evidence.py --case conflicting-ranks --evidence "$RUNNER_TEMP/koodu-ranks" --binary-root "$CARGO_TARGET_DIR"
-          python3 -O dev/sdk_replay_evidence.py --case conflicting-ranks --evidence "$RUNNER_TEMP/koodu-ranks" --binary-root "$CARGO_TARGET_DIR"
-          cargo +1.100.1 test --locked --test host retention -- --nocapture
       - name: Loss and cross-grant regression sensitivity
         env:
           TMPDIR: ${{ runner.temp }}
         run: python3 dev/mutate-host.py loss-stop success-after-loss cross-grant-suppression overflow overflow-turn
 
-      - name: Frozen lifecycle controls and real native replay
-        run: |
-          python3 dev/lifecycle/setup_controls.py --output-root "$RUNNER_TEMP"
-          python3 dev/lifecycle/controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$RUNNER_TEMP"
-          python3 dev/lifecycle/check_contract_controls.py --fixtures dev/headless/signed-fixtures.json --output-root "$RUNNER_TEMP"
-          python3 dev/run-lifecycle.py --output "$RUNNER_TEMP/koodu-lifecycle"
       - name: Lifecycle clock, permission and stale capability mutations
         env:
           TMPDIR: ${{ runner.temp }}
