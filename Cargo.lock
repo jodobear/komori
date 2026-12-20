@@ -668,6 +668,7 @@ name = "koodu"
 version = "0.1.0"
 dependencies = [
  "applecider",
+ "bitcoin_hashes 1.2.0",
  "serde",
  "serde_json",
 ]

@@ -4,6 +4,8 @@ import re
 import sys
 
 REQUIRED = {
+    'admission': 'reject_bad_signatures_ambiguous_fields_and_missing_domains',
+    'sessions': 'retirement_stales_held_and_queued_work_while_sibling_progresses',
     'host': 'revoke_cancels_pending_and_rejects_queued_delivery_fresh_sibling_succeeds',
     'coordinator': 'approval_expiry_boundary_cancels_old_work_and_preserves_sibling',
     'lifecycle': 'signed_ready_burst_deadline_discards_tail_and_held_callback_sibling_advances',

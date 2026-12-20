@@ -77,7 +77,7 @@ metadata=command(metadata_command(target))
 (work/'metadata.json').write_text(metadata)
 test = ['cargo', '+1.100.1', 'test', '--offline', '--locked', '--target', target]
 host = command([*test, '--test', 'host'], combined=True)
-lifecycle = command([*test, '--test', 'lifecycle', '--test', 'coordinator'], combined=True)
+lifecycle = command([*test, '--test', 'lifecycle', '--test', 'coordinator', '--test', 'admission', '--test', 'sessions'], combined=True)
 try:
     _, _, counts = verify_native(host + '\n' + lifecycle)
 except ValueError as error:

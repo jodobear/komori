@@ -1,9 +1,13 @@
-# Before the first application
+# Local verification and remaining acceptance
 
-U0 through U1f cover test infrastructure. U2 needs owner approval. The current
-executable interfaces are local test programs. The first product operation
-still needs a caller that can open an unchanged signed pair and observe refusal
-before any artifact code runs.
+## What runs
+
+- U2. [Admission](../src/admission.rs) checks a signed manifest up to 64 KiB and exact UTF-8 HTML up to 4 MiB. [Sessions](../src/sessions.rs) owns up to eight verified documents. Each approval covers one native kind-0 scope, one live read at a time and eight input attempts across that grant. Missing authority denies access. [Public tests](../tests/sessions.rs) exercise repeated retirement, stale prompts, held work and cancellation across deadlines. No document can call the trusted API.
+- U3. [Transport and nested-context trials](../dev/browser/README.md) use a fixed private probe. A child context appeared before detection under WebKitGTK 2.54.3. No production launch, renderer resource bound, arbitrary-content containment or app-owned helper reaping has qualified.
+- U4. The [native inspector](../desktop/) accepts local paths, reports verification and clears the prior result on reload. The six-entry decision history excludes payloads. No privileged session exists. External verification of keyboard routing, readable layout at scale and cancellation under load remains open.
+- U5. The pinned napplet/web showcase includes direct hash releases of Freeze Frame Response, Stick Brawl and Poly Dogfight. Original signed pairs passed offline inspection. Keep browser execution and Paja runtime-pointer memory mode comparison open. Never rebuild or resign a compatibility input.
+- U6. [Isolated relay checks](../dev/relay/) exercise a local WebSocket subscription, scoped results, dropped inserts at EOSE, cancellation after sibling progress and driver shutdown. The client and witness use the same process. No web relay API or permission to contact a public destination follows.
+- U7. The [isolated desktop check](../dev/desktop.py) observes the installed inspector. Mapping a focused window does not establish paint or interaction. Full launch, resource and release qualification require a contained application.
 
 ## Local gate
 
@@ -54,7 +58,7 @@ Digests neither attest execution nor detect a coordinated rewrite of all evidenc
 
 ## Unmet acceptance
 
-Run individually. Each currently exits nonzero at the delayed decision.
+Run individually against the retained scripted Coordinator. Each exits nonzero at the delayed decision.
 A missing driver, unrelated panic or setup failure cannot reproduce this gap.
 
 ```sh
@@ -67,9 +71,7 @@ The smallest denial case is `Ap An Ay2000 stop`. A prompt captured before
 denial must be stale. The reference accepts it. Swap the first two steps and
 the new prompt should succeed. Closing or stopping already rejects late approval.
 The trusted Coordinator accepts an endpoint and a decision without prompt identity.
-It cannot distinguish these histories. Keep this gap open until the host can
-consume a single-use decision bound to the original prompt, operation, document,
-grant context and time. The test driver must never supply the missing check.
+It cannot distinguish these histories. The separate Sessions API consumes a single-use prompt bound to the original document, operation, scope and deadline. The scripted driver still exposes the original failure.
 
 ## Lifecycle contract
 
@@ -127,11 +129,9 @@ real scheduling, multi-author eviction, forgotten ranks or transport cleanup.
   F12 quit, window close and SIGINT. Earlier ownership and reap failures count
   against qualification.
 
-## Next sequence, subject to approval
+## Remaining application sequence
 
-1. Rust owns offline admission, prompt identity, generation retirement and
-   monotonic scheduling. Keep one scoped store per restricted grant. Test
-   replacement beyond two slots and stale decisions through the new public API.
+1. Keep verified builds and single-use prompts in Rust. Drive the host clock independently of the renderer and measure cancellation latency with actual pending work.
 2. Bind one WebKitGTK adapter only after independent containment observations.
    Direct signals retire immediately. Deadlines establish unresponsiveness.
    Keep idle privileges disabled. Acknowledgements cannot renew authority.

@@ -8,86 +8,28 @@ import os
 import resource
 import signal
 import socket
-import struct
 import subprocess as sp
 import threading
 import time
 from pathlib import Path
 
-import dbus
-import dbus.mainloop.glib
-import dbus.service
-from gi.repository import GLib
+import sys
 
-if (
-    __file__ != "/lab/session.py"
-    or os.environ.get("WAYLAND_DISPLAY") != "koodu-test"
-    or not Path("/run/test/koodu-test").is_socket()
-    or socket.if_nameindex() != [(1, "lo")]
-):
-    raise SystemExit("expected isolated KWin and loopback")
-dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
-bus = dbus.SessionBus()
-service = "org.kde.KWin"
-owner = dbus.Interface(
-    bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus"),
-    "org.freedesktop.DBus",
-).GetConnectionUnixProcessID(service)
-interface = "org.koodu.Observer"
-
-
-class Observer(dbus.service.Object):
-    @dbus.service.method(interface, in_signature="s", sender_keyword="sender")
-    def Sample(self, windows, sender=None):
-        if sender == bus.get_name_owner(service):
-            self.current = json.loads(windows)
-            self.loop.quit()
-
-
-observer = Observer(dbus.service.BusName(interface, bus), "/observer")
-
-
-def verify(pid):
-    # Cross-check the Wayland listener against the compositor's private bus owner.
-    with socket.socket(socket.AF_UNIX) as display:
-        display.connect("/run/test/koodu-test")
-        cred = display.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
-        if struct.unpack("3i", cred)[0] != owner:
-            raise ValueError("different compositor")
-
-    script = Path(f"/tmp/watch{time.monotonic_ns()}.js")
-    script.write_text("""
-        callDBus("org.koodu.Observer", "/observer", "org.koodu.Observer", "Sample",
-                 JSON.stringify(workspace.windowList().map(w => [w.pid, w === workspace.activeWindow])));
-    """)
-    obj = bus.get_object(service, "/Scripting")
-    manager = dbus.Interface(obj, "org.kde.kwin.Scripting")
-    observer.current = None
-    observer.loop = GLib.MainLoop()
-    idx = manager.loadScript(str(script))
-    active = bus.get_object(service, f"/Scripting/Script{idx}")
-    dbus.Interface(active, "org.kde.kwin.Script").run()
-    timeout = GLib.timeout_add(1500, lambda: observer.loop.quit())
-    observer.loop.run()
-    manager.unloadScript(str(script))
-    if observer.current != [[pid, True]]:
-        raise ValueError((pid, observer.current))
-    GLib.source_remove(timeout)
-
-    focus.append(observer.current)
-
+sys.path.insert(0, "/lab")
+from kwin import focus, owner, verify
 
 case = os.environ["CASE"]
 page = (
-    Path("lab.html")
+    Path("transport.html" if case in ("transport", "nested") else "lab.html")
     .read_text()
     .replace(
         "__INPUT__", json.dumps(Path("input.html").read_text()).replace("<", "\\u003c")
     )
     .replace("__LISTEN__", json.dumps(os.environ["DISABLE"] == "0"))
+    .replace("__CASE__", json.dumps(case))
     .replace("__PORTS__", json.dumps(case == "ports"))
 ).encode()
-hits, focus, port_times = [], [], []
+hits, port_times = [], []
 timeline = {}
 pending = threading.Event()
 disconnected = threading.Event()
