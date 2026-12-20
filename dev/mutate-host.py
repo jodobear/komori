@@ -12,6 +12,16 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('approval-admission-anchor', 'self.admission_at = Some(admission_at);', 'self.admission_at = None;', 'unbounded_reconnect_preserves_read_timeout_anchor', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
+    ('approval-expiry-sibling', 'self.advance(observed).map_err(|e| e.to_string())?;', 'if i == 0 { self.advance(observed).map_err(|e| e.to_string())?; }', 'reconnect_final_sample_expires_populated_sibling', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
+    ('approval-expiry-admission', 'self.advance(observed).map_err(|e| e.to_string())?;', 'let _ = observed;', 'finite_approval_reconnect_final_sample_boundary', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
+    ('approval-expiry-boundary', 'now >= deadline', 'now > deadline', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
+    ('approval-expiry-install', 'self.endpoints[i].expires_at = Some(expires_at);', 'self.endpoints[i].expires_at = None;', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
+    ('approval-expiry-deadline', 'if expires_at <= self.host.now {', 'if false {', 'approval_expiry_without_demand', 'src/lifecycle.rs', 'coordinator'),
+    ('approval-expiry-invalidate', 'self.invalidate(i)?;\n                self.endpoints[i].retired = Phase::Expired;', 'self.endpoints[i].expires_at = None;\n                self.endpoints[i].retired = Phase::Expired;', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
+    ('approval-expiry-replacement', 'self.endpoints[i].expires_at = None;\n                self.endpoints[i].approval = Some(Approval {', 'self.endpoints[i].approval = Some(Approval {', 'approval_expiry_replacement', 'src/lifecycle.rs', 'coordinator'),
+    ('approval-expiry-source', 'self.sources[i] = None;\n                if before[i] != Phase::Expired {', 'if before[i] != Phase::Expired {', 'finite_approval', 'src/bin/desktop-owner.rs', 'desktop_owner'),
+
     ('approval-author', 'ProfileSlot::new(author).map_err(|_| Error::InvalidBinding)?;', 'let _ = ProfileSlot::new(author);', 'approval_rejects_nonhex', 'src/lib.rs', 'coordinator'),
     ('approval-canonical-length', 'if source.as_str().len() > 256 {', 'if false {', 'reject_oversize_canonical_source_without_replacing_approval', 'src/lib.rs', 'coordinator'),
     ('approval-raw-length', 'if source.len() > 256 || author.len() != 64 {', 'if author.len() != 64 {', 'approval_rejects_source_bounds', 'src/lib.rs', 'coordinator'),

@@ -243,11 +243,29 @@ void stopFinishEdges() {
     check(!parsedLate.finish(4011,0,true));
 }
 
+void approvalExpiry() {
+    auto expired = record(1,"expired");
+    expired["elapsed_ms"] = 1000;
+    expired["panels"] = QJsonObject{{"A",panel("expired")},{"B",panel()}};
+    Session valid; valid.observe(record()); valid.observe(expired);
+    check(statusText(expired).contains("A expired none"));
+    for (const auto &field : {QString("approved"),QString("incarnation"),QString("snapshot")}) {
+        auto bad=expired; auto panels=bad["panels"].toObject();auto a=panels["A"].toObject();
+        if (field=="approved") a[field]=true;
+        else if (field=="incarnation") a[field]="A1";
+        else a[field]=activeRecord()["panels"].toObject()["A"].toObject()["snapshot"];
+        panels["A"]=a;bad["panels"]=panels;
+        Session rejected;rejected.observe(record());rejects([&]{rejected.observe(bad);});
+    }
+    auto bad=expired;bad["ack"]=1;Session ack;ack.observe(record());rejects([&]{ack.observe(bad);});
+    bad=record(1,"expired");Session noExpiry;noExpiry.observe(record());rejects([&]{noExpiry.observe(bad);});
+}
+
 }
 int main() {
     std::vector<std::pair<const char *,std::function<void()>>> tests = {
         {"framing",framing},{"malformed",malformed},{"schema",schema},{"ordering",ordering},
-        {"current_projection",currentProjection},{"stale_delivery",staleDelivery},{"timeout",timeout},
+        {"current_projection",currentProjection},{"stale_delivery",staleDelivery},{"timeout",timeout},{"approval_expiry",approvalExpiry},
         {"shutdown",shutdown},{"unsolicited_stop",unsolicitedStop},{"stop_while_pending",stopWhilePending},
         {"fragmented_intent",fragmentedIntent},{"fragmented_stop",fragmentedStop},
         {"ready_ack_edges",readyAckEdges},{"pending_ack_stop",pendingAckStop},

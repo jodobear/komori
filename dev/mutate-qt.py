@@ -11,6 +11,8 @@ checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
 
 MUTATIONS = {
+    'expiry-phase': ('"timed_out","expired"', '"timed_out"'),
+    'expiry-event': ('(kind == "timeout" || kind == "expired")', '(kind == "timeout")'),
     'duplicate-key': ('require(!keys.contains(key), "duplicate JSON key");', '(void)key;'),
     'frame-bound': ('buffer.size() <= lineLimit', 'buffer.size() <= outputLimit'),
     'sequence': ('number(o["seq"]) == sequence', 'true'),

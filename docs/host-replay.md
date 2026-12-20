@@ -286,8 +286,15 @@ alongside bounded input turns during bursts. No wall-clock scheduling guarantee.
 
 At timeout, pending receiver and queued callbacks drop; late sender returns `Revoked`,
 held delivery returns `Timeout`. Committed cache/results remain in terminal snapshot;
-slot and approval remain until explicit suspend, close or stop. Reconnect alone
-preserves terminal incarnation. Recovery requires suspend, fresh approval, reconnect.
+unbounded approval and slot remain until explicit suspend, close or stop. Reconnect
+alone preserves terminal incarnation. Recovery requires suspend, fresh approval,
+reconnect. A finite `approve_until` instead removes approval, store and incarnation
+at its absolute host deadline, even when its read timed out earlier. It starts no
+demand and cannot renew an active grant. Invalid deadlines/bindings fail unchanged.
+At expiry, queued/held/late work cannot reach fresh same-source reapproval; fresh
+approval and reconnect start empty with no inherited cutoff. See
+[finite approval process acceptance](desktop-owner.md#explicit-finite-approval) for
+command-driven ACK versus idle `expired` events and real restart coverage.
 Coordinator regressions cover silent reads immediately before/at five seconds,
 backward rejection, queued/held/input suppression, later-start sibling progress and
 recovery deadlines measured from advanced time. Existing signed-burst tests still

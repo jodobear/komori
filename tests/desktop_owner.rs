@@ -263,3 +263,70 @@ fn blocked_output_stops_without_blocking_on_full_pipe() {
         std::thread::sleep(Duration::from_millis(4));
     }
 }
+
+#[test]
+fn finite_approval_expires_without_read_timeout_and_restart_is_empty() {
+    let f: Value =
+        serde_json::from_str(include_str!("../dev/headless/signed-fixtures.json")).unwrap();
+    for active in [false, true] {
+        let mut p = Process::new();
+        p.call(b"approve B\n");
+        p.call(b"reconnect B\n");
+        p.call(b"next B\n");
+        let approved = p.call(b"approve-expiring A\n");
+        assert_eq!(approved["panels"]["A"]["phase"], "approved");
+        if active {
+            p.call(b"reconnect A\n");
+            p.call(b"next A\n");
+            p.call(b"next A\n");
+        }
+        if !active {
+            p.write(b"recon");
+        }
+        let expired = p.row(Duration::from_secs(2));
+        assert_eq!(expired["event"], "expired");
+        assert_eq!(expired["ack"], Value::Null);
+        let delta =
+            expired["elapsed_ms"].as_u64().unwrap() - approved["elapsed_ms"].as_u64().unwrap();
+        assert!((1000..=2000).contains(&delta));
+        assert_eq!(
+            expired["panels"]["A"],
+            serde_json::json!({"phase":"expired","approved":false,"incarnation":null,"snapshot":null})
+        );
+        let b_expected = serde_json::json!({"results":[f["HIGH_42"]["id"]],"cache":[[f["HIGH_42"],["wss://r2.example/"]]],"current":f["HIGH_42"]["id"],"revision":1,"diagnostics":[],"source":"wss://r2.example/","caller":"B","pending_read":true,"queued_callbacks":0,"terminal":null});
+        assert_eq!(expired["panels"]["B"]["snapshot"], b_expected);
+        let refused = if active {
+            p.call(b"reconnect A\n")
+        } else {
+            p.call(b"nect A\n")
+        };
+        assert_eq!(refused["error"], "Revoked");
+        p.call(b"approve A\n");
+        let fresh = p.call(b"reconnect A\n");
+        let empty = serde_json::json!({"results":[],"cache":[],"current":null,"revision":0,"diagnostics":[],"source":"wss://r1.example/","caller":"A","pending_read":true,"queued_callbacks":0,"terminal":null});
+        assert_eq!(fresh["panels"]["A"]["snapshot"], empty);
+        let renewed = p.call(b"next A\n");
+        assert_eq!(
+            renewed["panels"]["A"]["snapshot"]["current"],
+            f["OLD_41"]["id"]
+        );
+        assert_eq!(renewed["panels"]["B"]["snapshot"], b_expected);
+        p.call(b"quit\n");
+        p.exit(0);
+        let mut restarted = Process::new();
+        let refused = restarted.call(b"reconnect A\n");
+        assert_eq!(refused["error"], "Revoked");
+        assert_eq!(refused["admitted"], 0);
+        for slot in ["A", "B"] {
+            assert_eq!(
+                refused["panels"][slot],
+                serde_json::json!({"phase":"waiting","approved":false,"incarnation":null,"snapshot":null})
+            );
+        }
+        restarted.call(b"approve A\n");
+        let admitted = restarted.call(b"reconnect A\n");
+        assert_eq!(admitted["panels"]["A"]["snapshot"], empty);
+        restarted.call(b"quit\n");
+        restarted.exit(0);
+    }
+}

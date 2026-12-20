@@ -16,6 +16,7 @@ const AUTHOR: &str = "385c3a6ec0b9d57a4330dbd6284989be5bd00e41c535f9ca39b6ae7c52
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Verb {
     Approve,
+    ApproveExpiring,
     Deny,
     Suspend,
     Reconnect,
@@ -37,6 +38,7 @@ fn parse(line: &[u8]) -> Result<Command, &'static str> {
     }
     for (name, verb) in [
         ("approve", Verb::Approve),
+        ("approve-expiring", Verb::ApproveExpiring),
         ("deny", Verb::Deny),
         ("suspend", Verb::Suspend),
         ("reconnect", Verb::Reconnect),
@@ -98,6 +100,8 @@ struct Owner {
     now: Duration,
     stopped: bool,
     fixtures: Value,
+    last_expired: bool,
+    admission_at: Option<Duration>,
 }
 impl Owner {
     fn new() -> Self {
@@ -116,6 +120,8 @@ impl Owner {
             ack: 0,
             now: Duration::ZERO,
             stopped: false,
+            last_expired: false,
+            admission_at: None,
             fixtures: serde_json::from_str(include_str!("../../dev/headless/signed-fixtures.json"))
                 .expect("sealed fixtures"),
         }
@@ -127,9 +133,22 @@ impl Owner {
             .map(|e| self.coordinator.phase(e).expect("registered"));
         self.coordinator.advance(now)?;
         self.now = now;
-        Ok(self.endpoints.iter().enumerate().any(|(i, e)| {
-            before[i] != Phase::TimedOut && self.coordinator.phase(e) == Ok(Phase::TimedOut)
-        }))
+        self.last_expired = false;
+        let mut changed = false;
+        for (i, e) in self.endpoints.iter().enumerate() {
+            let phase = self.coordinator.phase(e)?;
+            if phase == Phase::Expired {
+                self.sources[i] = None;
+                if before[i] != Phase::Expired {
+                    self.last_expired = true;
+                    changed = true;
+                }
+            }
+            if phase == Phase::TimedOut && before[i] != Phase::TimedOut {
+                changed = true;
+            }
+        }
+        Ok(changed)
     }
     fn stop(&mut self) {
         self.coordinator.stop();
@@ -143,6 +162,7 @@ impl Owner {
         command: Command,
         clock: impl Fn() -> Duration,
     ) -> (Option<String>, Vec<Value>) {
+        self.admission_at = None;
         self.ack += 1;
         let i = command.slot;
         let endpoint = &self.endpoints[i];
@@ -182,36 +202,48 @@ impl Owner {
         clock: impl Fn() -> Duration,
     ) -> Result<Vec<Value>, String> {
         let i = command.slot;
-        let endpoint = &self.endpoints[i];
+        let endpoint = self.endpoints[i].clone();
         let result: Result<(), Error> = match command.verb {
             Verb::Approve => self.coordinator.decide(
-                endpoint,
+                &endpoint,
                 Decision::Allow {
                     source: format!("wss://r{}.example/", i + 1),
                     author: AUTHOR.into(),
                 },
             ),
+            Verb::ApproveExpiring => self.coordinator.approve_until(
+                &endpoint,
+                &format!("wss://r{}.example/", i + 1),
+                AUTHOR,
+                self.now
+                    .checked_add(Duration::from_secs(1))
+                    .ok_or("Capacity")?,
+            ),
             Verb::Reconnect => {
-                let endpoint = endpoint.clone();
-                self.now = clock();
-                self.coordinator
-                    .advance(self.now)
-                    .map_err(|e| e.to_string())?;
+                self.advance(clock()).map_err(|e| e.to_string())?;
+                let admission_at = self.now;
                 let admission = self
                     .coordinator
                     .command(&endpoint, CallerCommand::Reconnect);
                 // A descheduled owner cannot acknowledge admission using an old
                 // sample. Stop the new grant before exposing it if age exceeds
                 // the frozen 20 ms admission budget.
-                if clock().saturating_sub(self.now) > Duration::from_millis(20) {
+                let observed = clock();
+                if observed.saturating_sub(self.now) > Duration::from_millis(20) {
                     self.stop();
                     return Err("ClockSampleExpired".into());
                 }
+                // Final sample can cross an approval deadline within that budget.
+                self.advance(observed).map_err(|e| e.to_string())?;
                 admission.and_then(|peer| {
+                    if self.coordinator.approval(&endpoint)?.is_none() {
+                        return Err(Error::Revoked);
+                    }
                     if let Some(peer) = peer {
                         let request = peer.request()?;
                         self.ordinals[i] += 1;
                         self.admitted += 1;
+                        self.admission_at = Some(admission_at);
                         self.sources[i] = Some(Source {
                             request,
                             ordinal: self.ordinals[i],
@@ -224,7 +256,7 @@ impl Owner {
             Verb::Next => {
                 let snapshot = self
                     .coordinator
-                    .snapshot(endpoint)
+                    .snapshot(&endpoint)
                     .map_err(|e| e.to_string())?
                     .ok_or("Revoked")?;
                 if let Some(error) = snapshot.terminal {
@@ -243,10 +275,7 @@ impl Owner {
                     .send(Frame::new(&bytes).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
                 source.fixture += 1;
-                self.now = clock();
-                self.coordinator
-                    .advance(self.now)
-                    .map_err(|e| e.to_string())?;
+                self.advance(clock()).map_err(|e| e.to_string())?;
                 Ok(())
             }
             _ => Ok(()),
@@ -256,7 +285,7 @@ impl Owner {
         if command.verb == Verb::Next {
             while let Some(envelope) = self
                 .coordinator
-                .take_delivery(endpoint)
+                .take_delivery(&endpoint)
                 .map_err(|e| e.to_string())?
             {
                 let id = self
@@ -299,8 +328,15 @@ impl Owner {
                 )
             })
             .collect();
+        // New-read ACKs anchor the read deadline. Panels include the final
+        // post-admission expiry sweep; subsequent turns keep its later clock.
+        let elapsed = if event == "ack" {
+            self.admission_at.take().unwrap_or(self.now)
+        } else {
+            self.now
+        };
         let value = json!({"v":1,"seq":self.seq,"ack":ack,"event":event,"error":error,
-            "elapsed_ms":self.now.as_millis(),"stopped":self.stopped,"active":self.coordinator.active_grants(),
+            "elapsed_ms":elapsed.as_millis(),"stopped":self.stopped,"active":self.coordinator.active_grants(),
             "admitted":self.admitted,"panels":panels,"deliveries":deliveries});
         self.seq += 1;
         let mut bytes = serde_json::to_vec(&value).expect("record serializes");
@@ -424,7 +460,12 @@ fn run(owner: &mut Owner) -> io::Result<i32> {
                     final_at = Some(Instant::now());
                 }
             } else if owner.advance(start.elapsed()).map_err(io::Error::other)? {
-                output.push(owner.record("timeout", None, None, vec![]))?;
+                let event = if owner.last_expired {
+                    "expired"
+                } else {
+                    "timeout"
+                };
+                output.push(owner.record(event, None, None, vec![]))?;
             }
         }
         std::thread::sleep(Duration::from_millis(2));
@@ -626,6 +667,163 @@ mod tests {
         assert!(o.stopped);
         assert_eq!(o.coordinator.active_grants(), 0);
         assert!(o.coordinator.approval(&o.endpoints[0]).unwrap().is_none());
+    }
+    #[test]
+    fn unbounded_reconnect_preserves_read_timeout_anchor() {
+        for last_ms in [0, 1] {
+            let mut o = Owner::new();
+            cmd(&mut o, b"approve A\n", 0);
+            let count = std::cell::Cell::new(0);
+            let (error, deliveries) = o.command(parse(b"reconnect A\n").unwrap(), || {
+                let n = count.get();
+                count.set(n + 1);
+                Duration::from_millis(if n < 2 { 0 } else { last_ms })
+            });
+            assert_eq!(error, None);
+            assert!(deliveries.is_empty());
+            let ack: Value =
+                serde_json::from_slice(&o.record("ack", Some(2), None, vec![])).unwrap();
+            assert_eq!(ack["elapsed_ms"], 0);
+            assert!(o.advance(Duration::from_secs(5)).unwrap());
+            let timeout: Value =
+                serde_json::from_slice(&o.record("timeout", None, None, vec![])).unwrap();
+            assert_eq!(
+                timeout["elapsed_ms"].as_u64().unwrap() - ack["elapsed_ms"].as_u64().unwrap(),
+                5000
+            );
+            assert_eq!(timeout["panels"]["A"]["snapshot"]["terminal"], "Timeout");
+        }
+    }
+    #[test]
+    fn reconnect_final_sample_expires_populated_sibling_without_moving_read_anchor() {
+        let mut o = Owner::new();
+        cmd(&mut o, b"approve-expiring A\n", 0);
+        cmd(&mut o, b"reconnect A\n", 0);
+        cmd(&mut o, b"next A\n", 0);
+        let bytes = serde_json::to_vec(&o.fixtures["HIGH_42"]).unwrap();
+        o.sources[0]
+            .as_ref()
+            .unwrap()
+            .request
+            .send(Frame::new(&bytes).unwrap())
+            .unwrap();
+        o.coordinator.turn();
+        let held = o
+            .coordinator
+            .take_delivery(&o.endpoints[0])
+            .unwrap()
+            .unwrap();
+        let bytes = serde_json::to_vec(&o.fixtures["LOW_42"]).unwrap();
+        o.sources[0]
+            .as_ref()
+            .unwrap()
+            .request
+            .send(Frame::new(&bytes).unwrap())
+            .unwrap();
+        cmd(&mut o, b"approve B\n", 0);
+        let count = std::cell::Cell::new(0);
+        let (error, deliveries) = o.command(parse(b"reconnect B\n").unwrap(), || {
+            let n = count.get();
+            count.set(n + 1);
+            Duration::from_millis(if n < 2 { 999 } else { 1000 })
+        });
+        assert_eq!(error, None);
+        assert!(deliveries.is_empty());
+        let ack: Value =
+            serde_json::from_slice(&o.record("ack", Some(o.ack), None, vec![])).unwrap();
+        assert_eq!(ack["elapsed_ms"], 999);
+        assert_eq!(
+            ack["panels"]["A"],
+            json!({"phase":"expired","approved":false,"incarnation":null,"snapshot":null})
+        );
+        assert_eq!(
+            ack["panels"]["B"],
+            json!({"phase":"active","approved":true,"incarnation":"B1","snapshot":{"results":[],"cache":[],"current":null,"revision":0,"diagnostics":[],"source":"wss://r2.example/","caller":"B","pending_read":true,"queued_callbacks":0,"terminal":null}})
+        );
+        assert!(o.sources[0].is_none());
+        assert_eq!(o.coordinator.deliver(held), Err(Error::Revoked));
+        assert!(!o.advance(Duration::from_millis(5998)).unwrap());
+        assert!(o.advance(Duration::from_millis(5999)).unwrap());
+        let timeout: Value =
+            serde_json::from_slice(&o.record("timeout", None, None, vec![])).unwrap();
+        assert_eq!(
+            timeout["elapsed_ms"].as_u64().unwrap() - ack["elapsed_ms"].as_u64().unwrap(),
+            5000
+        );
+        assert_eq!(timeout["panels"]["A"], ack["panels"]["A"]);
+        assert_eq!(timeout["panels"]["B"]["snapshot"]["terminal"], "Timeout");
+    }
+    #[test]
+    fn finite_approval_reconnect_final_sample_boundary() {
+        for repeated in [false, true] {
+            for final_ms in [999, 1000] {
+                let mut o = Owner::new();
+                cmd(&mut o, b"approve-expiring A\n", 0);
+                cmd(&mut o, b"approve B\n", 0);
+                cmd(&mut o, b"reconnect B\n", 0);
+                cmd(&mut o, b"next B\n", 0);
+                let sibling =
+                    serde_json::to_value(o.coordinator.snapshot(&o.endpoints[1]).unwrap()).unwrap();
+                let stale = if repeated {
+                    cmd(&mut o, b"reconnect A\n", 0);
+                    cmd(&mut o, b"next A\n", 0);
+                    o.sources[0]
+                        .as_ref()
+                        .unwrap()
+                        .request
+                        .send(
+                            Frame::new(&serde_json::to_vec(&o.fixtures["HIGH_42"]).unwrap())
+                                .unwrap(),
+                        )
+                        .unwrap();
+                    o.coordinator.turn();
+                    o.coordinator.take_delivery(&o.endpoints[0]).unwrap()
+                } else {
+                    None
+                };
+                let admitted = o.admitted;
+                let ordinal = o.ordinals[0];
+                let count = std::cell::Cell::new(0);
+                let (error, deliveries) = o.command(parse(b"reconnect A\n").unwrap(), || {
+                    let n = count.get();
+                    count.set(n + 1);
+                    Duration::from_millis(if n < 2 { 999 } else { final_ms })
+                });
+                assert!(deliveries.is_empty());
+                assert!(!o.stopped);
+                assert_eq!(
+                    serde_json::to_value(o.coordinator.snapshot(&o.endpoints[1]).unwrap()).unwrap(),
+                    sibling
+                );
+                if final_ms == 999 {
+                    assert_eq!(error, None);
+                    assert_eq!(o.admitted, admitted + usize::from(!repeated));
+                    assert!(o.sources[0].is_some());
+                    assert_eq!(o.coordinator.phase(&o.endpoints[0]), Ok(Phase::Active));
+                } else {
+                    assert_eq!(error.as_deref(), Some("Revoked"));
+                    assert_eq!(o.admitted, admitted);
+                    assert_eq!(o.ordinals[0], ordinal);
+                    assert!(o.sources[0].is_none());
+                    assert!(o.coordinator.snapshot(&o.endpoints[0]).unwrap().is_none());
+                    assert!(o.coordinator.approval(&o.endpoints[0]).unwrap().is_none());
+                    assert_eq!(o.coordinator.phase(&o.endpoints[0]), Ok(Phase::Expired));
+                    if let Some(stale) = stale {
+                        assert_eq!(o.coordinator.deliver(stale), Err(Error::Revoked));
+                    }
+                    cmd(&mut o, b"approve A\n", 1000);
+                    cmd(&mut o, b"reconnect A\n", 1000);
+                    let fresh = o.coordinator.snapshot(&o.endpoints[0]).unwrap().unwrap();
+                    assert_eq!(fresh.revision, 0);
+                    assert!(fresh.results.is_empty());
+                    assert!(fresh.cache.is_empty());
+                    assert!(fresh.diagnostics.is_empty());
+                    assert!(fresh.pending_read);
+                    assert_eq!(fresh.queued_callbacks, 0);
+                    assert_eq!(fresh.terminal, None);
+                }
+            }
+        }
     }
     fn refused_command_advances_sibling(verb: &[u8]) {
         let mut o = Owner::new();

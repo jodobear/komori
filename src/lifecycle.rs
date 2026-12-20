@@ -41,6 +41,7 @@ pub enum Phase {
     Denied,
     Suspended,
     TimedOut,
+    Expired,
     Closed,
     Stopped,
 }
@@ -51,6 +52,7 @@ struct State {
     incarnation: Option<Handle>,
     closed: bool,
     retired: Phase,
+    expires_at: Option<Duration>,
 }
 
 /// Two authenticated endpoints, each with at most one grant incarnation.
@@ -91,6 +93,7 @@ impl Coordinator {
             incarnation: None,
             closed: false,
             retired: Phase::Waiting,
+            expires_at: None,
         });
         Ok(Endpoint {
             owner: self.owner.clone(),
@@ -122,6 +125,7 @@ impl Coordinator {
         }
         self.endpoints[i].incarnation = None;
         self.endpoints[i].approval = None;
+        self.endpoints[i].expires_at = None;
         Ok(())
     }
 
@@ -140,6 +144,7 @@ impl Coordinator {
                     return Err(Error::Revoked);
                 }
                 let source = validate_binding(&source, &author)?;
+                self.endpoints[i].expires_at = None;
                 self.endpoints[i].approval = Some(Approval {
                     source: source.as_str().into(),
                     author,
@@ -147,6 +152,30 @@ impl Coordinator {
                 Ok(())
             }
         }
+    }
+
+    /// Trusted finite approval in the host's monotonic epoch. No demand starts.
+    /// A past/current deadline fails unchanged. Active approval cannot be renewed.
+    pub fn approve_until(
+        &mut self,
+        endpoint: &Endpoint,
+        source: &str,
+        author: &str,
+        expires_at: Duration,
+    ) -> Result<(), Error> {
+        let i = self.available(endpoint)?;
+        if expires_at <= self.host.now {
+            return Err(Error::InvalidBinding);
+        }
+        self.decide(
+            endpoint,
+            Decision::Allow {
+                source: source.into(),
+                author: author.into(),
+            },
+        )?;
+        self.endpoints[i].expires_at = Some(expires_at);
+        Ok(())
     }
 
     /// Caller demand creates one fresh bounded read only after trusted approval.
@@ -194,6 +223,7 @@ impl Coordinator {
         for state in &mut self.endpoints {
             state.incarnation = None;
             state.approval = None;
+            state.expires_at = None;
         }
     }
 
@@ -244,9 +274,25 @@ impl Coordinator {
     /// Rejects backward motion without pumping. Equal or later time performs one
     /// bounded input turn, checking deadlines before queued input or callbacks.
     /// Timeout drops ingress and queued callbacks; held delivery fails at release.
-    /// Terminal snapshot/approval remain until suspend or close. Recovery requires
-    /// suspend, fresh approval and reconnect. No wall-clock driver runs internally.
+    /// Unbounded approval retains terminal state until suspend or close. A finite
+    /// approval instead expires at its own deadline, including after read timeout,
+    /// dropping its store and approval. Recovery requires fresh trusted approval
+    /// and reconnect; a timed-out unbounded grant also requires suspend first.
+    /// No wall-clock driver runs internally.
     pub fn advance(&mut self, now: Duration) -> Result<(), Error> {
+        if now < self.host.now {
+            return Err(Error::InvalidInput);
+        }
+        // Retire authority before Host::advance can consume queued source work.
+        for i in 0..self.endpoints.len() {
+            if self.endpoints[i]
+                .expires_at
+                .is_some_and(|deadline| now >= deadline)
+            {
+                self.invalidate(i)?;
+                self.endpoints[i].retired = Phase::Expired;
+            }
+        }
         self.host.advance(now)
     }
 

@@ -424,3 +424,231 @@ fn approval_rejects_source_bounds_fresh_and_replacement() {
         );
     }
 }
+
+#[test]
+fn approval_expiry_boundary_cancels_old_work_and_preserves_sibling() {
+    use std::time::Duration;
+    let f: serde_json::Value =
+        serde_json::from_str(include_str!("../dev/headless/signed-fixtures.json")).unwrap();
+    let author = f["HIGH_42"]["pubkey"].as_str().unwrap();
+    for held in [false, true] {
+        let mut h = Coordinator::new(100);
+        let a = h.register("a").unwrap();
+        let b = h.register("b").unwrap();
+        h.approve_until(&a, "wss://r1.example/", author, Duration::from_secs(1))
+            .unwrap();
+        h.decide(&b, signed_allow("wss://r2.example/")).unwrap();
+        let pa = h.command(&a, CallerCommand::Reconnect).unwrap().unwrap();
+        let ra = pa.request().unwrap();
+        let pb = h.command(&b, CallerCommand::Reconnect).unwrap().unwrap();
+        let rb = pb.request().unwrap();
+        rb.send(signed_frame("OLD_41")).unwrap();
+        rb.send(signed_frame("NOTE_60")).unwrap();
+        ra.send(signed_frame("HIGH_42")).unwrap();
+        h.turn();
+        let d = h.take_delivery(&b).unwrap().unwrap();
+        h.deliver(d).unwrap();
+        let sibling = serde_json::json!({"results":[f["OLD_41"]["id"]],"cache":[[f["OLD_41"],["wss://r2.example/"]]],"current":f["OLD_41"]["id"],"revision":1,"diagnostics":["Unmatched"],"source":"wss://r2.example/","caller":"b","pending_read":true,"queued_callbacks":0,"terminal":null});
+        assert_eq!(clock_state(&h, &b), sibling);
+        let stale = if held {
+            h.take_delivery(&a).unwrap()
+        } else {
+            None
+        };
+        ra.send(signed_frame("LOW_42")).unwrap();
+        h.turn();
+        h.advance(Duration::from_millis(999)).unwrap();
+        let before = h.snapshot(&a).unwrap().unwrap();
+        assert_eq!(before.revision, 2);
+        assert!(before.pending_read);
+        assert_eq!(before.queued_callbacks, if held { 1 } else { 2 });
+        assert_eq!(before.terminal, None);
+        // Queue the newer eligible input only after the pre-boundary turn.
+        ra.send(signed_frame("STRAY_D_44")).unwrap();
+        assert!(h.approval(&a).unwrap().is_some());
+        assert_eq!(
+            h.approve_until(&a, "wss://r1.example/", author, Duration::from_secs(10)),
+            Err(Error::Revoked)
+        );
+        h.advance(Duration::from_secs(1)).unwrap();
+        assert!(h.approval(&a).unwrap().is_none());
+        assert_eq!(
+            serde_json::to_value(h.phase(&a).unwrap()).unwrap(),
+            "expired"
+        );
+        assert!(h.snapshot(&a).unwrap().is_none());
+        assert!(matches!(
+            h.command(&a, CallerCommand::Reconnect),
+            Err(Error::Revoked)
+        ));
+        assert_eq!(clock_state(&h, &b), sibling);
+        h.decide(&a, signed_allow("wss://r1.example/")).unwrap();
+        let fresh = h.command(&a, CallerCommand::Reconnect).unwrap().unwrap();
+        let rf = fresh.request().unwrap();
+        if let Some(d) = stale {
+            assert_eq!(h.deliver(d), Err(Error::Revoked));
+        }
+        assert_eq!(ra.send(signed_frame("HIGH_42")), Err(Error::Revoked));
+        h.turn();
+        let empty = serde_json::json!({"results":[],"cache":[],"current":null,"revision":0,"diagnostics":[],"source":"wss://r1.example/","caller":"a","pending_read":true,"queued_callbacks":0,"terminal":null});
+        assert_eq!(clock_state(&h, &a), empty);
+        assert_eq!(clock_state(&h, &b), sibling);
+        rf.send(signed_frame("OLD_41")).unwrap();
+        h.turn();
+        let d = h.take_delivery(&a).unwrap().unwrap();
+        h.deliver(d).unwrap();
+        let fresh_expected = serde_json::json!({"results":[f["OLD_41"]["id"]],"cache":[[f["OLD_41"],["wss://r1.example/"]]],"current":f["OLD_41"]["id"],"revision":1,"diagnostics":[],"source":"wss://r1.example/","caller":"a","pending_read":true,"queued_callbacks":0,"terminal":null});
+        assert_eq!(clock_state(&h, &a), fresh_expected);
+        assert_eq!(clock_state(&h, &b), sibling);
+        rb.send(signed_frame("HIGH_42")).unwrap();
+        h.turn();
+        let d = h.take_delivery(&b).unwrap().unwrap();
+        h.deliver(d).unwrap();
+        assert_eq!(
+            clock_state(&h, &b),
+            serde_json::json!({"results":[f["OLD_41"]["id"],f["HIGH_42"]["id"]],"cache":[[f["HIGH_42"],["wss://r2.example/"]],[f["OLD_41"],["wss://r2.example/"]]],"current":f["HIGH_42"]["id"],"revision":2,"diagnostics":["Unmatched"],"source":"wss://r2.example/","caller":"b","pending_read":true,"queued_callbacks":0,"terminal":null})
+        );
+        assert_eq!(clock_state(&h, &a), fresh_expected);
+        h.stop();
+        assert_eq!(h.active_grants(), 0);
+        assert_eq!(rf.send(signed_frame("HIGH_42")), Err(Error::Revoked));
+        assert_eq!(rb.send(signed_frame("HIGH_42")), Err(Error::Revoked));
+    }
+}
+
+#[test]
+fn approval_expiry_without_demand_and_rejected_deadlines() {
+    use std::time::Duration;
+    let mut h = Coordinator::new(100);
+    let a = h.register("a").unwrap();
+    h.approve_until(
+        &a,
+        "wss://r1.example/",
+        &"aa".repeat(32),
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    h.advance(Duration::from_secs(1)).unwrap();
+    assert!(h.approval(&a).unwrap().is_none());
+    assert_eq!(h.active_grants(), 0);
+    assert!(matches!(
+        h.command(&a, CallerCommand::Reconnect),
+        Err(Error::Revoked)
+    ));
+    assert_eq!(
+        h.approve_until(
+            &a,
+            "wss://r1.example/",
+            &"aa".repeat(32),
+            Duration::from_secs(1)
+        ),
+        Err(Error::InvalidBinding)
+    );
+    assert_eq!(h.advance(Duration::ZERO), Err(Error::InvalidInput));
+}
+
+#[test]
+fn approval_expiry_replacement_and_cancellation_preserve_existing_policy() {
+    use std::time::Duration;
+    let mut h = Coordinator::new(100);
+    let a = h.register("a").unwrap();
+    let author = "aa".repeat(32);
+    h.approve_until(&a, "wss://r1.example/", &author, Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(
+        h.approve_until(&a, "invalid", &author, Duration::from_secs(9)),
+        Err(Error::InvalidBinding)
+    );
+    h.advance(Duration::from_secs(1)).unwrap();
+    assert!(h.approval(&a).unwrap().is_none());
+    h.approve_until(&a, "wss://r1.example/", &author, Duration::from_secs(2))
+        .unwrap();
+    h.decide(&a, allow()).unwrap();
+    h.advance(Duration::from_secs(2)).unwrap();
+    assert!(h.approval(&a).unwrap().is_some()); // Explicit unbounded replacement clears old lease.
+    for cancel in [0, 1, 2] {
+        let mut h = Coordinator::new(100);
+        let a = h.register("a").unwrap();
+        h.approve_until(&a, "wss://r1.example/", &author, Duration::from_secs(1))
+            .unwrap();
+        match cancel {
+            0 => h.decide(&a, Decision::Deny).unwrap(),
+            1 => h.suspend(&a).unwrap(),
+            _ => {
+                h.command(&a, CallerCommand::Close).unwrap();
+            }
+        }
+        let phase = h.phase(&a).unwrap();
+        h.advance(Duration::from_secs(1)).unwrap();
+        assert_eq!(h.phase(&a).unwrap(), phase);
+    }
+}
+
+#[test]
+fn approval_expiry_later_than_read_timeout_retires_terminal_grant() {
+    use std::time::Duration;
+    let mut h = Coordinator::new(100);
+    let a = h.register("a").unwrap();
+    h.approve_until(
+        &a,
+        "wss://r1.example/",
+        &"aa".repeat(32),
+        Duration::from_secs(6),
+    )
+    .unwrap();
+    let peer = h.command(&a, CallerCommand::Reconnect).unwrap().unwrap();
+    let request = peer.request().unwrap();
+    h.advance(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        h.phase(&a).unwrap(),
+        applecider_uzel::lifecycle::Phase::TimedOut
+    );
+    assert!(h.approval(&a).unwrap().is_some());
+    assert_eq!(
+        h.snapshot(&a).unwrap().unwrap().terminal,
+        Some(Error::Timeout)
+    );
+    h.advance(Duration::from_secs(6) - Duration::from_nanos(1))
+        .unwrap();
+    assert!(h.approval(&a).unwrap().is_some());
+    h.advance(Duration::from_secs(6)).unwrap();
+    assert_eq!(
+        h.phase(&a).unwrap(),
+        applecider_uzel::lifecycle::Phase::Expired
+    );
+    assert!(h.approval(&a).unwrap().is_none());
+    assert!(h.snapshot(&a).unwrap().is_none());
+    assert_eq!(
+        request.send(Frame::new(b"bad").unwrap()),
+        Err(Error::Revoked)
+    );
+    assert!(matches!(
+        h.command(&a, CallerCommand::Reconnect),
+        Err(Error::Revoked)
+    ));
+}
+
+#[test]
+fn approval_expiry_late_first_reconnect_does_not_extend_permission() {
+    use std::time::Duration;
+    let mut h = Coordinator::new(100);
+    let a = h.register("a").unwrap();
+    h.approve_until(
+        &a,
+        "wss://r1.example/",
+        &"aa".repeat(32),
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    h.advance(Duration::from_millis(999)).unwrap();
+    let peer = h.command(&a, CallerCommand::Reconnect).unwrap().unwrap();
+    let request = peer.request().unwrap();
+    assert!(h.command(&a, CallerCommand::Reconnect).unwrap().is_none());
+    h.advance(Duration::from_secs(1)).unwrap();
+    assert!(h.approval(&a).unwrap().is_none());
+    assert!(h.snapshot(&a).unwrap().is_none());
+    assert_eq!(
+        request.send(Frame::new(b"bad").unwrap()),
+        Err(Error::Revoked)
+    );
+}
