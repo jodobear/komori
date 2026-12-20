@@ -134,3 +134,100 @@ fn timeout_at_actual_read_deadline_does_not_extend_approval() {
     clock.set(ms(6000));
     assert_eq!(s.begin(&g).err(), Some(Error::Revoked));
 }
+
+#[test]
+fn rejected_actions_sweep_other_grants_and_cancel_before_disconnect() {
+    let (mut s, clock) = start();
+    let calls = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let closed = calls.clone();
+    let a = s
+        .open(build(), move || closed.borrow_mut().push("close"))
+        .unwrap();
+    let b = s.open(build(), || {}).unwrap();
+    s.close(&b).unwrap();
+    let grant = allow(&mut s, &a, A, 10);
+    let cancelled = calls.clone();
+    let _read = s
+        .begin_with_cancel(&grant, move || cancelled.borrow_mut().push("cancel"))
+        .unwrap();
+    clock.set(ms(10));
+    assert_eq!(s.close(&b), Err(Error::Revoked));
+    assert_eq!(*calls.borrow(), ["cancel"]);
+    s.stop();
+    assert_eq!(*calls.borrow(), ["cancel", "close"]);
+}
+
+#[test]
+fn read_does_not_commit_if_verification_crosses_deadline() {
+    let clock = Rc::new(Cell::new(0));
+    let now = clock.clone();
+    let mut s = Sessions::with_clock(move || {
+        let t = now.get();
+        now.set(t + 1);
+        ms(t)
+    });
+    let a = s.open(build(), || {}).unwrap();
+    let grant = allow(&mut s, &a, A, 100);
+    let r = s.begin(&grant).unwrap();
+    clock.set(100);
+    assert_eq!(
+        s.commit(&r, &event("HIGH_42"), 100).err(),
+        Some(Error::Revoked)
+    );
+    assert_eq!(s.profile(&grant).err(), Some(Error::Revoked));
+}
+
+#[test]
+fn cancellation_and_replacement_do_not_relabel_a_held_result() {
+    let (mut s, _) = start();
+    let a = s.open(build(), || {}).unwrap();
+    let first = allow(&mut s, &a, A, 1000);
+    let read = s.begin(&first).unwrap();
+    let held = s.commit(&read, &event("HIGH_42"), 100).unwrap().unwrap();
+    let earlier = s.prompt(&a, A, AUTHOR, ms(1000)).unwrap();
+    let replacement = s.prompt(&a, B, AUTHOR, ms(1000)).unwrap();
+    assert_eq!(s.reject(earlier), Err(Error::Revoked));
+    let (verified, scope) = s.inspect(&replacement).unwrap();
+    assert_eq!(verified.identifier(), "koodu-test");
+    assert_eq!(scope.source(), B);
+    let grant = s.approve(replacement).unwrap();
+    let current = s.begin(&grant).unwrap();
+    let fresh = s.commit(&current, &event("HIGH_42"), 100).unwrap().unwrap();
+    assert_eq!(s.deliver(held).err(), Some(Error::Revoked));
+    assert_eq!(s.profile(&first).err(), Some(Error::Revoked));
+    s.finish(current).unwrap();
+    let _new_read = s.begin(&grant).unwrap();
+    assert_eq!(s.deliver(fresh).err(), Some(Error::Revoked));
+    assert_eq!(s.profile(&grant).unwrap().unwrap().source, B);
+}
+
+#[test]
+fn document_and_read_budgets_bound_live_resources() {
+    let (mut s, _) = start();
+    let ports: Vec<_> = (0..DOCUMENTS)
+        .map(|_| s.open(build(), || {}).unwrap())
+        .collect();
+    let refused = Rc::new(Cell::new(false));
+    let released = refused.clone();
+    assert_eq!(
+        s.open(build(), move || released.set(true)).err(),
+        Some(Error::Capacity)
+    );
+    assert!(refused.get());
+    let g = allow(&mut s, &ports[0], A, 100);
+    let r = s.begin(&g).unwrap();
+    for _ in 0..8 {
+        assert_eq!(
+            s.commit(&r, b"invalid", 100).err(),
+            Some(Error::InvalidInput)
+        );
+    }
+    assert_eq!(
+        s.commit(&r, &event("HIGH_42"), 100).err(),
+        Some(Error::Capacity)
+    );
+    assert_eq!(s.effect(&r).err(), Some(Error::Revoked));
+    assert!(s.profile(&g).unwrap().is_none());
+    s.stop();
+    assert!(s.is_empty());
+}

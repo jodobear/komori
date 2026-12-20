@@ -4,6 +4,7 @@
 
 pub mod admission;
 pub mod lifecycle;
+pub mod sessions;
 
 use applecider::event::VerifiedEvent;
 use applecider::profile::ProfileSlot;
