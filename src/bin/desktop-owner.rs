@@ -224,11 +224,17 @@ impl Owner {
                 // A descheduled owner cannot acknowledge admission using an old
                 // sample. Stop the new grant before exposing it if age exceeds
                 // the frozen 20 ms admission budget.
-                if clock().saturating_sub(self.now) > Duration::from_millis(20) {
+                let observed = clock();
+                if observed.saturating_sub(self.now) > Duration::from_millis(20) {
                     self.stop();
                     return Err("ClockSampleExpired".into());
                 }
+                // Final sample can cross an approval deadline within that budget.
+                self.advance(observed).map_err(|e| e.to_string())?;
                 admission.and_then(|peer| {
+                    if self.coordinator.approval(&endpoint)?.is_none() {
+                        return Err(Error::Revoked);
+                    }
                     if let Some(peer) = peer {
                         let request = peer.request()?;
                         self.ordinals[i] += 1;
@@ -649,6 +655,78 @@ mod tests {
         assert!(o.stopped);
         assert_eq!(o.coordinator.active_grants(), 0);
         assert!(o.coordinator.approval(&o.endpoints[0]).unwrap().is_none());
+    }
+    #[test]
+    fn finite_approval_reconnect_final_sample_boundary() {
+        for repeated in [false, true] {
+            for final_ms in [999, 1000] {
+                let mut o = Owner::new();
+                cmd(&mut o, b"approve-expiring A\n", 0);
+                cmd(&mut o, b"approve B\n", 0);
+                cmd(&mut o, b"reconnect B\n", 0);
+                cmd(&mut o, b"next B\n", 0);
+                let sibling =
+                    serde_json::to_value(o.coordinator.snapshot(&o.endpoints[1]).unwrap()).unwrap();
+                let stale = if repeated {
+                    cmd(&mut o, b"reconnect A\n", 0);
+                    cmd(&mut o, b"next A\n", 0);
+                    o.sources[0]
+                        .as_ref()
+                        .unwrap()
+                        .request
+                        .send(
+                            Frame::new(&serde_json::to_vec(&o.fixtures["HIGH_42"]).unwrap())
+                                .unwrap(),
+                        )
+                        .unwrap();
+                    o.coordinator.turn();
+                    o.coordinator.take_delivery(&o.endpoints[0]).unwrap()
+                } else {
+                    None
+                };
+                let admitted = o.admitted;
+                let ordinal = o.ordinals[0];
+                let count = std::cell::Cell::new(0);
+                let (error, deliveries) = o.command(parse(b"reconnect A\n").unwrap(), || {
+                    let n = count.get();
+                    count.set(n + 1);
+                    Duration::from_millis(if n < 2 { 999 } else { final_ms })
+                });
+                assert!(deliveries.is_empty());
+                assert!(!o.stopped);
+                assert_eq!(
+                    serde_json::to_value(o.coordinator.snapshot(&o.endpoints[1]).unwrap()).unwrap(),
+                    sibling
+                );
+                if final_ms == 999 {
+                    assert_eq!(error, None);
+                    assert_eq!(o.admitted, admitted + usize::from(!repeated));
+                    assert!(o.sources[0].is_some());
+                    assert_eq!(o.coordinator.phase(&o.endpoints[0]), Ok(Phase::Active));
+                } else {
+                    assert_eq!(error.as_deref(), Some("Revoked"));
+                    assert_eq!(o.admitted, admitted);
+                    assert_eq!(o.ordinals[0], ordinal);
+                    assert!(o.sources[0].is_none());
+                    assert!(o.coordinator.snapshot(&o.endpoints[0]).unwrap().is_none());
+                    assert!(o.coordinator.approval(&o.endpoints[0]).unwrap().is_none());
+                    assert_eq!(o.coordinator.phase(&o.endpoints[0]), Ok(Phase::Expired));
+                    if let Some(stale) = stale {
+                        assert_eq!(o.coordinator.deliver(stale), Err(Error::Revoked));
+                    }
+                    cmd(&mut o, b"approve A\n", 1000);
+                    cmd(&mut o, b"reconnect A\n", 1000);
+                    let fresh = o.coordinator.snapshot(&o.endpoints[0]).unwrap().unwrap();
+                    assert_eq!(fresh.revision, 0);
+                    assert!(fresh.results.is_empty());
+                    assert!(fresh.cache.is_empty());
+                    assert!(fresh.diagnostics.is_empty());
+                    assert!(fresh.pending_read);
+                    assert_eq!(fresh.queued_callbacks, 0);
+                    assert_eq!(fresh.terminal, None);
+                }
+            }
+        }
     }
     fn refused_command_advances_sibling(verb: &[u8]) {
         let mut o = Owner::new();

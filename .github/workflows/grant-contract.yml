@@ -89,7 +89,7 @@ jobs:
       - name: Finite approval boundary and authority sensitivity
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py approval-expiry-boundary approval-expiry-install approval-expiry-deadline approval-expiry-invalidate approval-expiry-replacement approval-expiry-source
+        run: python3 dev/mutate-host.py approval-expiry-boundary approval-expiry-install approval-expiry-deadline approval-expiry-invalidate approval-expiry-replacement approval-expiry-source approval-expiry-admission
 
       - name: Desktop inert controls and nine real private-pipe cases
         run: |

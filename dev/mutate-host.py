@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('approval-expiry-admission', 'self.advance(observed).map_err(|e| e.to_string())?;', 'let _ = observed;', 'finite_approval_reconnect_final_sample_boundary', 'src/bin/desktop-owner.rs', 'desktop-owner', '--bin'),
     ('approval-expiry-boundary', 'now >= deadline', 'now > deadline', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
     ('approval-expiry-install', 'self.endpoints[i].expires_at = Some(expires_at);', 'self.endpoints[i].expires_at = None;', 'approval_expiry_boundary', 'src/lifecycle.rs', 'coordinator'),
     ('approval-expiry-deadline', 'if expires_at <= self.host.now {', 'if false {', 'approval_expiry_without_demand', 'src/lifecycle.rs', 'coordinator'),

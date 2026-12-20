@@ -40,7 +40,9 @@ writes retain partial offsets. No output progress for 200 ms fails with
 output stops Coordinator before nonzero exit, reports stderr error where writable.
 A blocked pipe can prevent final JSON receipt. Input queue overflow emits final
 `QueueFull` and exits 2. Admission sample older than 20 ms after public admission
-stops authority, reports `ClockSampleExpired`, exits 2. No implicit retry.
+stops authority, reports `ClockSampleExpired`, exits 2. No implicit retry. The final reconnect sample also advances finite approval
+deadlines before exposing a peer or incrementing admission. Crossing expiry
+within the 20 ms sample budget refuses admission and removes stale state.
 
 ## Durable acceptance
 
