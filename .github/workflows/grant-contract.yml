@@ -51,3 +51,24 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: python3 dev/mutate-host.py approval-expiry-boundary approval-expiry-install approval-expiry-deadline approval-expiry-invalidate approval-expiry-replacement
+
+  offline-inspector:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install GTK and Rust development tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libgtk-4-dev
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Fetch both locked graphs for offline build and source binding
+        run: |
+          cargo +1.100.1 fetch --locked
+          cargo +1.100.1 fetch --locked --manifest-path desktop/Cargo.toml
+      - name: Verify native inspector without a display
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/inspector-target
+        run: dev/check-desktop

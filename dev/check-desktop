@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# No display needed. GUI observations require dev/desktop.py and a private display.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CARGO_NET_OFFLINE=true CARGO_TERM_COLOR=never CARGO_TERM_VERBOSE=false CARGO_TERM_QUIET=false
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+log=$(mktemp -d "${TMPDIR:-/tmp}/koodu-desktop.XXXXXXXX")
+echo "Logs $log"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$log/target}"
+python3 - <<'PY'
+import tomllib
+from pathlib import Path
+def sdk(path):
+    lock = tomllib.loads(Path(path).read_text())
+    package, = [p for p in lock['package'] if p['name'] == 'applecider']
+    return package['source']
+if sdk('desktop/Cargo.lock') != sdk('Cargo.lock'):
+    raise SystemExit('inspector and host SDK differ')
+PY
+cd desktop
+cargo +1.100.1 fmt --check
+cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+cargo +1.100.1 test --locked --all-targets -- --test-threads=1 | tee "$log/tests"
+for name in \
+    inspect::tests::untrusted_fields_are_short_and_cannot_inject_terminal_or_bidi_controls \
+    window::tests::cancel_discards_the_pending_report \
+    window::tests::reload_drops_the_old_identity_even_on_failure \
+    inspect_offline_without_a_renderer \
+    refuse_non_regular_files_without_disclosing_their_paths; do
+    if [[ $(grep -Fxc "test $name ... ok" "$log/tests") != 1 ]]; then
+        echo "Expected one passing test named $name" >&2
+        exit 1
+    fi
+done
