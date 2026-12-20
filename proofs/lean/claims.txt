@@ -1,0 +1,44 @@
+def Grant.Eligible : Nat → Slot → Nat → Prop :=
+fun now s generation => s.generation = generation ∧ s.phase = Phase.active ∧ now < s.deadline ∧ now < s.expires
+def Grant.Allowed : Nat → Host → Ticket → Prop :=
+fun owner s t => t.owner = owner ∧ Eligible s.now (slot s t.side) t.generation
+def Grant.Gone : Nat → Slot → Prop :=
+fun g s => g < s.generation ∨ g = s.generation ∧ s.phase ≠ Phase.active
+def Grant.approved : List Action :=
+[Action.localOp Side.a (Request.approve 5), Action.localOp Side.a Request.reconnect]
+def Grant.old : List Action :=
+approved ++ [Action.localOp Side.a Request.hold]
+def Grant.renewed : List Action :=
+old ++ [Action.advance 5, Action.localOp Side.a (Request.approve 10), Action.localOp Side.a Request.reconnect]
+Grant.delivered_only_if (owner : Nat) (s : Host) (x : Action) (t : Ticket)
+  (h : (step owner s x).snd = Effect.delivered t) : Allowed owner s t
+Grant.never_after_retirement (owner : Nat) (s : Host) (t : Ticket) (retired : Gone t.generation (slot s t.side))
+  (xs : List Action) (x : Action) : (step owner (run owner s xs) x).snd ≠ Effect.delivered t
+Grant.issued_never_returns (owner : Nat) (s : Host) (t : Ticket) (issued : Allowed owner s t)
+  (untilRetired later : List Action)
+  (ended :
+    let u := slot (run owner s untilRetired) t.side;
+    u.phase ≠ Phase.active ∨ u.generation ≠ t.generation)
+  (x : Action) : (step owner (run owner (run owner s untilRetired) later) x).snd ≠ Effect.delivered t
+Grant.sibling (owner : Nat) (s : Host) (req : Request) (t : Ticket) (side : t.side = Side.b)
+  (live : Allowed owner s t) : Allowed owner (step owner s (Action.localOp Side.a req)).fst t
+Grant.release_identity (owner : Nat) (s : Host) (side : Side) (t : Ticket)
+  (sent : (step owner s (Action.localOp side Request.release)).snd = Effect.delivered t) : (slot s side).held = some t
+Grant.before :
+  (step 1 (run 1 { } old) (Action.localOp Side.a Request.release)).snd =
+    Effect.delivered { owner := 1, side := Side.a, generation := 1 }
+Grant.expires : (run 1 { } (old ++ [Action.advance 5])).a.phase = Phase.expired
+Grant.stale : (step 1 (run 1 { } renewed) (Action.localOp Side.a Request.release)).snd = Effect.revoked
+Grant.fresh :
+  (step 1 (run 1 { } (renewed ++ [Action.localOp Side.a Request.release, Action.localOp Side.a Request.hold]))
+        (Action.localOp Side.a Request.release)).snd =
+    Effect.delivered { owner := 1, side := Side.a, generation := 2 }
+'Grant.delivered_only_if' depends on axioms: [propext]
+'Grant.never_after_retirement' depends on axioms: [propext, Quot.sound]
+'Grant.issued_never_returns' depends on axioms: [propext, Quot.sound]
+'Grant.sibling' does not depend on any axioms
+'Grant.release_identity' does not depend on any axioms
+'Grant.before' does not depend on any axioms
+'Grant.expires' does not depend on any axioms
+'Grant.stale' does not depend on any axioms
+'Grant.fresh' does not depend on any axioms

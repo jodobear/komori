@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Build the advisory pilot. Compare reviewed declarations and transitive axioms."""
+import argparse
+import difflib
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+os.chdir(HERE)
+
+
+def output(*cmd):
+    return subprocess.check_output(cmd, text=True)
+
+
+def changed(source, needle, replacement):
+    if source.count(needle) != 1:
+        raise SystemExit(f"Expected one control site for {needle!r}")
+    return source.replace(needle, replacement)
+
+
+def audit(transcript):
+    reports = re.findall(r"^'Grant\.(\w+)' (.*)$", transcript, re.M)
+    if len(reports) != 9 or len(dict(reports)) != 9:
+        return "missing or duplicate axiom reports"
+    for name, report in reports:
+        if report == "does not depend on any axioms":
+            continue
+        match = re.fullmatch(r"depends on axioms: \[(.*)\]", report)
+        if not match or set(match[1].split(", ")) - {"propext", "Quot.sound"}:
+            return f"unapproved assumption in {name}"
+    expected = Path("claims.txt").read_text()
+    if transcript != expected:
+        diff = difflib.unified_diff(expected.splitlines(), transcript.splitlines())
+        return "claim changed\n" + "\n".join(diff)
+
+
+def controls():
+    # Compile scratch copies without importing any compiled project module.
+    source = (Path("Model.lean").read_text()
+              + changed(Path("Proof.lean").read_text(), "import Model", "")
+              + changed(Path("Audit.lean").read_text(), "import Proof", ""))
+    witness = "theorem stale : (step 1 (run 1 {} renewed) (.localOp .a .release)).2 = .revoked"
+    faults = [
+        ("missing", "theorem stale", "theorem renamed", "unknown identifier 'Grant.stale'"),
+        ("weaker", witness + " := by decide", "theorem stale : True := by trivial", None),
+        ("assumption", witness + " := by decide", witness.replace("theorem", "axiom"), None),
+        ("identity", " ∨ t.generation ≠ s.generation", "",
+         "(step 1 (run 1 { } renewed) (localOp Side.a release)).snd = Effect.revoked\nis false"),
+        ("late", "ms ≥ s.expires", "ms > s.expires",
+         "(run 1 { } (old ++ [advance 5])).a.phase = Phase.expired\nis false"),
+    ]
+    scratch = Path(tempfile.mkdtemp(prefix="koodu-lean-"))
+    print(f"Lean controls in {scratch}", flush=True)
+    for label, needle, replacement, diagnostic in faults:
+        file = scratch / f"{label}.lean"
+        file.write_text(changed(source, needle, replacement))
+        p = subprocess.run(["lean", "-j2", str(file)], text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        file.with_suffix(".log").write_text(p.stdout)
+        if diagnostic:
+            rejected = p.returncode == 1 and diagnostic in p.stdout
+        else:
+            reason = "claim changed" if label == "weaker" else "unapproved assumption in stale"
+            rejected = p.returncode == 0 and (audit(p.stdout) or "").startswith(reason)
+        if not rejected:
+            raise SystemExit(f"Missing intended rejection for {label}, inspect {file.with_suffix('.log')}")
+        print(f"Rejected {label}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--faults", action="store_true", help="also challenge five disposable copies")
+    args = parser.parse_args()
+    if (Path("lean-toolchain").read_text().strip() != "leanprover/lean4:v4.19.0"
+            or "version 4.19.0," not in output("lean", "--version")
+            or "Lake version 5.0.0-6caaee8 (Lean version 4.19.0)" not in output("lake", "--version")):
+        raise SystemExit("Use pinned Lean and bundled Lake")
+    for path in Path(".").glob("*.lean"):
+        if re.search(r"\b(sorry|axiom|admit|native_decide)\b", path.read_text()):
+            raise SystemExit(f"Unsupported assumption or proof shortcut in {path}")
+    subprocess.run(["lake", "build"], check=True)
+    if problem := audit(output("lake", "env", "lean", "Audit.lean")):
+        raise SystemExit(problem)
+    print("9 declarations audited", flush=True)
+    if args.faults:
+        controls()
+
+
+if __name__ == "__main__":
+    main()
