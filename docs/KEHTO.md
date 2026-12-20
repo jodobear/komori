@@ -9,7 +9,7 @@ directory. This comparison introduces no runtime dependency or grants.
 
 | Reference and entry point | Koodu owner and scope |
 |---|---|
-| Paja, `paja/src/browser-target-frame.ts`, window management in `wm` | Trusted GTK4 and Relm4 inspector already verifies local pairs. Add run, status, refusal and reload after containment. Exclude development URL fallback, catalogs, workspace persistence and multiwindow policy. |
+| Paja, `paja/src/browser-target-frame.ts`, layout contracts in `wm` | Trusted GTK4 and Relm4 inspector already verifies and reloads local pairs. Add run, status, refusal and live session replacement after containment. Exclude development URL fallback, catalogs, workspace persistence and multiwindow policy. |
 | Manifest and artifact, `nip/src/5d/current-manifest.ts` | [Rust admission](../src/admission.rs) checks signed local kind 35129 and exact HTML bytes. Applecider verifies events. Keep the original bytes apart from the executable document. No remote resolution or legacy identity conversion. |
 | Document admission, `shell/src/browser-admission.ts` | Rust owns the current launch generation, build and supported domains. WebKit adapter must check policy before creating the frame and recheck current generation before assigning prepared bytes. A provisional registration has no dispatch authority. |
 | Bootstrap, `shell/src/napplet-namespace.ts`, `napplet-realm-lock.ts`, `napplet-csp.ts` | Test minimum browser code for policy installation, namespace and private port transfer. Fail before author script on missing enforcement. Never expose a generic native command channel. |

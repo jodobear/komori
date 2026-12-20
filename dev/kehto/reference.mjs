@@ -140,6 +140,8 @@ async function checkNamespace(srcdoc, domains) {
     assert.equal(seen.length, 2);
     assert.equal(seen[0], seen[1]);
     assert.ok(Object.isFrozen(seen[0]) && Object.isFrozen(shell.services));
+    assert.ok(Object.isFrozen(seen[0].capabilities));
+    assert.ok(Object.isFrozen(seen[0].capabilities.domains));
     assert.deepEqual(shell.services, ['one']);
     assert.equal(await ready, seen[0]);
     assert.equal(await shell.ready(), seen[0]);
