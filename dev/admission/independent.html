@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conformant Fixture</title>
+  <script type="module">// Conformant napplet fixture. The conformance runtime injects window.napplet
+// before this module runs. The fixture talks to the shell only through those
+// domain objects, which carry its envelopes over the NIP-5D napplet.hello port.
+
+if (window.napplet?.storage && window.napplet?.identity) {
+  window.napplet.storage.getItem('greeting').catch(() => {});
+  window.napplet.identity.getPublicKey().catch(() => {});
+}
+</script>
+</head>
+<body>
+  <h1>Conformant napplet fixture</h1>
+</body>
+</html>

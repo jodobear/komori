@@ -1,0 +1,18 @@
+{
+  "tags": [
+    [
+      "d",
+      "koodu-test"
+    ],
+    [
+      "x",
+      "a714daf7e639bc250b95c83983bfe84d37692a3a170a36a29905a679cc94bcf8"
+    ]
+  ],
+  "kind": 35129,
+  "created_at": 1797724800,
+  "content": "  ",
+  "pubkey": "dfc115eed56fc7e6ecda002391bcde3ebb47c1adc7cc888b6a0070ca958831b9",
+  "id": "c985df907bc471f332d58ba4b1c2e0696e3605fb74248ef427f968ffaf41c2f7",
+  "sig": "182bfea25e1636abd54ca948b4c0111f7a262a97968d92e575cc491c5d22d39188c4b3f6c4c2931a1c5dd2c86a8fff3a7135e1a9ad6bbada7a6fdb098156faad"
+}
