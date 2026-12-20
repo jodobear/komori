@@ -32,7 +32,7 @@ run `dev/check-u1 controls` for Python grant and headless checks or
 The default runs both selections offline. Populate an empty cache first with
 `env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked`.
 
-[Local CI](TESTING.md#before-pushing) also runs desktop checks, release controls and 17 named mutations.
+[Local CI](TESTING.md#before-pushing) also runs desktop checks, release controls and 18 named mutations.
 Run the following individually for deeper coverage. The unfiltered
 mutation command includes eight additional faults.
 
@@ -143,6 +143,22 @@ observed the unlocked controls. These trials used a diagnostic module and
 lab receivers. Paja calls admitBrowserDocument. Neither full Paja nor an
 exhaustive frame observer ran. CEF helper exits remain unresolved. Retain
 the original unguarded browser counterexample.
+
+## Lifecycle and author controls
+
+- [Public session schedules](../tests/sessions.rs) exercise all 24 orderings of
+  document replacement, old queued work, held delivery and sibling work.
+  Each run reopens the same signed build and commits the same event under
+  fresh authority. Check cancellation before disconnect, no stale work, fresh
+  delivery and sibling progress. This finite test covers atomic operations,
+  not arbitrary interleavings inside one operation or a browser.
+- [Picker trial](../dev/picker.py) changes only the signed manifest between
+  reloads. Required shell clears identity and refuses. Optional shell shows
+  the new ID with no authority. Repeat refusal and restore the original.
+  Require matching file-open observations, accessibility labels and shutdown.
+- [Native frame controls](../dev/browser/README.md#native-frame-controls)
+  preserve a case where sampling alone missed a child. A qualifying observer
+  for every allocation, navigation and process transition remains open.
 
 ## Remaining application sequence
 
