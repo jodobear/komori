@@ -20,7 +20,7 @@ Test application quit, window close and SIGINT separately with work pending. Rep
 
 ## Product cases
 
-These cases need executable drivers. No row below establishes current support.
+See [local drivers and gaps](VERIFICATION.md). No row below establishes product support.
 Freeze inputs and expected outcomes outside the implementation. Record fixture
 source, license, manifest ID, content hash and expected domains. Include an
 independently authored build alongside the minimal fixture. Keep signed test

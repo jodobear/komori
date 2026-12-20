@@ -2,7 +2,7 @@
 
 A native Linux developer runtime for signed web napplets. First goal is to open a local build, inspect its identity and capabilities, run it unchanged, reload and close safely.
 
-The current checkout contains a scripted Rust host and independent acceptance tools. No application binary, browser integration, real relay or supported web domain. WebKitGTK 6 is selected for GTK4. The engine experiment ran outside this repository. Implementation awaits review of the [handoff](docs/HANDOFF.md).
+The current checkout contains a scripted Rust host and independent acceptance tools. No application binary, browser integration, real relay or supported web domain. WebKitGTK 6 is selected for GTK4. The engine experiment ran outside this repository. [Verification tools and gaps](docs/VERIFICATION.md) cover local trials. Application work awaits U2 approval.
 
 ## Start here
 

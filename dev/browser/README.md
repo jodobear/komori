@@ -16,7 +16,7 @@ python3 -B dev/browser/trial.py valid --disable-observer
 
 Last command must fail with `first script or execution witness missing or unexpected`.
 A setup error gives no credit. Substitute any case below for `all`.
-Keep printed directories private. Each preserves arguments, hashes, start time,
+Replay saved records with `python3 -B dev/browser/trial.py ports --verify DIRECTORY` using the original directory and case. The port trial challenges twelve altered observations. Keep printed directories private. Each preserves arguments, hashes, start time,
 raw observations, logs and wrapper status on completion. Never launch inner
 scripts separately. Missing isolation or missing evidence blocks the trial.
 
@@ -49,5 +49,5 @@ storage persistence trial, global I/O monitor or proof of child reaping by the
 application itself. The supervisor can adopt helpers after GTK exits. Repeated
 stop exercises the Python client. Rust deadline preservation, cancellation
 count, stale delivery and disposal during indefinite suspension remain open.
-The port case records a counterexample on WebKitGTK 2.54.3. A change requires
+These checks require the reviewed WebKitGTK 2.54.3. The port case records a counterexample. A change requires
 review. Silence cannot establish the instant of closure.

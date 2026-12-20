@@ -1,6 +1,6 @@
 # Koodu orchestrator handoff
 
-**Review hold.** This change prepares the repository. Wait for the owner's review and explicit direction before starting U1, assigning builders or changing product behavior. No phase authorizes a merge, release, credential change or public relay use.
+**Stop before U2.** See [verification results and open acceptance](VERIFICATION.md). U0 through U1f were authorized for local work only. Production changes require fresh approval. No push, merge, publication or public relay use.
 
 ## Assignment
 
@@ -14,7 +14,7 @@ Own the Koodu repository, roadmap, release decisions and dependency pin. Use [on
 2. Compare with [147203e](https://github.com/jodobear/koodu/tree/147203e007ae167d00b6d02138285254be32a603). That revision contains the retired desktop executable, Qt controls, build binding, nine executable pipe scenarios and the names of seven external GUI trials. Earlier launcher runs failed window ownership and process reaping checks. Never count them as acceptance. Audit [the requirements carried forward](DELIVERY.md#retired-desktop-coverage) before accepting their removal.
 3. Keep the Rust Host and Coordinator, signed fixtures, E5, rank and lifecycle observers as a regression reference. They exercise permission and cache behavior directly. Two fixed endpoints, one author and a manually advanced clock describe the fixture. Do not generalize its commands into a web bridge. Replace a reference path only when its observations have a tested successor or a reviewed retirement.
 4. No existing test establishes a production web session. The external engine trial selected WebKitGTK 6. A separate experiment reproduced silent peer closure even without frames. Review saved evidence privately if available. Reproduce missing evidence before relying on it. Preserve the original counterexample. An in-page timeout cannot prove Rust can retire a suspended renderer.
-5. Report removed checks, gaps and review decisions. Stop here during the setup review.
+5. Report removed checks, gaps and review decisions. Retain the original counterexamples.
 
 ## U1. Establish executable acceptance first
 
@@ -34,7 +34,7 @@ Enumerate bounded histories against the public Rust API. Compare effects after e
 
 ### U1c. Pilot one Lean proof locally
 
-Once the rule stabilizes, use an isolated `proofs/lean/` project with a pinned Lean toolchain and matching Lake. Keep it advisory, outside Cargo and hosted CI. Koodu has no proof today. Start with one claim.
+Once the rule stabilizes, use an isolated `proofs/lean/` project with a pinned Lean toolchain and matching Lake. Keep it advisory, outside Cargo and hosted CI. Start with one claim.
 
 > Once a grant retires, no result issued under it can ever be delivered, even after the same caller and source receive fresh approval.
 
