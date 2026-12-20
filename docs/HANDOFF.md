@@ -1,6 +1,6 @@
 # Koodu orchestrator handoff
 
-**Review hold.** This change prepares the repository. Wait for the owner's review and explicit direction before starting U1, assigning builders or changing product behavior. No phase authorizes a merge, release, credential change or public relay use.
+**Stop before U2.** See [verification results and open acceptance](VERIFICATION.md). U0 through U1f were authorized for local work only. Production changes require fresh approval. No push, merge, publication or public relay use.
 
 ## Assignment
 
@@ -8,25 +8,55 @@ Deliver the [offline author workflow](PRODUCT.md#3-first-useful-workflow) on Deb
 
 Own the Koodu repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
 
-## U0. Review the reset
+## U0. Independently review architecture and verification
 
-1. Verify branch, worktrees, diff, outstanding reviews and SDK lock. Use [the current commands](TESTING.md#local-checks) on a clean committed tree. Confirm an incorrect test name fails. Run the independent controls and existing scripted replay. Preserve exact identities and count the observed cases.
+1. Trace launch, consent, effects and retirement across the host, renderer and SDK. Identify the authority and independent observer at each boundary. Verify branch, worktrees, diff, outstanding reviews and SDK lock. Use [the current commands](TESTING.md#local-checks) on a clean committed tree. Confirm an incorrect test name fails. Run the independent controls and existing scripted replay. Preserve exact identities and count the observed cases.
 2. Compare with [147203e](https://github.com/jodobear/koodu/tree/147203e007ae167d00b6d02138285254be32a603). That revision contains the retired desktop executable, Qt controls, build binding, nine executable pipe scenarios and the names of seven external GUI trials. Earlier launcher runs failed window ownership and process reaping checks. Never count them as acceptance. Audit [the requirements carried forward](DELIVERY.md#retired-desktop-coverage) before accepting their removal.
 3. Keep the Rust Host and Coordinator, signed fixtures, E5, rank and lifecycle observers as a regression reference. They exercise permission and cache behavior directly. Two fixed endpoints, one author and a manually advanced clock describe the fixture. Do not generalize its commands into a web bridge. Replace a reference path only when its observations have a tested successor or a reviewed retirement.
 4. No existing test establishes a production web session. The external engine trial selected WebKitGTK 6. A separate experiment reproduced silent peer closure even without frames. Review saved evidence privately if available. Reproduce missing evidence before relying on it. Preserve the original counterexample. An in-page timeout cannot prove Rust can retire a suspended renderer.
-5. Report removed checks, gaps and review decisions. Stop here during the setup review.
+5. Report removed checks, gaps and review decisions. Retain the original counterexamples.
 
 ## U1. Establish executable acceptance first
 
-After approval, start with two independently authored cases. Write the observation rules before the runtime. Use the [delivery matrix](DELIVERY.md#product-cases) and [pinned drafts](PROTOCOL.md). Keep expectations separate from implementation and preserve original signed bytes.
+After explicit approval, freeze the first headless and browser cases against the [delivery matrix](DELIVERY.md#product-cases) and [pinned drafts](PROTOCOL.md). Give the acceptance author the caller contract, original signed bytes and independent holdouts. Record a baseline failure or identify the missing driver. Keep each uncovered case open. Use one reproducible local command per case. Build only what the case needs.
 
-**First headless case.** Give A and B distinct signed sources. Hold an A result, leave a distinct tail beyond one eight-input turn and expire A before its read timeout. Advance using host time. Reapprove A on the same source. Require zero old deliveries, no inherited cutoff, fresh A success and continuing B progress with only B provenance. Run the nearest case immediately before expiry. A timeout or cancellation in another test does not cover this case. Keep multi-author eviction and forgotten ranks open until observed independently.
+### U1a. Challenge the existing checks
 
-**First browser case.** Prepare a signed minimal local build with no required domains, a one-byte change and a missing required domain. A valid first script must be observable. The two refused builds must execute zero script. Include an absent optional domain that still launches. Prove the observer detects execution with a working control. Reject fabricated success if a required observation, build hash or teardown record is missing.
+Run [native and focused checks](TESTING.md#local-checks) on a clean revision. Show that a missing suite, an ignored critical case, a similarly named failure and a build error cannot earn credit. Run the relevant [faults and process checks](TESTING.md#independent-acceptance) with a separate target per copy. Rerun the clean control. Report which checks the local command omits and which require other tools. Provide a local way to reproduce the critical selection without triggering hosted jobs.
 
-Use the existing replay machinery where it fits. Keep fixture source, license and digest with the test. Give each run a disposable profile, controlled network and independent process observer. Establish a single reproducible command for each case. Static checks may validate manifests, fixture identities and allowed dependency direction. Only runtime observers can prove effects. Never turn an unavailable engine or silent observer into success.
+### U1b. Specify the lifecycle and replay histories
 
-**Exit:** independent review of frozen cases, actual failure or explicit missing driver on the baseline, nearest control and rejection of a corrupted trace. An unimplemented case remains open. Do not build a general test platform before the first case needs it.
+Write the expected effects independently of Rust. Define ordering at equal times, grant identity, terminal states, held callbacks and fresh approval. Use a trusted test driver for absolute time and finite grants. The current JSONL example lacks both controls. Never expose them to a document. Preserve the native tests while extending process coverage.
+
+Give A and B distinct signed sources. Keep B populated. Hold an A result and queue a distinct tail beyond one eight-input turn. Expire A before its read timeout. Reapprove A on the same source, release old work and require zero old deliveries, no inherited cutoff, fresh A success and continuing B progress with only B provenance. Run separate trials just before, exactly at and after expiry. Include timeout before expiry, backward time, denial, a late approval decision, close and stop. Keep multi-author eviction and forgotten ranks open until independently observed.
+
+Enumerate bounded histories against the public Rust API. Compare effects after each step. Save the smallest failing history as a deterministic regression with its nearest passing neighbor. Preserve generator bounds, seed when used and replay command. A missing observation blocks the claim.
+
+### U1c. Pilot one Lean proof locally
+
+Once the rule stabilizes, use an isolated `proofs/lean/` project with a pinned Lean toolchain and matching Lake. Keep it advisory, outside Cargo and hosted CI. Start with one claim.
+
+> Once a grant retires, no result issued under it can ever be delivered, even after the same caller and source receive fresh approval.
+
+Model host, endpoint, grant identity, deadlines, trusted time, held work and retirement. Explain how fresh identities relate to Rust's checked counters and exhaustion. Specify allowed effects independently of the executable transition function. Prove the claim by induction over reachable histories. Show successful delivery both before retirement and under a fresh grant. Check that retiring A preserves eligible B's authority. A global clock step can also advance or expire B. State scheduling assumptions separately for progress.
+
+Run the U1b histories through both Lean and Rust against the independent expectations. Audit required theorem names, reviewed statements and allowed axioms. Reject missing proofs, new assumptions, weakened statements and a model that ignores grant identity. Separately require tests to reject equivalent Rust faults and late expiry. A handwritten model leaves Rust equivalence open. Defer extraction until a small policy function stabilizes. No proof establishes renderer behavior or child cleanup.
+
+### U1d. Check boundaries and evidence
+
+Check dependency direction, manifest semantics and fixture identity. Retain fixture source, license and digest. Bind results to the exact source, SDK, executable, inputs and observer. Reject stale, missing, contradictory or corrupted records, including a missing teardown. Static checks cannot establish runtime effects.
+
+### U1e. Prepare an isolated browser trial
+
+Follow [desktop isolation and shutdown](DELIVERY.md#desktop-isolation-and-shutdown) on Debian/KDE Wayland with GTK4 and WebKitGTK 6. Use a disposable profile and independently observe focus, execution, network, storage and child processes. Verify the observer sees a valid first script in a signed local build with no required domains. An absent optional domain still permits launch. A one-byte alteration and a missing required domain must each yield zero script execution. Disable the observer and require the trial to fail.
+
+Include silent port closure, renderer death, suspended scheduling and repeated shutdown with pending work. Observe actual child reaping. A page timer cannot establish disposal. Record unavailable machinery as blocked. A lab fixture cannot qualify the future product.
+
+### U1f. Independent review before implementation
+
+Give a fresh reviewer the frozen inputs and commands. Have them introduce a plausible escaping fault in each relevant layer, inspect the failures and rerun the intact controls. Record runtime, disk use, dependencies, manual steps and remaining blind spots. Keep the proof advisory until it catches faults, survives a real refactor and has an owner. If it adds little, retain the executable traces and explain why expansion stopped.
+
+Stop for owner review before U2. Identify which expectations the baseline violates, which drivers work and which observations are still impossible. U2 requires explicit approval after independent review. Neither a passing model nor a working harness grants that approval.
 
 ## U2. Host authority and offline admission
 

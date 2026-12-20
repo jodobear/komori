@@ -94,9 +94,8 @@ Evidence under printed fresh directory. Run both against the same released app S
 Never infer candidate parity from identical source or compilation alone.
 
 Targeted mutations remove incarnation match, original filter, endpoint owner,
-ingress overflow, commit ceiling, checked deadline and disconnected-peer mapping. Each must fail selected nonzero regression
-selection. Git archives and fresh empty Cargo targets stay separate under scratch. No
-copied `.git` or target reuse. Mutation logs remain under printed fresh
+ingress overflow, commit ceiling, checked deadline and disconnected-peer mapping. Each must fail every [selected case](TESTING.md#independent-acceptance) with its expected diagnostic. The same cases must then pass on the unchanged revision. Git archives and fresh empty Cargo targets stay separate under scratch. No
+copied `.git` or shared mutation targets. Mutation logs remain under printed fresh
 `h2c-mutations` run directory. Optional positional names select mutations. This is regression sensitivity, not independent
 security acceptance. Separate H1 revoke/reopen input has no adapter yet; E5 inputs
 remain distinct. No H1 expected values or fixture pins changed.

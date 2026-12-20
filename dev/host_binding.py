@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUTS = ['src/lifecycle.rs', 'examples/lifecycle.rs', 'dev/run-lifecycle.py',
+INPUTS = ['examples/verify_fixture.rs', 'dev/admission/check.py', 'dev/admission/SHA256SUMS',
+          'examples/history.rs', 'dev/histories.py', 'src/lifecycle.rs', 'examples/lifecycle.rs', 'dev/run-lifecycle.py',
           *[str(p.relative_to(ROOT)) for p in sorted((ROOT/'dev/lifecycle').glob('*.py'))],
           'tests/lifecycle.rs', 'tests/coordinator.rs', 'examples/ranks.rs', 'src/lib.rs', 'examples/e5.rs', 'Cargo.toml', 'Cargo.lock',
           'dev/run-host.py', 'dev/host_binding.py', 'build.rs',

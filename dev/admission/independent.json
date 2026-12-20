@@ -1,0 +1,18 @@
+{
+  "kind": 35129,
+  "created_at": 1797724800,
+  "content": "Isolated engine fixture napplet-web",
+  "tags": [
+    [
+      "d",
+      "napplet-web"
+    ],
+    [
+      "x",
+      "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163"
+    ]
+  ],
+  "pubkey": "68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd",
+  "id": "871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20",
+  "sig": "f32fbb5cbfe2fa14736ada0a7cb011d79d717650a12a024dd9a7078bd17b9a92c9f8d95ed3d6125bd467d1abd3db1f89d0852833ed713551c6fc3eb4f4e58ebc"
+}

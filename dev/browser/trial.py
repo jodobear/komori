@@ -1,0 +1,378 @@
+"""Launch only frozen offline controls, each on a new virtual display."""
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess as sp
+import tempfile
+import time
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "dev"))
+from boundaries import current
+
+ADMIT = ROOT / "dev/admission"
+CASES = (
+    "valid",
+    "optional",
+    "changed",
+    "required",
+    "ports",
+    "death",
+    "suspend",
+    "quit",
+    "close",
+    "interrupt",
+)
+
+
+def digest(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def exact(a, b):
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def launch(case, disable, saved=None):
+    directory = saved or Path(tempfile.mkdtemp(prefix="koodu-browser-"))
+    print(directory, flush=True)
+    # Prior to opening even the disposable display, validate frozen inputs.
+    name = case if case in CASES[:4] else "valid"
+    verdict = sp.check_output(
+        ["python3", "-B", ADMIT / "check.py", name], cwd=ROOT, text=True
+    ).strip()
+    allow = verdict == "allow"
+    if verdict != {"required": "deny shell", "changed": "deny bytes"}.get(
+        name, "allow"
+    ):
+        raise ValueError(verdict)
+    artifact = ADMIT / ("changed.html" if name == "changed" else "index.html")
+    manifest = ADMIT / ("valid.json" if name == "changed" else name + ".json")
+    body = artifact.read_bytes() if allow else b""
+    if (
+        allow
+        and ["x", hashlib.sha256(body).hexdigest()]
+        not in json.loads(manifest.read_bytes())["tags"]
+    ):
+        raise ValueError("artifact changed")
+
+    def keep(name, content):
+        if saved:
+            if (directory / name).read_bytes() != content:
+                raise ValueError(f"changed {name}")
+        else:
+            (directory / name).write_bytes(content)
+
+    keep("input.html", body)
+    args = [
+        "/usr/bin/bwrap",
+        "--die-with-parent",
+        "--unshare-all",
+        "--new-session",
+        "--clearenv",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        "--symlink",
+        "usr/bin",
+        "/bin",
+        "--symlink",
+        "usr/lib",
+        "/lib",
+        "--symlink",
+        "usr/lib64",
+        "/lib64",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--tmpfs",
+        "/run",
+        "--perms",
+        "0700",
+        "--dir",
+        "/run/test",
+        "--dir",
+        "/home/lab",
+        "--chdir",
+        "/lab",
+    ]
+    for n in [
+        "block",
+        "bus",
+        "class",
+        "dev",
+        "devices",
+        "firmware",
+        "fs",
+        "kernel",
+        "module",
+        "power",
+    ]:
+        args += ["--dir", "/sys/" + n]
+    for n in ("fonts", "ld.so.cache", "os-release", "ssl/certs/ca-certificates.crt"):
+        args += ["--ro-bind", "/etc/" + n, "/etc/" + n]
+    for n, line in [
+        ("passwd", f"lab:x:{os.getuid()}:{os.getgid()}:lab:/home/lab:/bin/false"),
+        ("group", f"lab:x:{os.getgid()}:"),
+    ]:
+        keep(n, (line + "\n").encode())
+        args += ["--ro-bind", str(directory / n), "/etc/" + n]
+    files = [HERE / n for n in ("dbus.conf", "session.py", "probe.py", "lab.html")]
+    files.append(directory / "input.html")
+    for path in files:
+        args += ["--ro-bind", str(path), "/lab/" + path.name]
+    # Debian runtime libraries can be present without their matching GIR packages.
+    gir = Path(
+        os.environ.get("GI_TYPELIB_PATH", "/usr/lib/x86_64-linux-gnu/girepository-1.0")
+    )
+    for lib in ("WebKit-6.0", "JavaScriptCore-6.0", "Soup-3.0"):
+        path = gir / f"{lib}.typelib"
+        files.append(path)
+        args += ["--ro-bind", str(path), "/lab/" + path.name]
+    env = {
+        "HOME": "/home/lab",
+        "XDG_RUNTIME_DIR": "/run/test",
+        "GI_TYPELIB_PATH": "/lab",
+        "LANG": "C.UTF-8",
+        "TMPDIR": "/tmp",
+        "PATH": "/usr/bin:/bin",
+        "GDK_BACKEND": "wayland",
+        "GSETTINGS_BACKEND": "memory",
+        "GSK_RENDERER": "ngl",
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "GALLIUM_DRIVER": "llvmpipe",
+        "LP_NUM_THREADS": "2",
+        "GTK_A11Y": "none",
+        "NO_AT_BRIDGE": "1",
+        "QT_QPA_PLATFORM": "offscreen",
+        "QT_QUICK_BACKEND": "software",
+        "KWIN_COMPOSE": "Q",
+        "KWIN_NO_DBUS_SERVICE": "1",
+        "CASE": case,
+        "RUN": directory.name,
+        "DISABLE": str(int(disable)),
+    }
+    for key, value in env.items():
+        args += ["--setenv", key, value]
+    args += [
+        "/usr/bin/dbus-run-session",
+        "--config-file=/lab/dbus.conf",
+        "--",
+        "/usr/bin/kwin_wayland",
+        "--virtual",
+        "--width",
+        "1024",
+        "--height",
+        "768",
+        "--socket",
+        "koodu-test",
+        "--no-global-shortcuts",
+        "--no-lockscreen",
+        "--no-kactivities",
+        "--exit-with-session",
+        "/usr/bin/python3 -IB /lab/session.py",
+    ]
+    files += [
+        Path(__file__),
+        artifact,
+        manifest,
+        ADMIT / "check.py",
+        ROOT / "Cargo.lock",
+        Path(os.environ["CARGO_TARGET_DIR"]) / "debug/examples/verify_fixture",
+        Path("/usr/lib/x86_64-linux-gnu/libgtk-4.so.1"),
+        Path("/usr/bin/kwin_wayland"),
+        Path("/usr/bin/python3"),
+        Path("/usr/lib/x86_64-linux-gnu/libwebkitgtk-6.0.so.4"),
+    ]
+    meta = {
+        "command": args,
+        "binding": current(),
+        "verdict": verdict,
+        "hashes": {str(p): digest(p) for p in files},
+    }
+    keep("meta.json", json.dumps(meta, sort_keys=True, indent=2).encode())
+    if not saved:
+        with (
+            (directory / "output").open("wb") as out,
+            (directory / "log").open("wb") as log,
+        ):
+            start = time.time_ns()
+            result = sp.run(
+                args,
+                stdout=out,
+                stderr=log,
+                timeout=65,
+                check=False,
+                env={"PATH": "/usr/bin:/bin"},
+            )
+        keep("times", f"{start} {time.time_ns()}".encode())
+        keep("status", str(result.returncode).encode())
+    start, end = map(int, (directory / "times").read_text().split())
+    if not 0 < start < end or (directory / "status").read_bytes() != b"0":
+        raise RuntimeError((directory / "log").read_text()[-1500:])
+    hashes = {
+        n: digest(directory / n)
+        for n in ("meta.json", "output", "log", "times", "status")
+    }
+    keep("receipt", json.dumps(hashes, sort_keys=True).encode())
+    lines = [
+        line[7:]
+        for line in (directory / "output").read_text().splitlines()
+        if line.startswith("RESULT ")
+    ]
+    records = [json.loads(line) for line in lines]
+    if len(records) != 1 or json.dumps(records[0]) != lines[0]:
+        raise ValueError("missing or ambiguous observation")
+    if (
+        records[0]["run"] != directory.name
+        or records[0]["input"] != hashlib.sha256(body).hexdigest()
+    ):
+        raise ValueError("different run or input")
+    print(records, flush=True)
+    check(case, records[0])
+    if case == "ports":
+        challenge(records[0])
+
+
+def check(case, record):
+    if record["display"] != "koodu-test" or not exact(record["network"], [[1, "lo"]]):
+        raise ValueError("wrong display or network")
+    if not exact(record["engine"], [2, 54, 3, True, False, False]):
+        raise ValueError("unreviewed engine or settings")
+    pids = [record[k] for k in ("kwin", "client", "renderer")]
+    if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != 3:
+        raise ValueError("ambiguous process")
+    expected = ["before", "SecurityError"]
+    if case not in ("changed", "required"):
+        expected.append("KOODU_FIRST")
+    expected.append("after")
+    messages = record["observed"]["messages"]
+    if (
+        type(messages) is not list
+        or messages.count("connect-src") != 1
+        or [x for x in messages if x != "connect-src"] != expected
+    ):
+        raise ValueError("first script or execution witness missing or unexpected")
+    ports = None
+    hits = [["/start", None], ["/control", "control=1"]]
+    times = record["port_times"]
+    if case == "ports":
+        ports = {
+            "replies": [[1], [1], [1, 2]],
+            "events": [],
+            "controls": [
+                [i, event] for i in range(3) for event in ("close", "messageerror")
+            ],
+        }
+        hits.extend([["/armed", "control=1"], ["/observed", "control=1"]])
+        if (
+            len(times) != 2
+            or any(type(t) is not int or t <= 0 for t in times)
+            or times[1] - times[0] < 3_000_000_000
+        ):
+            raise ValueError("incomplete port observation interval")
+    elif times != []:
+        raise ValueError("unexpected port times")
+    if not exact(record["observed"]["result"], ports):
+        raise ValueError("port behavior or listeners changed")
+    if record["hits"] != hits + [["/pending", "control=1"]]:
+        raise ValueError("unexpected network or cookie observations")
+    samples = {"death": 3, "suspend": 5}.get(case, 4)
+    if not exact(record["focus"], [[[record["client"], True]]] * samples):
+        raise ValueError("window ownership")
+    if record["case"] != case or record["action"] != (
+        case if case in ("close", "interrupt", "death") else "quit"
+    ):
+        raise ValueError("wrong trial")
+    if record["stops"] != ["stop " + record["action"]] * (1 if case == "death" else 2):
+        raise ValueError("wrong stops")
+    timeline = record["timeline"]
+    if (
+        set(timeline) != {"pending", "stop", "disconnect"}
+        or any(type(t) is not int for t in timeline.values())
+        or (times and times[1] >= timeline["pending"])
+        or not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"]
+    ):
+        raise ValueError("work did not span first stop")
+    seen = set(pids[:2])
+    if not record["adopted"]:
+        raise ValueError("missing helper observations")
+    for pid, status in record["adopted"]:
+        if type(pid) is not int or pid in seen or type(status) is not int:
+            raise ValueError("ambiguous helper")
+        seen.add(pid)
+        if pid <= 1 or (status and (case != "death" or status != 143)):
+            raise ValueError("helper exit")
+    if (
+        not exact([record["status"], record["children"]], [0, 0])
+        or record["pending_disconnected"] is not True
+    ):
+        raise ValueError("teardown")
+
+
+def challenge(record):
+    """Replay formerly accepted contradictions against a real capture."""
+    from copy import deepcopy
+
+    for field, replacement in (
+        ("status", None),
+        ("children", None),
+        ("renderer", None),
+        ("adopted", []),
+        ("adopted", record["adopted"] * 2),
+        ("adopted", [[record["client"], 0]]),
+        ("engine", [99, 54, 3, True, False, False]),
+        (
+            "timeline",
+            dict(record["timeline"], disconnect=record["timeline"]["stop"] - 1),
+        ),
+        ("port_times", [10, 80_000_010]),
+        (
+            "port_times",
+            [record["timeline"]["disconnect"] + n for n in (1, 4_000_000_000)],
+        ),
+        (
+            "observed",
+            dict(
+                record["observed"],
+                messages=dict.fromkeys(record["observed"]["messages"]),
+            ),
+        ),
+    ):
+        try:
+            check("ports", dict(record, **{field: replacement}))
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted invalid {field}")
+    copy = deepcopy(record)
+    copy["observed"]["result"]["controls"] = []
+    try:
+        check("ports", copy)
+    except ValueError as error:
+        if str(error) != "port behavior or listeners changed":
+            raise
+    else:
+        raise AssertionError("missing listener controls")
+    check("ports", record)
+    print("12 altered records rejected, intact port trial restored")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("case", choices=CASES + ("all",))
+    parser.add_argument("--disable-observer", action="store_true")
+    parser.add_argument("--verify", type=Path)
+    options = parser.parse_args()
+    if options.verify and (options.case == "all" or options.disable_observer):
+        parser.error("verify one enabled case at a time")
+    for name in CASES if options.case == "all" else [options.case]:
+        launch(name, options.disable_observer, options.verify)

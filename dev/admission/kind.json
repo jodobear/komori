@@ -1,0 +1,18 @@
+{
+  "tags": [
+    [
+      "d",
+      "koodu-test"
+    ],
+    [
+      "x",
+      "a714daf7e639bc250b95c83983bfe84d37692a3a170a36a29905a679cc94bcf8"
+    ]
+  ],
+  "kind": 15129,
+  "created_at": 1797724800,
+  "content": "First script observation for Koodu tests.",
+  "pubkey": "dfc115eed56fc7e6ecda002391bcde3ebb47c1adc7cc888b6a0070ca958831b9",
+  "id": "7f8c92221ee76f0f84e85bf916e95c8031b8638567d831a18542a6930f16fd9d",
+  "sig": "26ba53147abee2283c752df060b7157f1bfd8ce5b8ebac9bf5009d9c0651ddf1895c0e81045ceff7dc8e368ee5493f505565d2a866929e8b5450ac724ab15812"
+}
