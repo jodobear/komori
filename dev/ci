@@ -53,8 +53,31 @@ def validate(name, log):
         counts = re.findall(r"^Ran (\d+) tests in .+$", log, re.M)
         if len(counts) != 1 or int(counts[0]) < 14:
             raise ValueError("incomplete release suite")
+    if name == "gate":
+        summaries = re.findall(r"^(?:Ran |OK).*", log, re.M)
+        if (len(summaries) != 2 or not re.fullmatch(r"Ran 9 tests in .+", summaries[0])
+                or summaries[1] != "OK"):
+            raise ValueError("incomplete or conflicting gate results")
+        return
+    if name in ("native", "controls"):
+        # Count all summaries, including contradictory rows and repeated modes.
+        summaries = [line for line in log.splitlines()
+                     if line.startswith(("Native frame controls", "Checker controls", "PASS:",
+                                         "check-grants.py ", "check-headless.py "))]
+        required = [r"Native frame controls passed"]
+        for script, pattern in [
+            ("check-grants.py", r"Checker controls PASS: 1 positive, 32 negative\. .+"),
+            ("check-headless.py", r"PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; .+"),
+        ]:
+            for mode in (0, 1):
+                required.extend([re.escape(f"{script} python-opt={mode}"), pattern])
+        if len(summaries) != len(required) or any(
+                not re.fullmatch(pattern, line) for line, pattern in zip(summaries, required)):
+            raise ValueError("incomplete or conflicting control results")
+        if name == "controls":
+            return
     expected = {
-        "native": [(1, r"Native frame controls passed"), (2, r"Checker controls PASS: .+"), (2, r"PASS: [1-9]\d* case positives, [1-9]\d* trace negatives;.+"),
+        "native": [
                    (1, r"Passed [1-9]\d*, ignored 0"), (1, r"rust matched [1-9]\d* histories, [1-9]\d* steps"),
                    (2, r"PASS e5-runtime: .+"), (2, r"PASS conflicting-ranks: .+"),
                    (2, r"PASS offline E5 correlation and binding.+"),
@@ -97,7 +120,7 @@ def revision():
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 
 
-STAGES = ("release", "native", "desktop", "mutations")
+STAGES = ("gate", "release", "native", "desktop", "mutations")
 
 
 def manifest(head, hashes):
@@ -132,8 +155,9 @@ def main():
         verify(Path(sys.argv[2]), head)
         print(f"Verified saved local CI logs for {head}")
         return
-    if len(sys.argv) != 1:
-        raise SystemExit("usage: dev/ci [--verify DIRECTORY]")
+    controls_only = sys.argv[1:] == ["--controls"]
+    if len(sys.argv) != 1 and not controls_only:
+        raise SystemExit("usage: dev/ci [--controls | --verify DIRECTORY]")
     dest = Path(tempfile.mkdtemp(prefix="koodu-ci-"))
     print(f"Checking {head}  {dest}", flush=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR", dest / "targets"))
@@ -144,8 +168,15 @@ def main():
                CARGO_TERM_VERBOSE="false", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
     env.pop("KOODU_MUTATION_ROOT", None)
     env.setdefault("CARGO_BUILD_JOBS", "2")
-    subprocess.run(["python3", "-B", "dev/test_ci.py"], check=True, env=env)
-    hashes = {}
+    gate = stage(dest, "gate", [sys.executable, "-B", "dev/test_ci.py"], env)
+    if controls_only:
+        stage(dest, "controls", ["bash", "dev/check-u1", "controls"], env)
+        if revision() != head:
+            raise SystemExit("checkout changed during controls")
+        print((dest / "controls.log").read_text(), end="")
+        print(f"Synthetic controls passed {head}. Full CI not run.")
+        return
+    hashes = {"gate": gate}
     for name, command in [
         ("release", ["env", "-u", "CARGO_NET_OFFLINE", "python3", "-B", "dev/test-release.py"]),
         ("native", ["dev/check-u1"]),

@@ -91,6 +91,19 @@ acquisition and release any registration returned after retirement.
 
 ## Before implementation
 
+Paja uses [Kehto's preparation step](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/shell/src/napplet-srcdoc.ts#L41-L50)
+before author code. In a separate WebKitGTK 2.54.3 lab trial, default preparation
+refused static markup, blank, inline, immediately removed and HTML-string child
+cases. Matched unlocked controls admitted all five. The inline case stopped at
+element creation. The trial ran the pinned preparation code with lab services,
+without Paja UI or a native allocation observer.
+
+The checked-in native controls use **unguarded** inputs to prove the observer
+can see a short-lived child. They say nothing about failure of Kehto's guards.
+Use both together next. Keep the [upstream coverage limits](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/docs/policies/NIP-5D-CONFORMANCE.md#L250-L268)
+in scope. Detection and retirement after creation cannot satisfy prevention.
+This gates execution of arbitrary builds. It leaves isolated adapter work open.
+
 1. Capture paired controls above. Keep altered evidence and observer failures.
    Use existing [lifecycle histories](VERIFICATION.md) for Rust decisions.
    Extend the model only for new generation or cancellation transitions.

@@ -1,0 +1,55 @@
+name: Fleet controls
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Fleet worker
+        required: true
+        type: choice
+        options: [fleet-poi, fleet-sam]
+      revision:
+        description: Reviewed full commit SHA on master
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fleet-controls
+  cancel-in-progress: false
+
+jobs:
+  controls:
+    if: >-
+      github.repository == 'jodobear/koodu' &&
+      github.event.repository.private &&
+      github.actor == 'jodobear' &&
+      github.triggering_actor == 'jodobear' &&
+      github.ref == 'refs/heads/master' &&
+      github.sha == inputs.revision &&
+      (inputs.target == 'fleet-poi' || inputs.target == 'fleet-sam')
+    runs-on: ${{ inputs.target == 'fleet-poi' && 'fleet-poi' || 'fleet-sam' }}
+    timeout-minutes: 10
+    steps:
+      - name: Verify selected worker before checkout
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_NAME" == "${TARGET#fleet-}-koodu" ]]
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$REVISION" ]]
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run offline verification controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          printf 'Testing %s on %s\n' "$GITHUB_SHA" "$RUNNER_NAME"
+          TMPDIR="$RUNNER_TEMP" python3 -B dev/ci --controls
