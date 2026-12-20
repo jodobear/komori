@@ -16,6 +16,13 @@ pub struct Pair {
     html: PathBuf,
 }
 
+// Relm4 messages may be traced. Never include selected paths.
+impl std::fmt::Debug for Pair {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pair(..)")
+    }
+}
+
 pub struct Report {
     pub title: &'static str,
     pub identity: String,

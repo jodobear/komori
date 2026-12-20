@@ -22,6 +22,10 @@ cargo +1.100.1 fmt --check
 cargo +1.100.1 clippy --locked --all-targets -- -D warnings
 cargo +1.100.1 test --locked --all-targets -- --test-threads=1 | tee "$log/tests"
 for name in \
+    choose::tests::cancelled_portal_reply_needs_no_uris_and_cannot_select_files \
+    choose::tests::accepts_one_local_uri_only \
+    window::tests::replacing_a_build_discards_paths_identity_and_late_choices \
+    no_paths_selects_the_window_and_incomplete_inspection_is_usage_error \
     inspect::tests::untrusted_fields_are_short_and_cannot_inject_terminal_or_bidi_controls \
     window::tests::cancel_discards_the_pending_report \
     window::tests::reload_drops_the_old_identity_even_on_failure \

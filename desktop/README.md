@@ -12,9 +12,18 @@ cargo +1.100.1 clippy --all-targets --locked --offline -- -D warnings
 "$CARGO_TARGET_DIR/debug/koodu" --inspect ../dev/admission/valid.json ../dev/admission/index.html
 ```
 
+Run `koodu` to open the GTK window. Select **Open** or press Ctrl+O, choose
+the signed JSON manifest, then its HTML file. Opening a new pair clears the
+old identity and paths immediately. Neither input goes to the reader until
+both choices succeed. Cancelling either step leaves Reload disabled.
+
+File selection needs a session bus and the XDG FileChooser portal with
+request handle tokens. The host requests a modal dialog without a platform
+window handle. The desktop controls its placement. If the portal is missing,
+use `koodu MANIFEST HTML` to start with two local paths.
+
 Use `koodu --inspect MANIFEST HTML` without a display. Exit codes are 0 for
-verified, 1 for refused, 2 for incorrect usage. Remove `--inspect` for the
-GTK window. For GUI trials follow [desktop isolation](../docs/DELIVERY.md#desktop-isolation-and-shutdown).
+verified, 1 for refused, 2 for incorrect usage. For GUI trials follow [desktop isolation](../docs/DELIVERY.md#desktop-isolation-and-shutdown).
 
 Choose local regular files. The inspector rejects final symlinks, reads at
 most one byte past each size limit, verifies the signed pair and drops the
@@ -33,7 +42,8 @@ filesystem operation. No renderer, child driver or network task is started.
 
 From the repository root, fetch both locked graphs before going offline.
 Use a fresh absolute target for the desktop package. Run `dev/check-desktop`
-for format, lint, admission, file types, cancellation and reload checks.
+for format, lint, admission, file types, portal reply decoding, cancellation
+and reload checks.
 
 After installing the binary in a private test directory, run
 `python3 -B dev/desktop.py /absolute/path/to/koodu`. This requires the
