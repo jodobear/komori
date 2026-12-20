@@ -1,0 +1,50 @@
+<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">
+<body>
+<script>
+// Test-only controls. No public protocol, native bridge or application grants.
+const input = __INPUT__;
+const messages = [];
+if (__LISTEN__) addEventListener("message", e => {
+    if (e.origin === "null" && e.source === frame.contentWindow) messages.push(e.data);
+});
+const frame = document.createElement("iframe");
+frame.sandbox = "allow-scripts";
+const control = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'">
+<script>
+parent.postMessage("before", "*");
+try { localStorage.setItem("test", "bad"); } catch (e) { parent.postMessage(e.name, "*"); }
+addEventListener("securitypolicyviolation", e => parent.postMessage(e.effectiveDirective, "*"));
+fetch("http://127.0.0.1:38765/forbidden").catch(() => {});
+<\/script>`;
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function ports() {
+    const channels = [new MessageChannel(), new MessageChannel(), new MessageChannel()];
+    const replies = [[], [], []], events = [];
+    for (const [i, {port1, port2}] of channels.entries()) {
+        port1.onmessage = e => replies[i].push(e.data);
+        for (const name of ["close", "messageerror"]) port1.addEventListener(name, () => events.push([i, name]));
+        port2.onmessage = e => port2.postMessage(e.data);
+        port1.postMessage(1);
+    }
+    for (let i=0; i<100 && replies.some(r => r.length === 0); ++i) await delay(20);
+    channels[0].port2.close();
+    channels[1].port2.onmessage = () => {};
+    for (const c of channels) c.port1.postMessage(2);
+    await delay(3000);
+    for (const c of channels) { c.port1.close(); c.port2.close(); }
+    return {replies, events};
+}
+async function run() {
+    await fetch("/control");
+    frame.srcdoc = control + input + '<script>parent.postMessage("after","*")<\/script>';
+    document.body.append(frame);
+    const result = __PORTS__ ? await ports() : null;
+    for (let i=0; i<100 && !messages.includes("connect-src"); ++i) await delay(20);
+    await delay(150);
+    document.title = JSON.stringify({messages, result});
+    await fetch("/pending");
+    document.title = "late";
+}
+run();
+</script>
