@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Build offline, run only in a fresh loopback namespace and keep raw evidence.
+set -euo pipefail
+cd "$(dirname "$0")"
+export CARGO_NET_OFFLINE=true
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/koodu-relay.XXXXXXXX")
+echo "Logs $tmp"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$tmp/target}"
+echo '2d9f4c02a94db6804126811c3ceefda62d31ac4282417a1f81becb478498cbea  ../headless/signed-fixtures.json' | sha256sum -c -
+python3 - <<'PY'
+import json, subprocess, tomllib
+from pathlib import Path
+def sdk(name):
+    return tomllib.loads(Path(name).read_text())['dependencies']['applecider']
+dep = sdk('../../Cargo.toml')
+if sdk('Cargo.toml') != dep:
+    raise SystemExit('relay trial and host SDK differ')
+metadata = json.loads(subprocess.check_output(['cargo', '+1.100.1', 'metadata', '--locked', '--format-version', '1']))
+sources = [p['source'] for p in metadata['packages'] if p['name'] == 'applecider']
+if sources != ["git+{git}?rev={rev}#{rev}".format(**dep)]:
+    raise SystemExit('unexpected resolved SDK')
+print('SDK', dep['rev'])
+PY
+cargo +1.100.1 build --locked
+binary="$CARGO_TARGET_DIR/debug/koodu-relay-trial"
+sha256sum "$binary" Cargo.toml Cargo.lock src/main.rs check ../../Cargo.toml ../headless/signed-fixtures.json >"$tmp/inputs"
+git rev-parse HEAD >>"$tmp/inputs"
+# Let the inner shell check its own namespace and arguments.
+# shellcheck disable=SC2016
+timeout 30s unshare --user --map-root-user --net sh -ec '
+    test "$(readlink /proc/self/ns/net)" != "$1"
+    ip link set lo up
+    exec "$2"
+' sh "$(readlink /proc/self/ns/net)" "$binary" | tee "$tmp/log"
+for case in allow empty full invalid timeout cancel denied; do
+    test "$(grep -Fxc "passed $case" "$tmp/log")" = 1
+done
+test "$(grep -Fxc 'peer observed TCP EOF' "$tmp/log")" = 7
+test "$(grep -Fxc 'pool driver joined' "$tmp/log")" = 1
