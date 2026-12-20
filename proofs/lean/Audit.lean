@@ -12,6 +12,8 @@ open Grant
 #check Grant.issued_never_returns
 #check Grant.sibling
 #check Grant.release_identity
+#check Grant.capture
+#check Grant.custody
 #check Grant.before
 #check Grant.expires
 #check Grant.stale
@@ -21,6 +23,8 @@ open Grant
 #print axioms Grant.issued_never_returns
 #print axioms Grant.sibling
 #print axioms Grant.release_identity
+#print axioms Grant.capture
+#print axioms Grant.custody
 #print axioms Grant.before
 #print axioms Grant.expires
 #print axioms Grant.stale

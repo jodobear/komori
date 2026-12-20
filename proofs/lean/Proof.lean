@@ -61,6 +61,38 @@ theorem release_identity (owner : Nat) (s : Host) (side : Side) (t : Ticket)
       · contradiction
     · contradiction
 
+
+-- A repeated reconnect must leave the actual ticket in custody unchanged.
+private theorem held_request (owner side now s req)
+    (h : req ≠ Request.hold) (r : req ≠ Request.release) :
+    (request owner side now s req).1.held = s.held := by
+  cases req <;> first | contradiction | simp only [request]
+  all_goals repeat' split
+  all_goals rfl
+
+private theorem held_tick (ms s) : (tick ms s).held = s.held := by
+  unfold tick
+  split <;> first | rfl | split <;> rfl
+
+theorem custody (owner : Nat) (s : Host) (side : Side) (x : Action)
+    (h : x ≠ .localOp side .hold) (r : x ≠ .localOp side .release) :
+    (slot (step owner s x).1 side).held = (slot s side).held := by
+  cases x with
+  | stop => cases side <;> rfl
+  | advance ms =>
+    simp only [step]
+    split
+    · rfl
+    · cases side <;> exact held_tick _ _
+  | localOp other req =>
+    cases side <;> cases other <;> first | rfl | apply held_request <;> simp_all
+
+theorem capture (owner : Nat) (s : Host) (side : Side)
+    (live : (slot s side).phase = .active) :
+    (slot (step owner s (.localOp side .hold)).1 side).held =
+      some ⟨owner, side, (slot s side).generation⟩ := by
+  cases side <;> simp_all [step, request, slot]
+
 private theorem gone_request {g s} (h : Gone g s) (owner side now req) :
     Gone g (request owner side now s req).1 := by
   cases req <;> simp only [request] <;> repeat' split

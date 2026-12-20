@@ -21,6 +21,8 @@ CASES = {
     'late-stop': 'Ap stop Ay2000 stop',
     'new-prompt': 'An Ap Ay2000 Ar Af stop',
     'reuse': 'Aa1 Ar Ah An Aa2 Ar Ad Af stop',
+    'repeat': 'Aa1 Ar Ah An Aa2 Ar Ar Ad stop',
+    'live-alias': 'Aa20 Ar Ah Al t0 Ad stop',
     'live': 'Aa1 Ar Ah Ad stop',
     'both': 'Aa10 Ar Ba10 Br Bh Ah t10 Ad Bd stop',
 }
@@ -91,7 +93,7 @@ class Account:
                 return 'timeout' if op == 'd' else 'revoked'
             if op == 'd':
                 return self.deliver('HIGH_42')
-            raise ValueError('live alias send outside corpus')
+            self.tail = True
         elif self.phase == 'stopped':
             return 'stopped'
         elif self.phase == 'closed':

@@ -24,7 +24,7 @@ def changed(source, needle, replacement):
 
 def audit(transcript):
     reports = re.findall(r"^'Grant\.(\w+)' (.*)$", transcript, re.M)
-    if len(reports) != 9 or len(dict(reports)) != 9:
+    if len(reports) != 11 or len(dict(reports)) != 11:
         return "missing or duplicate axiom reports"
     for name, report in reports:
         if report == "does not depend on any axioms":
@@ -50,6 +50,9 @@ def controls():
         ("assumption", witness + " := by decide", witness.replace("theorem", "axiom"), None),
         ("identity", " ∨ t.generation ≠ s.generation", "",
          "(step 1 (run 1 { } renewed) (localOp Side.a release)).snd = Effect.revoked\nis false"),
+        ("relabel", "s.phase = .timedOut then (s, .ok)",
+         "s.phase = .timedOut then ({s with held := s.held.map (fun _ => ticket)}, .ok)",
+         "is not definitionally equal to the right-hand side\n  s.held\ncase reconnect.isFalse.isFalse.isTrue"),
         ("late", "ms ≥ s.expires", "ms > s.expires",
          "(run 1 { } (old ++ [advance 5])).a.phase = Phase.expired\nis false"),
     ]
@@ -73,7 +76,7 @@ def controls():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--faults", action="store_true", help="also challenge five disposable copies")
+    parser.add_argument("--faults", action="store_true", help="also challenge six disposable copies")
     args = parser.parse_args()
     if (Path("lean-toolchain").read_text().strip() != "leanprover/lean4:v4.19.0"
             or "version 4.19.0," not in output("lean", "--version")
@@ -85,7 +88,7 @@ def main():
     subprocess.run(["lake", "build"], check=True)
     if problem := audit(output("lake", "env", "lean", "Audit.lean")):
         raise SystemExit(problem)
-    print("9 declarations audited", flush=True)
+    print("11 declarations audited", flush=True)
     if args.faults:
         controls()
 

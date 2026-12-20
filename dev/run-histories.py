@@ -59,9 +59,9 @@ def main():
     group.add_argument('--verify', type=Path)
     args = parser.parse_args()
     cases = dict(histories())
-    if len(cases) != 1924:
+    if len(cases) != 1926:
         raise ValueError('changed history selection')
-    if args.case:
+    if args.case is not None:
         if args.case not in cases | OPEN:
             parser.error('unknown case')
         cases = {args.case: (cases | OPEN)[args.case]}
@@ -73,6 +73,7 @@ def main():
     print(f'Evidence {folder}', flush=True)
     binaries = {'rust': Path(os.environ['CARGO_TARGET_DIR']) / 'debug/examples/history'}
     if args.lean:
+        subprocess.run([ROOT / "proofs/lean/check"], check=True)
         binaries['lean'] = ROOT / 'proofs/lean/.lake/build/bin/history'
     inputs = ''.join(line + '\n' for line in cases.values()).encode()
     identity = binding()

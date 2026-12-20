@@ -27,7 +27,7 @@ A ticket identifies host, endpoint and incarnation. For any initially eligible
 ticket, follow an arbitrary finite prefix until its endpoint becomes inactive
 or its generation changes. The generation never decreases. Induction over any
 further steps rules out delivery under that ticket, including after reapproval.
-Release must use the held ticket. Concrete witnesses check delivery before
+Capture records the issuing generation. Between capture and release, every other operation preserves that ticket. Release must use the held ticket. Concrete witnesses check delivery before
 expiry, retirement at equality, rejection of stale work and fresh success.
 A local A request preserves eligible B. A global clock advance can expire either
 approval or end either read. Progress needs a scheduler that advances trusted
@@ -44,6 +44,6 @@ freshness. Keep advisory until independent refactor evidence and ownership exist
 theorem types and transitive axioms. Compare against [claims.txt](claims.txt)
 with the pinned printer. Review changes to both files independently. Only
 propext and Quot.sound occur. Trust Lean, Lake, the local source and the
-check script. Use `--faults` to retain five disposable copies with logs under
+check script. Use `--faults` to retain six disposable copies with logs under
 TMPDIR. The check requires specific rejections for a missing declaration,
-weaker statement, added axiom, omitted grant comparison and late expiry.
+weaker statement, added axiom, omitted grant comparison, relabeling during reconnect and late expiry.

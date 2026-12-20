@@ -24,6 +24,11 @@ Grant.sibling (owner : Nat) (s : Host) (req : Request) (t : Ticket) (side : t.si
   (live : Allowed owner s t) : Allowed owner (step owner s (Action.localOp Side.a req)).fst t
 Grant.release_identity (owner : Nat) (s : Host) (side : Side) (t : Ticket)
   (sent : (step owner s (Action.localOp side Request.release)).snd = Effect.delivered t) : (slot s side).held = some t
+Grant.capture (owner : Nat) (s : Host) (side : Side) (live : (slot s side).phase = Phase.active) :
+  (slot (step owner s (Action.localOp side Request.hold)).fst side).held =
+    some { owner := owner, side := side, generation := (slot s side).generation }
+Grant.custody (owner : Nat) (s : Host) (side : Side) (x : Action) (h : x ≠ Action.localOp side Request.hold)
+  (r : x ≠ Action.localOp side Request.release) : (slot (step owner s x).fst side).held = (slot s side).held
 Grant.before :
   (step 1 (run 1 { } old) (Action.localOp Side.a Request.release)).snd =
     Effect.delivered { owner := 1, side := Side.a, generation := 1 }
@@ -38,6 +43,8 @@ Grant.fresh :
 'Grant.issued_never_returns' depends on axioms: [propext, Quot.sound]
 'Grant.sibling' does not depend on any axioms
 'Grant.release_identity' does not depend on any axioms
+'Grant.capture' depends on axioms: [propext]
+'Grant.custody' depends on axioms: [propext]
 'Grant.before' does not depend on any axioms
 'Grant.expires' does not depend on any axioms
 'Grant.stale' does not depend on any axioms
