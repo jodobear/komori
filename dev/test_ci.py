@@ -12,6 +12,25 @@ ci = runpy.run_path(str(DEV / "ci"))
 
 
 class Gate(unittest.TestCase):
+    def test_inspector_must_be_the_single_cargo_artifact(self):
+        select = runpy.run_path(str(DEV / "check-kehto"))["inspector"]
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            binary = target / "triple/debug/koodu"
+            stale = target / "debug/koodu"
+            for file in (binary, stale):
+                file.parent.mkdir(parents=True)
+                file.touch()
+            row = dict(reason="compiler-artifact", executable=str(binary),
+                       manifest_path=str(DEV.parent / "desktop/Cargo.toml"),
+                       target=dict(name="koodu", kind=["bin"]))
+            self.assertEqual(select([row], target), binary.resolve())
+            for records in ([], [row, row], [dict(row, executable=None)],
+                            [dict(row, manifest_path="other")], [dict(row, executable=__file__)],
+                            [dict(row, target=dict(name="other", kind=["bin"]))]):
+                with self.assertRaises(ValueError):
+                    select(records, target)
+
     def test_selection(self):
         workflow = (DEV.parent / ".github/workflows/grant-contract.yml").read_text()
         self.assertEqual(workflow.split("on:\n", 1)[1].split("permissions:", 1)[0], "  workflow_call:\n")

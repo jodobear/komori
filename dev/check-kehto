@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Replay pinned Kehto components against a fresh offline inspector build."""
+import json
 import os
 from pathlib import Path
 import re
@@ -21,6 +22,17 @@ def replay(*args):
     return result.stdout
 
 
+def inspector(messages, target):
+    # With build.target set, debug/koodu can still exist from a prior build.
+    paths = [Path(row["executable"]).resolve() for row in messages
+             if row["reason"] == "compiler-artifact" and row.get("executable")
+             and row["manifest_path"] == str(ROOT / "desktop/Cargo.toml")
+             and row["target"]["name"] == "koodu" and row["target"]["kind"] == ["bin"]]
+    if len(paths) != 1 or not paths[0].is_relative_to(target) or not paths[0].is_file():
+        raise ValueError("expected exactly one Koodu inspector in this target")
+    return paths[0]
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: dev/check-kehto PATH_TO_KEHTO_WEB")
@@ -33,9 +45,14 @@ def main():
     names = re.findall(r"^ok [0-9]+ - (.+)$", report, re.M)
     if sorted(names) != sorted(NAMESPACE):
         raise SystemExit("missing, skipped or unexpected Kehto reference case")
-    subprocess.run(["cargo", "+1.100.1", "build", "--offline", "--locked", "--manifest-path",
-                    "desktop/Cargo.toml", "--target-dir", target, "--bin", "koodu"], check=True)
-    traces = replay("dev/kehto/compare.mjs", source, target / "debug/koodu")
+    build = subprocess.check_output([
+        "cargo", "+1.100.1", "build", "--offline", "--locked", "--manifest-path",
+        "desktop/Cargo.toml", "--target-dir", target, "--bin", "koodu",
+        "--message-format=json-render-diagnostics",
+    ], text=True)
+    binary = inspector(map(json.loads, build.splitlines()), target)
+    print("Inspector", binary, flush=True)
+    traces = replay("dev/kehto/compare.mjs", source, binary)
     cases = re.findall(r"^(\w+) [0-9a-f]{64} preflight matched$", traces, re.M)
     registry = re.findall(r"^(\w+) register admit .*", traces, re.M)
     if cases != ["valid", "optional", "required", "independent"] or registry != ["active", "replaced", "cancel"]:
