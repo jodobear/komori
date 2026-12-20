@@ -1,6 +1,7 @@
 """Launch only frozen offline controls, each on a new virtual display."""
 
 import argparse
+import frames
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ from boundaries import current
 from isolated import command
 
 ADMIT = ROOT / "dev/admission"
-WEB = ("transport", "nested")
+WEB = ("transport", "nested", "transient")
 CASES = (
     "valid",
     "optional",
@@ -86,7 +87,12 @@ def launch(case, disable, saved=None):
     for lib in ("WebKit-6.0", "JavaScriptCore-6.0", "Soup-3.0"):
         path = gir / f"{lib}.typelib"
         files.append(path)
+    if case in WEB:
+        keep("frames.so", frames.build())
+        files.append(directory / "frames.so")
     args = command(directory, keep, files, case, disable)
+    if case in WEB:
+        files.extend([HERE / "frames.c", HERE / "frames.py"])
     files += [
         Path(__file__), HERE / "isolated.py",
         artifact,
@@ -149,9 +155,12 @@ def launch(case, disable, saved=None):
         challenge(records[0])
     if case in WEB:
         challenge_web(case, records[0])
-    if case == "nested":
+        lines = (directory / "log").read_text().splitlines()
+        frames.check(case, [line for line in lines if line.startswith("KFRAME")])
+        print("Native window and wrapper release controls matched")
+    if case in ("nested", "transient"):
         print(
-            "Counterexample: child context appeared before retirement. Containment open."
+            "Counterexample: child context created. Containment open."
         )
 
 

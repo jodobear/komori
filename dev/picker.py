@@ -13,6 +13,7 @@ import tempfile
 import time
 
 FILES = ('valid.json', 'index.html', 'independent.json', 'independent.html')
+DECLARATIONS = ('required.json', 'optional.json')
 CHOOSER = 'org.freedesktop.portal.FileChooser'
 DESKTOP = '/org/freedesktop/portal/desktop'
 SERVICE = 'org.freedesktop.portal.Desktop'
@@ -188,19 +189,37 @@ def observe():
         require(actual == list(opened), (stage, actual, opened))
         text = [title for role, title in labels if role == 'label']
         joined = ' '.join(text)
-        require('No grant' in joined and 'Execution blocked' in joined, 'missing blocked policy')
+        policy = ('No grant · No bound document · No available domains\n'
+                  'Execution blocked until browser containment is verified.')
+        require(text.count(policy) == 1, 'missing blocked policy')
         if not pair and stage == 'idle':
             for button in ('Open', 'Reload', 'Quit'):
                 require(any(r == 'button' and n.startswith(button) for r, n in labels), f'missing {button}')
-        for manifest in FILES[::2]:
+        # Same publisher, identifier and bytes across the three A manifests.
+        # Match the complete set so a previous manifest ID cannot stay visible.
+        known, wanted_fields = set(), set()
+        for manifest in (*FILES[::2], *DECLARATIONS):
             event = json.loads(Path(manifest).read_bytes())
-            fields = [event['id'], event['pubkey'], *(v for k, v in event['tags'] if k in ('d', 'x'))]
-            for field in fields:
-                require((field in joined) == (manifest == expected), (stage, 'incorrect identity', field))
-        if expected:
-            require('Verified build' in text and 'Build refused' not in text, stage)
+            fields = {event['id'], event['pubkey'], *(v for k, v in event['tags'] if k in ('d', 'x'))}
+            known.update(fields)
+            if manifest == expected:
+                wanted_fields = fields
+        require({field for field in known if field in joined} == wanted_fields, (stage, 'incorrect identity'))
+        # A one-event history can repeat the current verdict verbatim.
+        current = text[:text.index('Recent decisions · newest first')]
+        outcomes = {'Verified build', 'Build refused', 'Missing required domains'}
+        expected_outcomes = [wanted] if wanted in outcomes else []
+        require([name for name in current if name in outcomes] == expected_outcomes, stage)
+        declarations = []
+        if verdict == 'Missing required domains':
+            declarations = ['Required    shell']
+        elif expected:
+            optional = 'shell' if expected == 'optional.json' else 'None'
+            declarations = [f'Required    None\nOptional    {optional}']
+        require([name for name in text if name.startswith(('Required ', 'Optional '))] == declarations,
+                (stage, 'wrong declarations'))
         if verdict:
-            require(verdict in text and 'Verified build' not in text, stage)
+            require(verdict in text, stage)
         if verdict == 'Build refused':
             require('HTML differs' in joined, stage)
 
@@ -282,6 +301,16 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
     reply('A manifest', 0)
     reply('A HTML', 1)
     check('verified A', FILES[0], [1, 2])
+    for stage, name in [('required', 'required.json'), ('optional', 'optional.json'),
+                        ('required again', 'required.json'), ('restored A', FILES[0])]:
+        guard()
+        paths[0].write_bytes(Path(name).read_bytes())
+        require(events() == [1], 'unexpected manifest writer')
+        send('reload')
+        if name == 'required.json':
+            check(stage, opened=[1, 2], verdict='Missing required domains')
+        else:
+            check(stage, name, [1, 2])
     send('open')
     reply('B manifest', 2)
     reply('B HTML cancelled', None)
@@ -339,7 +368,7 @@ def launch():
         (dest / name).write_bytes(content)
     keep('session.py', Path(__file__).read_bytes())
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
-             *(dev / 'admission' / name for name in FILES)]
+             *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
     cmd = command(dest, keep, paths, mode)
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
@@ -358,7 +387,8 @@ def launch():
         json.dumps(row) == json.dumps([[out['pid'], True]]) for row in out['focus']), 'missing focus')
     stages = [line[6:].split(b' [', 1)[0].decode() for line in result.stdout.splitlines() if line.startswith(b'STATE ')]
     expected = [
-        'idle', 'first', 'cancelled', 'two paths', 'invalid selection', 'nonlocal', 'local only', 'A manifest', 'A HTML', 'verified A', 'B manifest',
+        'idle', 'first', 'cancelled', 'two paths', 'invalid selection', 'nonlocal', 'local only', 'A manifest', 'A HTML', 'verified A',
+        'required', 'optional', 'required again', 'restored A', 'B manifest',
         'B HTML cancelled', 'cancelled replacement', 'cannot reload cancelled input',
         'staged A', 'held A HTML', 'cancelled from host', 'new B manifest', 'late A reply',
         'new B HTML', 'verified B', 'bad B', 'good B', 'pending quit',
