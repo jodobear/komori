@@ -20,6 +20,7 @@ dev/check
 | Question | Owner |
 |---|---|
 | What can an author do first? | [Product](docs/PRODUCT.md) |
+| Which Kehto behaviors belong in Koodu? | [Runtime comparison and gaps](docs/KEHTO.md) |
 | Which drafts, capabilities and launch rules apply? | [Protocol](docs/PROTOCOL.md) |
 | Who owns authority and cleanup? | [Architecture](docs/ARCHITECTURE.md) |
 | What evidence would establish support? | [Acceptance and delivery](docs/DELIVERY.md) |

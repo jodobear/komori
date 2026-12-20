@@ -45,7 +45,8 @@ workspace, multi-user service, remote control and embedded devices. Local file
 selection belongs to trusted host code. Keep the existing build bytes intact.
 Do not translate HTML into native widgets.
 
-Paja supplies comparison workflows. Kehto supplies implementation examples.
+Paja supplies comparison workflows. The [Kehto map](KEHTO.md) separates
+browser duties, headless runtime policy and SDK services.
 Earlier experiments with Napp and the scripted host supply test ideas. Recheck each against
 [the pinned contracts](PROTOCOL.md). No dependency on those runtimes, separate
 host SDK or new public Applecider API follows from this plan.

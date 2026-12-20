@@ -23,9 +23,31 @@ env -u CARGO_NET_OFFLINE python3 -B dev/test-release.py
 
 Run [the local U1 gate](VERIFICATION.md#local-gate) with `dev/check-u1`. Check [unmet acceptance](VERIFICATION.md#unmet-acceptance) separately.
 
+## Kehto reference
+
+For admission, bootstrap or protocol comparisons, use Node 26.15.0 and a local
+copy of [kehto/web at cce6505](https://github.com/kehto/web/tree/cce65053597a0145130761c2a3689e3a4649d55d).
+Set KEHTO_WEB to the repository root. No package installation or network needed.
+Run separately from local CI. No source tree means this comparison is unavailable.
+
+```sh
+node dev/kehto/reference.mjs "$KEHTO_WEB"
+```
+
+Require nine passes, no skips and zero exit. The [loader](../dev/kehto/source.mjs)
+checks ten source digests before importing stripped copies in a temporary
+directory. A changed input must fail with `Kehto input changed`. Review upstream
+changes against [pinned contracts](PROTOCOL.md) before replacing any digest.
+The [cases](../dev/kehto/reference.mjs) use a fixed synthetic artifact, a
+fake runtime, a minimal document and instrumented ports. Only generated
+bootstrap code executes. Observe callback order, refused assignments,
+cancellation, empty or shell-only discovery, receiver installation, one bare
+ready and the retained first environment. Neither signatures nor actual browser
+transport, enforcement or the full Kehto runtime are under test.
+
 ## Before pushing
 
-Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.
+Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. The native log must contain each of the nine required focused passes exactly once. Challenge substitutions and duplicates with `python3 -B dev/test_ci.py`. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.
 
 ```sh
 env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked --manifest-path desktop/Cargo.toml
