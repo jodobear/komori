@@ -2,7 +2,9 @@
 
 A native Linux developer runtime for signed web napplets. First goal is to open a local build, inspect its identity and capabilities, run it unchanged, reload and close safely.
 
-The [GTK4 and Relm4 inspector](desktop/) opens a local manifest and HTML file, verifies exact bytes, reports missing domains and supports reload. Pass `--inspect` to run without a display. It grants no authority and never runs the HTML.
+Start the [GTK4 and Relm4 inspector](desktop/) with `koodu`. Choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
+
+With no desktop portal, run `koodu MANIFEST HTML`. Use `koodu --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
 
 **Execution is blocked.** [WebKitGTK 6 trials](dev/browser/README.md) detected a nested browsing context after it had already formed. Keep the launch gate closed until prevention and cleanup are independently verified. [Host and SDK tests](docs/VERIFICATION.md) run separately. No web domain is available.
 

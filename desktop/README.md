@@ -53,3 +53,35 @@ It observes input opens, ownership and focus, then compositor close and
 SIGINT, process exit and no remaining children. It records startup through
 focus, RSS and one second of idle CPU ticks. Those measurements omit actual
 paint, keyboard interaction and renderer cost. Never substitute a live session.
+
+### Offline picker trial
+
+From the repository root set `binary` to the absolute path of the installed
+Koodu inspector. Use the [private desktop prerequisites](../dev/browser/README.md)
+plus `at-spi2-core`. WebKit and its type libraries are unnecessary. The trial
+requires bubblewrap, private namespaces, KWin Wayland, dbus-run-session,
+python3-dbus and python3-gi. Use only this outer runner. Never run a saved
+session script directly or on a live display.
+
+```sh
+python3 -B dev/picker.py "$binary"
+python3 -B dev/picker.py "$binary" --empty-cancel
+python3 -B dev/picker.py "$binary" --pair
+python3 -B dev/picker.py "$binary" --no-portal
+python3 -B dev/picker.py "$binary" --lost-portal
+```
+
+The first two runs launch without paths. Each uses real GTK actions with
+a test-only file chooser portal on a private bus. The portal returns an
+empty URI list on cancellation in the first run and no fields in the second.
+Require both. Check missing and replaced identity, rejected multi-file and
+nonlocal answers, a late HTML reply after cancellation, changed and restored
+HTML on reload, and quit while choosing. Require the correct portal Close on
+cancel and quit. The other runs start with both paths, then check initial
+inspection, an absent portal and loss of the portal name while choosing.
+
+Each run prints a private evidence directory with input hashes, stdout
+and stderr. KWin checks focus and owner. AT-SPI exposes reported text.
+Inotify watches private copies. This does not test the installed portal UI,
+keyboard routing, actual paint, subscription memory reclamation or document
+execution. Keep the separate desktop shutdown trials.
