@@ -22,7 +22,15 @@ python3 dev/run-histories.py --case new-prompt
 [check-u1](../dev/check-u1) runs native and exact selection checks, the SDK
 and dependency boundary, [13 frozen admission cases](../dev/admission/),
 history comparison, corrupted evidence controls, E5, conflicting ranks, lifecycle
-replay and synthetic controls. It does not run the following separate checks.
+replay and synthetic controls. To reproduce one [CI job](../.github/workflows/grant-contract.yml),
+run `dev/check-u1 controls` for Python grant and headless checks or
+`dev/check-u1 runtime` for the rest, including three exact retention tests.
+The default runs both selections offline. Populate an empty cache first with
+`env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked`.
+
+CI also runs release controls and 17 named mutations in the Rust job.
+The commands below run separately from the local gate. The unfiltered
+mutation command includes eight additional faults.
 
 ```sh
 env -u CARGO_NET_OFFLINE python3 -B dev/test-release.py
