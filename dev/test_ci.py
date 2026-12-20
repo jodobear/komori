@@ -31,6 +31,46 @@ class Gate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check("mutations", "".join(bad))
 
+    def test_native_focused_selection(self):
+        names = [line.split()[-1] for line in (DEV / "check-u1").read_text().splitlines()
+                 if line.startswith("dev/check test ")]
+        self.assertEqual(len(names), 9)
+        self.assertEqual(len(set(names)), 9)
+        other = (
+            "Checker controls PASS: controls\n"
+            "PASS: 32 case positives, 1639 trace negatives; checked\n"
+            "PASS e5-runtime: sealed\n"
+            "PASS conflicting-ranks: sealed\n"
+            "PASS offline E5 correlation and binding checked\n"
+        ) * 2 + (
+            "Passed 59, ignored 0\n"
+            "rust matched 1927 histories, 7745 steps\n"
+            "14 negative controls rejected, restored history passed\n"
+            "PASS native lifecycle, checked\n"
+            "Scripted checks passed. Product acceptance open.\n"
+            "valid allow\noptional allow\nindependent allow\nrequired deny shell\n"
+            "signature deny signature\nchanged deny bytes\nduplicate deny hash\n"
+            "ambiguous deny identifier\nblank deny description\nuppercase deny hash\n"
+            "kind deny kind\nmissing deny hash\nmalformed deny declaration\n"
+        )
+
+        def check(selected, extra=""):
+            ci["validate"]("native", other + "".join(f"Passed {name}\n" for name in selected) + extra)
+
+        check(names)
+        for name in names:
+            rest = [n for n in names if n != name]
+            for fault, selected in (("missing", rest), ("substitution", rest + ["unrelated"]),
+                                    ("duplicate", names + [name])):
+                with self.subTest(fault=fault, name=name), self.assertRaises(ValueError):
+                    check(selected)
+        with self.subTest(fault="extra"), self.assertRaises(ValueError):
+            check(names + ["unrelated"])
+        with self.subTest(fault="unrelated"), self.assertRaises(ValueError):
+            check([f"unrelated_{i}" for i in range(len(names))])
+        with self.subTest(fault="ignored"), self.assertRaises(ValueError):
+            check(names, f"test {names[0]} ... ignored\n")
+
     def test_no_empty_stages_or_skips(self):
         for name in ("native", "release", "desktop", "mutations"):
             with self.assertRaises(ValueError):

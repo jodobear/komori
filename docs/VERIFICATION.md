@@ -129,13 +129,28 @@ real scheduling, multi-author eviction, forgotten ranks or transport cleanup.
   F12 quit, window close and SIGINT. Earlier ownership and reap failures count
   against qualification.
 
+## Reference evidence
+
+The [Kehto comparison](KEHTO.md) maps the remaining work. The [offline
+reference tests](TESTING.md#kehto-reference) exercise pinned admission and
+namespace code with synthetic host, DOM and port objects. They cannot
+demonstrate browser enforcement or Rust integration.
+
+Separate exploratory trials used Kehto's prepareNappletSrcdoc on WebKitGTK
+2.54.3 and CEF 158.0.7. Default guards refused five tested cases. The
+unlocked transient WebKit child escaped every parent sample. Chromium traces
+observed the unlocked controls. These trials used a diagnostic module and
+lab receivers. Paja calls admitBrowserDocument. Neither full Paja nor an
+exhaustive frame observer ran. CEF helper exits remain unresolved. Retain
+the original unguarded browser counterexample.
+
 ## Remaining application sequence
 
 1. Keep verified builds and single-use prompts in Rust. Drive the host clock independently of the renderer and measure cancellation latency with actual pending work.
 2. Bind one WebKitGTK adapter only after independent containment observations.
    Direct signals retire immediately. Deadlines establish unresponsiveness.
    Keep idle privileges disabled. Acknowledgements cannot renew authority.
-3. Add trusted GTK4 controls, starting with Relm4. Prove keyboard, focus,
+3. Extend the existing GTK4 and Relm4 inspector. Prove keyboard, focus,
    scaling, reload, exit and restart in the target environment. Then compare
    a compatible third-party artifact and named Paja mode.
 4. Keep controlled relay work separate. Applecider owns verification and store

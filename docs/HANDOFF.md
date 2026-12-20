@@ -66,6 +66,11 @@ Bind an opaque host generation to the verified build, document and port. Recheck
 
 ## U3. Real WebKitGTK execution
 
+Start with the [Kehto comparison and pre-implementation checks](KEHTO.md).
+Reproduce the reference admission cases. Keep no-domain transport separate
+from optional shell, and collect independent evidence for both before claiming
+support. Keep author code disabled while prevention or cleanup remains open.
+
 Use one GTK4 adapter. Keep native decisions separate from frame messages. Require the [launch contract](PROTOCOL.md#first-launch-profile) before admitting untrusted content. Observe containment independently of the page and the outer lab. Record effective engine version and settings. Block launch when enforcement cannot be demonstrated.
 
 Exercise [port retirement](PROTOCOL.md#port-retirement) with healthy, slow, closed, silent and revoked peers, a pending result and an independent sibling. Also terminate the renderer and suspend scheduling. Observe the host's explicit close, fresh authorization, zero stale callbacks and removal of children. Do not use the lab's 650 ms threshold as product policy. No implicit heartbeat, authority renewal or privileged idle session.
