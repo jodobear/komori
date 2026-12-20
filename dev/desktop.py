@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import select
 import signal
 import struct
 import subprocess
@@ -22,14 +23,23 @@ def session():
     fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
     if fd < 0:
         raise OSError(ctypes.get_errno(), "inotify")
-    for index, name in enumerate([b"valid.json", b"index.html"], 1):
-        if libc.inotify_add_watch(fd, name, 32) != index:  # IN_OPEN
+    # Bind mounts share inodes across displays. Watch only this session's tmpfs.
+    sources = [Path("valid.json"), Path("index.html")]
+    inputs = [Path("/tmp") / source.name for source in sources]
+    for index, (source, private) in enumerate(zip(sources, inputs, strict=True), 1):
+        private.write_bytes(source.read_bytes())
+        if libc.inotify_add_watch(fd, bytes(private), 32) != index:  # IN_OPEN
             raise OSError(ctypes.get_errno(), "watch")
+    # A second run can open the same repository files through another mount.
+    for source in sources:
+        source.read_bytes()
+    if select.select([fd], [], [], 0)[0]:
+        raise RuntimeError("unrelated fixture access reached the inspector observer")
     records = []
     for action in ("close", "interrupt"):
         started = time.monotonic_ns()
         app = subprocess.Popen(
-            ["./koodu", "valid.json", "index.html"], stdout=subprocess.DEVNULL
+            ["./koodu", *inputs], stdout=subprocess.DEVNULL
         )
         deadline = time.monotonic() + 10
         while not verify(app.pid, waiting=True):
@@ -42,9 +52,10 @@ def session():
         proc = Path(f"/proc/{app.pid}")
         if not os.path.samefile(proc / "exe", "koodu"):
             raise RuntimeError("wrong client binary")
-        opened = [w for w, _, _, _ in struct.iter_unpack("iIII", os.read(fd, 4096))]
-        if opened != [1, 2]:
-            raise RuntimeError(("unexpected file opens", opened))
+        events = list(struct.iter_unpack("iIII", os.read(fd, 4096)))
+        if events != [(1, 32, 0, 0), (2, 32, 0, 0)]:
+            raise RuntimeError(("unexpected file opens", events))
+        opened = [event[0] for event in events]
         rss = int((proc / "status").read_text().split("VmRSS:")[1].split()[0])
         def ticks():
             row = (proc / "stat").read_text().rsplit(")", 1)[1].split()
@@ -64,6 +75,8 @@ def session():
         if status != 0:
             raise RuntimeError("abnormal exit")
         exit_time = time.monotonic_ns()
+        if select.select([fd], [], [], 0)[0]:
+            raise RuntimeError("unexpected late fixture access")
         try:
             os.waitpid(-1, os.WNOHANG)
         except ChildProcessError:
