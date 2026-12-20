@@ -45,9 +45,9 @@ def launch(case, disable, saved=None):
     directory = saved or Path(tempfile.mkdtemp(prefix="koodu-browser-"))
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
-    name = case if case in CASES[:4] else "valid"
-    if case in WEB:
-        name = "independent"
+    name = "independent" if case in WEB else "valid"
+    if case in ("optional", "changed", "required"):
+        name = case
     verdict = sp.check_output(
         ["python3", "-B", ADMIT / "check.py", name], cwd=ROOT, text=True
     ).strip()
@@ -56,9 +56,8 @@ def launch(case, disable, saved=None):
         name, "allow"
     ):
         raise ValueError(verdict)
-    artifact = ADMIT / ("changed.html" if name == "changed" else "index.html")
-    if case in WEB:
-        artifact = ADMIT / "independent.html"
+    html = name if name in ("changed", "independent") else "index"
+    artifact = ADMIT / f"{html}.html"
     manifest = ADMIT / ("valid.json" if name == "changed" else name + ".json")
     body = artifact.read_bytes() if allow else b""
     if (
@@ -250,6 +249,10 @@ def launch(case, disable, saved=None):
         challenge(records[0])
     if case in WEB:
         challenge_web(case, records[0])
+    if case == "nested":
+        print(
+            "Counterexample: child context appeared before retirement. Containment open."
+        )
 
 
 def check(case, record):

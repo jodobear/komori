@@ -24,6 +24,8 @@ scripts separately. Missing isolation or missing evidence blocks the trial.
 |---|---|
 | valid, optional | Exactly one KOODU_FIRST between two control messages |
 | changed, required | Admission refuses bytes or shell. Only control scripts run |
+| transport | One source-checked handoff, one reply on the transferred port, explicit close, frame removed |
+| nested | Same exchange with a real child context. Detect one child, reject, close and remove. **Counterexample to prevention** |
 | ports | Three peers answer once. Closed and silent peers give no further reply or event over three seconds. Live control answers again |
 | death | Terminate sole renderer via pidfd with pending work. Require GTK termination signal and clean client exit |
 | suspend | Observe stopped renderer via procfs. Issue both quit requests before resuming it |
@@ -39,12 +41,36 @@ control reports a localStorage exception and a CSP violation. The supervisor
 waits for client exit, reaps adopted helpers and requires ECHILD and renderer
 disappearance. Helper status 143 is allowed only during deliberate renderer death.
 
+## Transport and containment
+
+Use `python3 -B dev/browser/trial.py transport` and repeat with `nested`.
+Run `transport --disable-observer` through the same launcher. Expect
+`transport or containment observation mismatch` with no observed handoff.
+
+These cases use the single known head in the locally signed independent
+fixture. The [test page](transport.html) checks the [pinned launch
+profile](../../docs/PROTOCOL.md#first-launch-profile). An attempted frame
+request must produce a parent CSP violation before srcdoc insertion. Inside
+the opaque sandbox, the first script installs an empty namespace, transfers
+one port and retains its peer in a closure. The probe checks WebRTC peer
+connection constructors, host and child storage, the loaded heading and a
+blocked fetch. The private port carries lab observations only. The parent
+records the actual endpoint close call, frame removal and child count.
+The external server observes the allowed control and would record either
+forbidden GET. Each replay must reject ten altered observations.
+
+WebKitGTK 2.54.3 permits the sandboxed srcdoc under `frame-src 'none'`.
+With the same policy, adding a blank iframe creates a child context.
+The parent observes it at the next reply, after creation. A passing
+`nested` trial preserves this failure. Keep arbitrary builds disabled.
+Event-time checks cannot exclude transient children.
+
 ## Limits
 
 Only the [frozen fixtures](../admission/) run. The test wrapper admits bytes
 before loading a sandboxed srcdoc. It uses frame messages and title telemetry
 to count a known script, with no native command handler. These signals would
-be forgeable by arbitrary content. No NAP bootstrap, production authority,
+be forgeable by arbitrary content. No production bootstrap, domain operations,
 storage persistence trial, global I/O monitor or proof of child reaping by the
 application itself. The supervisor can adopt helpers after GTK exits. Repeated
 stop exercises the Python client. Rust deadline preservation, cancellation
