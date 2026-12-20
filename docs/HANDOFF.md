@@ -1,6 +1,6 @@
 # Koodu orchestrator handoff
 
-**Stop before U2.** See [verification results and open acceptance](VERIFICATION.md). U0 through U1f were authorized for local work only. Production changes require fresh approval. No push, merge, publication or public relay use.
+**Local work through U7.** The [inspector](../desktop/) and host policy run independently. [Current evidence](VERIFICATION.md) leaves U3 containment, parts of U4, U5 execution and U7 product qualification open. U6 uses isolated loopback only. No public relays, publication or hosted changes.
 
 ## Assignment
 
@@ -56,7 +56,7 @@ Include silent port closure, renderer death, suspended scheduling and repeated s
 
 Give a fresh reviewer the frozen inputs and commands. Have them introduce a plausible escaping fault in each relevant layer, inspect the failures and rerun the intact controls. Record runtime, disk use, dependencies, manual steps and remaining blind spots. Keep the proof advisory until it catches faults, survives a real refactor and has an owner. If it adds little, retain the executable traces and explain why expansion stopped.
 
-Stop for owner review before U2. Identify which expectations the baseline violates, which drivers work and which observations are still impossible. U2 requires explicit approval after independent review. Neither a passing model nor a working harness grants that approval.
+The U1 review exposed stale prompts in the scripted reference. Preserve those traces alongside the separate public session tests. Neither a passing model nor a working harness qualifies a product.
 
 ## U2. Host authority and offline admission
 

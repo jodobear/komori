@@ -2,7 +2,9 @@
 
 A native Linux developer runtime for signed web napplets. First goal is to open a local build, inspect its identity and capabilities, run it unchanged, reload and close safely.
 
-The current checkout contains a scripted Rust host and independent acceptance tools. No application binary, browser integration, real relay or supported web domain. WebKitGTK 6 is selected for GTK4. The engine experiment ran outside this repository. [Verification tools and gaps](docs/VERIFICATION.md) cover local trials. Application work awaits U2 approval.
+The [GTK4 and Relm4 inspector](desktop/) opens a local manifest and HTML file, verifies exact bytes, reports missing domains and supports reload. Pass `--inspect` to run without a display. It grants no authority and never runs the HTML.
+
+**Execution is blocked.** [WebKitGTK 6 trials](dev/browser/README.md) detected a nested browsing context after it had already formed. Keep the launch gate closed until prevention and cleanup are independently verified. [Host and SDK tests](docs/VERIFICATION.md) run separately. No web domain is available.
 
 ## Start here
 

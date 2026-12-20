@@ -28,3 +28,18 @@ is discarded before another inspection can start. The six most recent
 decisions contain no paths, identifiers or payloads. Ctrl+Q, F12, window
 close and SIGINT exit the inspector. Quit does not wait for a blocked
 filesystem operation. No renderer, child driver or network task is started.
+
+## Verification
+
+From the repository root, fetch both locked graphs before going offline.
+Use a fresh absolute target for the desktop package. Run `dev/check-desktop`
+for format, lint, admission, file types, cancellation and reload checks.
+
+After installing the binary in a private test directory, run
+`python3 -B dev/desktop.py /absolute/path/to/koodu`. This requires the
+[private KWin prerequisites](../dev/browser/README.md) except WebKit and its
+typelibs. The test starts the inspector twice on a fresh virtual display.
+It observes input opens, ownership and focus, then compositor close and
+SIGINT, process exit and no remaining children. It records startup through
+focus, RSS and one second of idle CPU ticks. Those measurements omit actual
+paint, keyboard interaction and renderer cost. Never substitute a live session.

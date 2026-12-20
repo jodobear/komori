@@ -49,6 +49,20 @@ from the current binding, check grant and limits, start permitted work, then
 recheck the generation before exposing anything. Return only the requested
 projection. Native approval prompts travel separately from napplet messages.
 
+### Native authority
+
+[Sessions](../src/sessions.rs) uses private reference-counted identities for
+each document, prompt, grant and read. A live stale handle keeps only its
+identity allocation alive. It cannot acquire a new binding when the owner
+drops the original document. Replacing a prompt stales the previous decision.
+Expiry sweeps all documents. Cancellation may itself take time, so sweep
+again after each pass that cancelled work. Every repeated pass consumes a
+live operation and no callback can reenter the exclusive owner.
+
+The trusted adapter must validate the actual handoff before registering a
+port, drive the clock independently and close the port on disposal. These
+remain execution requirements. The offline inspector binds no browser port.
+
 ### Retirement
 
 On denial of an active grant, expiry, suspension or revocation, invalidate the

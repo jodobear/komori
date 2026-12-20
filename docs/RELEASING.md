@@ -1,6 +1,6 @@
 # Release limits
 
-No application binary exists in this revision. The retired private pipe fixture has no replacement package. Do not run release workflows until the product, package contents and target acceptance have independent review. Cargo publication remains disabled.
+The standalone desktop inspector is outside the root package and has no qualified release workflow. The retired private pipe fixture has no replacement package. Do not run release workflows until the product, package contents and target acceptance have independent review. Cargo publication remains disabled.
 
 The retained [candidate helper](../dev/release.py) requires matching versioned notes, a clean revision and at least one binary. The [release tests](../dev/test-release.py) exercise disposable fixtures. A passing fixture cannot qualify Koodu for release.
 
