@@ -63,7 +63,7 @@ def main():
     group.add_argument("--verify", type=Path)
     args = parser.parse_args()
     cases = dict(histories())
-    if len(cases) != 1926:
+    if len(cases) != 1927:
         raise ValueError("changed history selection")
     if args.case is not None:
         if args.case not in cases | OPEN:

@@ -239,19 +239,15 @@ def launch(case, disable, saved=None):
         raise ValueError("different run or input")
     print(records, flush=True)
     check(case, records[0])
+    if case == "ports":
+        challenge(records[0])
 
 
 def check(case, record):
     if record["display"] != "koodu-test" or not exact(record["network"], [[1, "lo"]]):
         raise ValueError("wrong display or network")
-    engine = record["engine"]
-    if (
-        len(engine) != 6
-        or any(type(n) is not int or n < 0 for n in engine[:3])
-        or engine[0] < 1
-        or not exact(engine[3:], [True, False, False])
-    ):
-        raise ValueError("wrong engine settings")
+    if not exact(record["engine"], [2, 54, 3, True, False, False]):
+        raise ValueError("unreviewed engine or settings")
     pids = [record[k] for k in ("kwin", "client", "renderer")]
     if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != 3:
         raise ValueError("ambiguous process")
@@ -259,9 +255,10 @@ def check(case, record):
     if case not in ("changed", "required"):
         expected.append("KOODU_FIRST")
     expected.append("after")
-    messages = list(record["observed"]["messages"])
+    messages = record["observed"]["messages"]
     if (
-        messages.count("connect-src") != 1
+        type(messages) is not list
+        or messages.count("connect-src") != 1
         or [x for x in messages if x != "connect-src"] != expected
     ):
         raise ValueError("first script or execution witness missing or unexpected")
@@ -302,6 +299,7 @@ def check(case, record):
     if (
         set(timeline) != {"pending", "stop", "disconnect"}
         or any(type(t) is not int for t in timeline.values())
+        or (times and times[1] >= timeline["pending"])
         or not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"]
     ):
         raise ValueError("work did not span first stop")
@@ -319,6 +317,53 @@ def check(case, record):
         or record["pending_disconnected"] is not True
     ):
         raise ValueError("teardown")
+
+
+def challenge(record):
+    """Replay formerly accepted contradictions against a real capture."""
+    from copy import deepcopy
+
+    for field, replacement in (
+        ("status", None),
+        ("children", None),
+        ("renderer", None),
+        ("adopted", []),
+        ("adopted", record["adopted"] * 2),
+        ("adopted", [[record["client"], 0]]),
+        ("engine", [99, 54, 3, True, False, False]),
+        (
+            "timeline",
+            dict(record["timeline"], disconnect=record["timeline"]["stop"] - 1),
+        ),
+        ("port_times", [10, 80_000_010]),
+        (
+            "port_times",
+            [record["timeline"]["disconnect"] + n for n in (1, 4_000_000_000)],
+        ),
+        (
+            "observed",
+            dict(
+                record["observed"],
+                messages=dict.fromkeys(record["observed"]["messages"]),
+            ),
+        ),
+    ):
+        try:
+            check("ports", dict(record, **{field: replacement}))
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted invalid {field}")
+    copy = deepcopy(record)
+    copy["observed"]["result"]["controls"] = []
+    try:
+        check("ports", copy)
+    except ValueError as error:
+        if str(error) != "port behavior or listeners changed":
+            raise
+    else:
+        raise AssertionError("missing listener controls")
+    check("ports", record)
+    print("12 altered records rejected, intact port trial restored")
 
 
 if __name__ == "__main__":

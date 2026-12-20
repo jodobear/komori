@@ -10,6 +10,7 @@ FRESH = " Aa9000 Ar Ad Al Af Bg stop"
 CASES = {
     "before": PAIR + "t1999 Ad Bg stop",
     "equal": PAIR + "t2000" + FRESH,
+    "cutoff": PAIR + "t2000 Aa9000 Ar Ad Al Bg t5000 Af t6999 t7000 stop",
     "after": PAIR + "t2001" + FRESH,
     "backward": "t1 " + PAIR + "t0 t2000" + FRESH,
     "denied": PAIR + "An Ar" + FRESH,

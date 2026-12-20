@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Offline local selection. Keep costly mutations and platform-specific trials separate.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $# == 0 ]] || { echo 'usage: dev/check-u1' >&2; exit 2; }
+export CARGO_NET_OFFLINE=true PYTHONDONTWRITEBYTECODE=1
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/koodu-check.XXXXXXXX")"
+export TMPDIR
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$TMPDIR/target}"
+echo "Logs $TMPDIR"
+python3 dev/boundaries.py
+dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
+if dev/check test coordinator approval_expiry_boundary 2>"$TMPDIR/partial"; then
+  echo 'Accepted partial test name' >&2
+  exit 1
+fi
+grep -Fx 'Expected one passing test named approval_expiry_boundary' "$TMPDIR/partial"
+dev/check
+python3 dev/admission/check.py
+python3 dev/run-histories.py --output "$TMPDIR/history"
+python3 dev/test_u1.py "$TMPDIR/history"
+python3 dev/run-host.py --output "$TMPDIR/e5"
+python3 dev/run-host.py --case conflicting-ranks --output "$TMPDIR/ranks"
+python3 dev/check-headless.py --case e5-runtime --trace "$TMPDIR/e5/e5.json" --raw "$TMPDIR/e5/raw.json"
+python3 dev/check-headless.py --case conflicting-ranks --trace "$TMPDIR/ranks/conflicting-ranks.json" --raw "$TMPDIR/ranks/raw.json"
+revision=$(git rev-parse HEAD)
+sdk=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["dependencies"]["applecider"]["rev"])')
+mkdir "$TMPDIR/correlation"
+for mode in normal optimized; do
+  py=(python3)
+  if [[ $mode == optimized ]]; then py+=(-O); fi
+  "${py[@]}" dev/check-grants.py --self-test
+  "${py[@]}" dev/check-headless.py --self-test
+  "${py[@]}" dev/test_host_binding.py
+  "${py[@]}" dev/test_sdk_replay.py
+  "${py[@]}" dev/sdk_replay_evidence.py --case e5-runtime --evidence "$TMPDIR/e5" --binary-root "$CARGO_TARGET_DIR"
+  "${py[@]}" dev/sdk_replay_evidence.py --case conflicting-ranks --evidence "$TMPDIR/ranks" --binary-root "$CARGO_TARGET_DIR"
+  check=("${py[@]}" dev/check-host-evidence.py --expected-revision "$revision" --expected-sdk-revision "$sdk")
+  "${check[@]}" --self-test --scratch "$TMPDIR/correlation"
+  "${check[@]}" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$TMPDIR/e5"
+done
+python3 dev/lifecycle/setup_controls.py --output-root "$TMPDIR"
+for script in controls check_contract_controls; do
+  python3 "dev/lifecycle/$script.py" --fixtures dev/headless/signed-fixtures.json --output-root "$TMPDIR"
+done
+python3 dev/run-lifecycle.py --output "$TMPDIR/lifecycle"
+echo 'Scripted checks passed. Run late-deny, late-suspend and late-expire separately. Product acceptance open.'
