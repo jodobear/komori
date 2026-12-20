@@ -113,12 +113,15 @@ Worker reports its actual Request.id at readiness and joined release. Callback
 scheduler retains owner beside original delivery envelope. Adapter journals actual
 callback IDs/counts before normalization. Unknown IDs retain `unexpected:<id>`;
 unchanged oracle rejects them. Failed release assertions preserve attempts/counts
-in raw journal. No extra public API added; unchanged independent helper documented below.
+in raw journal. See independent correlation below.
 
 ## Independent correlation
 
-Adopted `dev/check-host-evidence.py` unchanged, SHA-256
-`87015c7b763b72362eb50b0142b86559d3fc65c74371d0ba7b04cf9ab85778f6`.
+Compare [the correlation checker](../dev/check-host-evidence.py) and
+[grant controls](../dev/check-grants.py) against revision `147203e007ae167d00b6d02138285254be32a603`.
+The package rename changed two diagnostic messages in the grant checker and
+its SHA-256 entry in the correlation checker. The predicates and fixtures stayed
+the same. Review both diffs before accepting those results.
 Use full committed app SHA as `app_sha`, pin as `sdk_sha`, fresh scratch directory:
 
 ```sh
@@ -127,8 +130,8 @@ sdk_sha=f128a7309c110a41964d2fb37a8d98ad0851e971
 mkdir -p "$TMPDIR/koodu-correlation-controls"
 python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/koodu-correlation-controls"
 python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/koodu-correlation-controls"
-python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence /path/to/pinned-replay
-python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence /path/to/pinned-replay
+python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$TMPDIR/replay"
+python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$TMPDIR/replay"
 ```
 
 Binding retains actual runtime revision and original six compiled Git blob IDs.
@@ -163,7 +166,7 @@ Regression rejects missing target filter, foreign target substitution and stale
 jobserver descriptor propagation. Reduced-cache trial independently copies Cargo
 cache without r-efi 7.2.0, retains unfiltered failure, then runs filtered native
 build/runtime. No archive fetch or prefetch. Keep each trial's Cargo target
-separate. Original helper, lock, pin and acceptance expectations remain unchanged.
+separate. Preserve the pinned SDK and the original acceptance expectations.
 
 
 ## Scoped rank and retention slice
@@ -207,8 +210,7 @@ SDK replay is presented as host execution; no rank policy added.
 These narrower regressions do not execute sealed multi-author eviction,
 rank-forgetting, watched-prevention, hidden-rank or refused-EOSE cases. Those need
 broader author authority or EOSE support. Alice-only bound retains one rank owner;
-16-rank saturation and general retained-rank guarantees remain unsupported. E5,
-fixture seals, all independent checkers, SDK pin and lock remain unchanged. CI keeps
+16-rank saturation and general retained-rank guarantees remain unsupported. CI keeps
 native tests, real conflicting-ranks checker and three focused mutation kills.
 
 
@@ -224,17 +226,17 @@ scenario, swapped adapter evidence, revision/SDK/source/binary mismatches and
 missing/changed journals. Missing trace and misbinding also exercise nonzero
 process exits. Controls retain forged-content raw with matching journal and unchanged clean
 trace as permanent regression. Shared validator checks sealed trace plus complete
-raw semantics for both cases. Unchanged `dev/check-headless.py` owns trace values;
-unchanged E5 helper owns E5 raw correlation, `rank_evidence.py` owns rank raw facts. Each runtime retains
-its own 10-second watchdog. Archive build/test target and lock controls unchanged.
+raw semantics for both cases. `dev/check-headless.py` owns trace values.
+The correlation checker verifies E5 raw observations. `rank_evidence.py` verifies rank evidence. Each runtime retains
+its own 10-second watchdog. See [version checks](TESTING.md#sdk-replay) for the only allowed package change.
 
 
 Hosted semantic evidence check, after genuine executions from clean committed
 checkout, with same target root used by runner:
 
 ```sh
-python3 dev/sdk_replay_evidence.py --case e5-runtime --evidence /path/to/e5 --binary-root "$CARGO_TARGET_DIR"
-python3 dev/sdk_replay_evidence.py --case conflicting-ranks --evidence /path/to/ranks --binary-root "$CARGO_TARGET_DIR"
+python3 dev/sdk_replay_evidence.py --case e5-runtime --evidence "$TMPDIR/replay" --binary-root "$CARGO_TARGET_DIR"
+python3 dev/sdk_replay_evidence.py --case conflicting-ranks --evidence "$TMPDIR/conflicting-ranks" --binary-root "$CARGO_TARGET_DIR"
 ```
 
 Repeat with `python3 -O`. CLI reuses existing Cargo selection/source binding and
@@ -297,8 +299,8 @@ exercise `Host` directly. OS timer/cancellation integration remains a desktop ga
 Test-only `examples/lifecycle.rs` routes trusted local JSONL commands to coordinator,
 retains actual request/delivery objects, logs actual admissions and successful
 callbacks. JSON channel labels are test routing, never authentication. No public
-approval override or raw-host access added. Frozen native tests and six Python
-files under `dev/lifecycle` adopted unchanged from independent v4 acceptance.
+approval override or raw-host access added. Native tests import the renamed crate. The six Python
+files under `dev/lifecycle` retain the independent v4 acceptance checks.
 
 From clean committed checkout, with fresh output paths:
 
@@ -323,9 +325,8 @@ cleanup records. Frozen oracle owns expectations. Runtime deadline 10 seconds,
 cleanup budget 1 second; 512 commands, 64 KiB per command/response, 2 MiB stdout,
 64 KiB stderr, 8 MiB journal. Ordinary filesystem operations have no real-time
 bound. Adapter emits compiled binding on stderr; stdout contains protocol only.
-Lifecycle evidence uses `binding.json`, not E5 trace schema. Existing E5/rank checks
-remain unchanged. `dev/check-sdk` also builds/tests lifecycle and runs same oracle
-against archived app and SDK with original source/lock selection safeguards.
+Lifecycle evidence uses its own `binding.json` alongside the E5 and rank checks. `dev/check-sdk` also builds/tests lifecycle and runs same oracle
+against the archived app and SDK with the selection checks above.
 
 Native regressions exercise queued/held callbacks, stale senders, denied renewal,
 same-source/remap rejection, fresh ranks, sibling progress, repeated renewal and
