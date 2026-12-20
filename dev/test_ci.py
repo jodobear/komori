@@ -12,7 +12,24 @@ DEV = Path(__file__).resolve().parent
 ci = runpy.run_path(str(DEV / "ci"))
 
 
+CONTROL_ROWS = [
+    "Native frame controls passed",
+    "check-grants.py python-opt=0",
+    "Checker controls PASS: 1 positive, 32 negative. Coverage gap",
+    "check-grants.py python-opt=1",
+    "Checker controls PASS: 1 positive, 32 negative. Coverage gap",
+    "check-headless.py python-opt=0",
+    "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; checked",
+    "check-headless.py python-opt=1",
+    "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; checked",
+]
+
+
 class Gate(unittest.TestCase):
+    def test_replay_oracles_match_reviewed_inputs(self):
+        host = runpy.run_path(str(DEV / "check-host-evidence.py"))
+        host["oracle"](DEV.parent)
+
     def test_inspector_must_be_the_single_cargo_artifact(self):
         select = runpy.run_path(str(DEV / "check-kehto"))["inspector"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,13 +70,7 @@ class Gate(unittest.TestCase):
 
     def test_controls_are_complete_without_native_credit(self):
         check = ci["validate"]
-        rows = [
-            "Native frame controls passed",
-            "Checker controls PASS: 1 positive, 32 negative. python-opt=0",
-            "Checker controls PASS: 1 positive, 32 negative. python-opt=1",
-            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt=0",
-            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt=1",
-        ]
+        rows = CONTROL_ROWS
         log = "\n".join(rows)
         check("controls", log)
         with self.assertRaises(ValueError):
@@ -84,11 +95,7 @@ class Gate(unittest.TestCase):
             "PASS conflicting-ranks: sealed\n"
             "PASS offline E5 correlation and binding checked\n"
         ) * 2 + (
-            "Native frame controls passed\n"
-            "Checker controls PASS: 1 positive, 32 negative. python-opt=0\n"
-            "Checker controls PASS: 1 positive, 32 negative. python-opt=1\n"
-            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt=0\n"
-            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt=1\n"
+            "\n".join(CONTROL_ROWS) + "\n"
             "Passed 59, ignored 0\n"
             "rust matched 1927 histories, 7745 steps\n"
             "14 negative controls rejected, restored history passed\n"
@@ -123,9 +130,9 @@ class Gate(unittest.TestCase):
             check(names, f"test {names[0]} ... ignored\n")
 
     def test_no_empty_stages_or_skips(self):
-        ci["validate"]("gate", "Ran 8 tests in 1s\nOK")
-        for bad in ("Ran 7 tests in 1s\nOK", "Ran 8 tests in 1s\nOK (skipped=1)",
-                    "Ran 2 tests in 0.1s\nOK (skipped=1)\nRan 8 tests in 1s\nOK"):
+        ci["validate"]("gate", "Ran 9 tests in 1s\nOK")
+        for bad in ("Ran 7 tests in 1s\nOK", "Ran 9 tests in 1s\nOK (skipped=1)",
+                    "Ran 2 tests in 0.1s\nOK (skipped=1)\nRan 9 tests in 1s\nOK"):
             with self.assertRaises(ValueError):
                 ci["validate"]("gate", bad)
         for name in ("gate", "controls", "native", "release", "desktop", "mutations"):

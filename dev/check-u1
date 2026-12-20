@@ -18,10 +18,11 @@ echo "Logs $TMPDIR"
 # CI runs these in a parallel Python-only job. Default local runs include both selections.
 if [[ ${1-} != runtime ]]; then
   python3 dev/browser/test_frames.py
-  python3 dev/check-grants.py --self-test
-  python3 -O dev/check-grants.py --self-test
-  python3 dev/check-headless.py --self-test
-  python3 -O dev/check-headless.py --self-test
+  # Observe the actual interpreter mode without editing either sealed checker.
+  for checker in dev/check-grants.py dev/check-headless.py; do
+    python3 dev/run-control.py "$checker"
+    python3 -O dev/run-control.py "$checker"
+  done
   if [[ ${1-} == controls ]]; then exit 0; fi
 fi
 

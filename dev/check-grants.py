@@ -66,7 +66,7 @@ def self_test():
         except ValueError:
             continue
         raise RuntimeError(f"negative control {index} accepted")
-    print(f"Checker controls PASS: 1 positive, {len(bad)} negative. python-opt={sys.flags.optimize} "
+    print(f"Checker controls PASS: 1 positive, {len(bad)} negative. "
           "COVERAGE GAP: no Koodu runtime or trace adapter tested.")
 
 

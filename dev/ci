@@ -55,22 +55,24 @@ def validate(name, log):
             raise ValueError("incomplete release suite")
     if name == "gate":
         summaries = re.findall(r"^(?:Ran |OK).*", log, re.M)
-        if (len(summaries) != 2 or not re.fullmatch(r"Ran 8 tests in .+", summaries[0])
+        if (len(summaries) != 2 or not re.fullmatch(r"Ran 9 tests in .+", summaries[0])
                 or summaries[1] != "OK"):
             raise ValueError("incomplete or conflicting gate results")
         return
     if name in ("native", "controls"):
         # Count all summaries, including contradictory rows and repeated modes.
         summaries = [line for line in log.splitlines()
-                     if line.startswith(("Native frame controls", "Checker controls", "PASS:"))]
-        required = [
-            "Native frame controls passed",
-            *(f"Checker controls PASS: 1 positive, 32 negative. python-opt={i}" for i in (0, 1)),
-            *(f"PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt={i}" for i in (0, 1)),
-        ]
+                     if line.startswith(("Native frame controls", "Checker controls", "PASS:",
+                                         "check-grants.py ", "check-headless.py "))]
+        required = [r"Native frame controls passed"]
+        for script, pattern in [
+            ("check-grants.py", r"Checker controls PASS: 1 positive, 32 negative\. .+"),
+            ("check-headless.py", r"PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; .+"),
+        ]:
+            for mode in (0, 1):
+                required.extend([re.escape(f"{script} python-opt={mode}"), pattern])
         if len(summaries) != len(required) or any(
-                line != prefix and not line.startswith(prefix + " ")
-                for line, prefix in zip(summaries, required)):
+                not re.fullmatch(pattern, line) for line, pattern in zip(summaries, required)):
             raise ValueError("incomplete or conflicting control results")
         if name == "controls":
             return
