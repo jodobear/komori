@@ -65,6 +65,30 @@ Do not add a domain to satisfy a test prerequisite. Keep internal test messages
 out of the protocol. Run the [reference comparison](TESTING.md#kehto-reference)
 separately from native checks and isolated engine trials.
 
+## Conformance design
+
+Kehto's [engine](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/conformance/src/engine.ts)
+runs scenarios with shell present and absent. It gathers observations, evaluates
+checks and disposes each session. It combines a static operation inventory with
+browser probes and deterministic services. The [mutation suite](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/tests/e2e/conformance-mutations.spec.ts)
+checks that the requested defect ran, produced the intended findings and left
+unrelated checks passing. A successful summary can include skipped requirements.
+These scenarios do not exhaust callback orderings.
+
+Koodu adapts the separation between inputs, observations and expectations.
+Run the [pinned component comparison](TESTING.md#kehto-reference) independently
+of CI. Keep the no-domain profile. Require exact admission decisions plus
+native evidence for observations the reference cannot make. A matching
+component trace establishes neither full conformance nor permission to execute.
+
+The pinned [browser admission function](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/shell/src/browser-admission.ts#L128-L180)
+retains a permission invalidation listener when abort precedes a late admitted
+decision in the controlled registry trial. The provisional session is gone
+and nothing commits. Active retirement and replacement release the listener.
+Full runtime impact remains unknown. Require zero live listeners in Koodu,
+including those acquired as cancellation completes. Recheck generation before
+acquisition and release any registration returned after retirement.
+
 ## Before implementation
 
 1. Capture paired controls above. Keep altered evidence and observer failures.

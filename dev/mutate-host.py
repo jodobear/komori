@@ -13,6 +13,10 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    ('late-disconnect-cancel', 'self.revoke();\n        if let Some(close)',
+     'if let Some(close)', {
+        'replacement_isolates_old_callbacks_in_every_order': 'right: ["cancel", "close"]',
+    }, 'src/sessions.rs', 'sessions'),
     ('approval-expiry-boundary', 'now >= deadline', 'now > deadline', {
         'approval_expiry_boundary_cancels_old_work_and_preserves_sibling': 'h.approval(&a).unwrap().is_none()',
     }, 'src/lifecycle.rs', 'coordinator'),

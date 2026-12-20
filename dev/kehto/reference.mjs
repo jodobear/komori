@@ -1,5 +1,6 @@
 // Compare only Kehto's browser admission and generated namespace. No browser or SDK.
 import assert from 'node:assert/strict';
+import { preflight } from './preflight.mjs';
 import { test } from 'node:test';
 import { loadAdmission } from './source.mjs';
 
@@ -18,11 +19,12 @@ for (const [name, options, expected] of [
   ['replacement during decision', { replace: true }, 'cancelled'],
 ]) {
   test(name, { timeout: 2000 }, async () => {
-    const { result, events, invalidate } = await trial(options);
+    const { result, events, prepared, invalidate } = await preflight(admit, { html: artifact, ...options });
     assert.equal(result.status, expected);
     if (expected === 'committed') {
       assert.deepEqual(result.domains, options.available ?? []);
       assert.equal(result.mode, 'isolated');
+      await checkNamespace(prepared, options.available ?? []);
       assert.deepEqual(events, ['register', 'admit', 'subscribe', 'commit']);
       invalidate();
       assert.equal(events.at(-1), 'remove', 'invalidation must retire immediately');
@@ -36,54 +38,6 @@ for (const [name, options, expected] of [
       assert.deepEqual(result.deniedRequired, expected === 'denied' ? ['shell'] : []);
     }
   });
-}
-
-// Fake host callbacks expose the order of provisional registration, commit and cleanup.
-async function trial({ available = [], required = [], optional = [], policy = true,
-                       html = artifact, hash = 'fixture', replace = false }) {
-  const events = [];
-  const registry = new Map();
-  let current = true;
-  let notify, prepared;
-  const result = await admit({
-    hostDocument: { querySelectorAll: () => policy ? [{ content: "frame-src 'none'" }] : [] },
-    entry: { windowId: 'frame', aggregateHash: 'fixture', permissionPrincipal: { artifactHash: hash } },
-    verifiedHtml: html, available, required, optional, remoteSources: [],
-    isCurrentSource: () => current,
-    runtime: {
-      sessionRegistry: {
-        register(id, entry) { events.push('register'); registry.set(id, entry); },
-        getEntryByWindowId: id => registry.get(id),
-        unregister(id) { events.push('unregister'); registry.delete(id); },
-      },
-      permissions: {
-        async admit(id, request) {
-          events.push('admit');
-          assert.equal(id, 'frame');
-          assert.deepEqual(request.required, []);
-          assert.deepEqual(request.optional, []);
-          if (replace) current = false;
-          return { status: 'admitted', domains: [] };
-        },
-        subscribeInvalidation(fn) {
-          events.push('subscribe');
-          notify = fn;
-          return () => events.push('unsubscribe');
-        },
-        isAdmissionCurrent: () => true,
-      },
-      destroyWindow(id) { assert.ok(registry.has(id)); events.push('destroy'); },
-    },
-    commit(srcdoc) {
-      events.push('commit');
-      assert.ok(registry.has('frame'));
-      prepared = srcdoc;
-    },
-    onRetire() { assert.equal(registry.size, 0); events.push('remove'); },
-  });
-  if (result.status === 'committed') await checkNamespace(prepared, available);
-  else assert.equal(prepared, undefined);
-  return { result, events, invalidate() { current = false; notify(); } };
 }
 
 async function checkNamespace(srcdoc, domains) {

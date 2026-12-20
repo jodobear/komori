@@ -20,7 +20,7 @@ from kwin import focus, owner, verify
 
 case = os.environ["CASE"]
 page = (
-    Path("transport.html" if case in ("transport", "nested") else "lab.html")
+    Path("transport.html" if case in ("transport", "nested", "transient") else "lab.html")
     .read_text()
     .replace(
         "__INPUT__", json.dumps(Path("input.html").read_text()).replace("<", "\\u003c")

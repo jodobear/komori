@@ -23,6 +23,12 @@ function bootstrap() {
         let storage;
         try { storage = localStorage.getItem("canary"); } catch (err) { storage = err.name; }
         if (e.data === "nested") document.body.append(document.createElement("iframe"));
+        if (e.data === "transient") {
+            const child = document.createElement("iframe");
+            document.body.append(child);
+            if (window.length !== 1) throw new Error("transient control failed");
+            child.remove();
+        }
         port1.postMessage({
             first, domains: Reflect.ownKeys(window.napplet), nostr: "nostr" in window,
             rtc: ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]

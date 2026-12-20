@@ -12,6 +12,25 @@ ci = runpy.run_path(str(DEV / "ci"))
 
 
 class Gate(unittest.TestCase):
+    def test_inspector_must_be_the_single_cargo_artifact(self):
+        select = runpy.run_path(str(DEV / "check-kehto"))["inspector"]
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            binary = target / "triple/debug/koodu"
+            stale = target / "debug/koodu"
+            for file in (binary, stale):
+                file.parent.mkdir(parents=True)
+                file.touch()
+            row = dict(reason="compiler-artifact", executable=str(binary),
+                       manifest_path=str(DEV.parent / "desktop/Cargo.toml"),
+                       target=dict(name="koodu", kind=["bin"]))
+            self.assertEqual(select([row], target), binary.resolve())
+            for records in ([], [row, row], [dict(row, executable=None)],
+                            [dict(row, manifest_path="other")], [dict(row, executable=__file__)],
+                            [dict(row, target=dict(name="other", kind=["bin"]))]):
+                with self.assertRaises(ValueError):
+                    select(records, target)
+
     def test_selection(self):
         workflow = (DEV.parent / ".github/workflows/grant-contract.yml").read_text()
         self.assertEqual(workflow.split("on:\n", 1)[1].split("permissions:", 1)[0], "  workflow_call:\n")
@@ -20,7 +39,7 @@ class Gate(unittest.TestCase):
             if "run: python3 dev/mutate-host.py " in line:
                 expected.extend(line.split("mutate-host.py ")[1].split())
         self.assertEqual(len(set(expected)), 17)
-        self.assertEqual(expected, ci["FAULTS"])
+        self.assertEqual(["late-disconnect-cancel", *expected], ci["FAULTS"])
 
     def test_missing_repeated_or_wrong_mutations(self):
         rows = [f"killed {name}: regression failed, clean control passed; evidence dir\n"
@@ -34,8 +53,8 @@ class Gate(unittest.TestCase):
     def test_native_focused_selection(self):
         names = [line.split()[-1] for line in (DEV / "check-u1").read_text().splitlines()
                  if line.startswith("dev/check test ")]
-        self.assertEqual(len(names), 9)
-        self.assertEqual(len(set(names)), 9)
+        self.assertEqual(len(names), 10)
+        self.assertEqual(len(set(names)), 10)
         other = (
             "Checker controls PASS: controls\n"
             "PASS: 32 case positives, 1639 trace negatives; checked\n"
@@ -43,6 +62,7 @@ class Gate(unittest.TestCase):
             "PASS conflicting-ranks: sealed\n"
             "PASS offline E5 correlation and binding checked\n"
         ) * 2 + (
+            "Native frame controls passed\n"
             "Passed 59, ignored 0\n"
             "rust matched 1927 histories, 7745 steps\n"
             "14 negative controls rejected, restored history passed\n"
@@ -58,6 +78,11 @@ class Gate(unittest.TestCase):
             ci["validate"]("native", other + "".join(f"Passed {name}\n" for name in selected) + extra)
 
         check(names)
+        with self.assertRaises(ValueError):
+            ci["validate"]("native", other.replace("Native frame controls passed\n", "")
+                           + "".join(f"Passed {name}\n" for name in names))
+        with self.assertRaises(ValueError):
+            check(names, "Native frame controls passed\n")
         for name in names:
             rest = [n for n in names if n != name]
             for fault, selected in (("missing", rest), ("substitution", rest + ["unrelated"]),

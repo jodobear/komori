@@ -1,6 +1,6 @@
 # First headless caller contract
 
-H1, private Koodu issue #1. Contract for scripted host and future extensions.
+This contract covers the scripted host and its future extensions.
 [Host replay](host-replay.md#limits-and-remaining-work) owns tested scope and gaps.
 [Grant acceptance](grant-acceptance.md) owns existing E5 scenario and literal
 trace expectations. Preserve checker, controls and CI unchanged. This contract

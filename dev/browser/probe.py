@@ -16,6 +16,8 @@ from gi.repository import GLib, Gtk, WebKit
 loop = GLib.MainLoop()
 win = Gtk.Window(title="Koodu")
 session = WebKit.NetworkSession.new_ephemeral()
+if os.path.isfile("/lab/frames.so"):
+    WebKit.WebContext.get_default().set_web_process_extensions_directory("/lab")
 view = WebKit.WebView(network_session=session)
 settings = view.get_settings()
 settings.set_enable_webrtc(False)

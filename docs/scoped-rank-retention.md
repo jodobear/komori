@@ -1,8 +1,6 @@
 # Scoped rank and retention acceptance
 
-Phase H, issue #1. Local slice from master c4c1294c3d95e0b5b3b2b480ca991d915b669282.
-
-Before implementation, acceptance requires public Host handles, original Alice/kind-0
+The scripted retention tests require public Host handles, original Alice/kind-0
 filter and SDK verified signed inputs. Preserve E5, checker files, fixture seals,
 SDK pin and lock. Trusted setup alone chooses per-grant event budget 1..8;
 existing bind keeps default 8. Invalid budget allocates no grant.

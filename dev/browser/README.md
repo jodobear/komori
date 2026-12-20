@@ -3,7 +3,9 @@
 Run on Debian 13 amd64 with unprivileged namespaces, bubblewrap, dbus-daemon,
 kwin-wayland, python3-dbus, python3-gi, gir1.2-gtk-4.0 and gir1.2-webkit-6.0.
 For separately unpacked matching WebKit, JavaScriptCore and Soup typelibs,
-set GI_TYPELIB_PATH to their single directory. Start at repository root with
+set GI_TYPELIB_PATH to their single directory. Web transport trials also
+need a C compiler, pkg-config and matching WebKitGTK 6 development files
+(`webkitgtk-web-process-extension-6.0`). Start at repository root with
 [locked dependencies](../../docs/TESTING.md#local-checks) cached.
 
 ```sh
@@ -26,6 +28,7 @@ scripts separately. Missing isolation or missing evidence blocks the trial.
 | changed, required | Admission refuses bytes or shell. Only control scripts run |
 | transport | One source-checked handoff, one reply on the transferred port, explicit close, frame removed |
 | nested | Same exchange with a real child context. Detect one child, reject, close and remove. **Counterexample to prevention** |
+| transient | One native extra window, removed before the parent observes the reply. **Counterexample to sampling** |
 | ports | Three peers answer once. Closed and silent peers give no further reply or event over three seconds. Live control answers again |
 | death | Terminate sole renderer via pidfd with pending work. Require GTK termination signal and clean client exit |
 | suspend | Observe stopped renderer via procfs. Issue both quit requests before resuming it |
@@ -64,6 +67,24 @@ With the same policy, adding a blank iframe creates a child context.
 The parent observes it at the next reply, after creation. A passing
 `nested` trial preserves this failure. Keep arbitrary builds disabled.
 Event-time checks cannot exclude transient children.
+
+## Native frame controls
+
+Run `python3 -B dev/browser/trial.py` separately with `transport`, `nested`
+and `transient`. Each builds [a test extension](frames.c) from source and
+mounts it read-only in the isolated session. Replay with the same compiler
+and libraries. The receipt binds the module, sources and log.
+[Offline challenges](test_frames.py) run in local CI. They check the parser
+only. Run the real display controls after observer or engine changes.
+
+The default script world's window-object-cleared signal identifies native
+windows in one page. Require two distinct frame IDs for transport and a
+third in both child controls. Require matching wrapper releases. Infer topology
+from the fixed fixture, since these events supply no parent ID. The transient
+child is created and removed before the reply. Parent counts zero. A native
+positive refutes prevention even then. Script-world observation may affect
+timing. A missing notification cannot exclude allocation. Wrapper release
+alone establishes neither core frame destruction nor application-owned cleanup.
 
 ## Limits
 

@@ -31,10 +31,24 @@ Set KEHTO_WEB to the repository root. No package installation or network needed.
 Run separately from local CI. No source tree means this comparison is unavailable.
 
 ```sh
-node dev/kehto/reference.mjs "$KEHTO_WEB"
+dev/check-kehto "$KEHTO_WEB"
 ```
 
-Require nine passes, no skips and zero exit. The [loader](../dev/kehto/source.mjs)
+Use the [desktop build prerequisites](../desktop/README.md) and a dedicated
+absolute CARGO_TARGET_DIR. [The gate](../dev/check-kehto) verifies frozen fixture
+digests, requires nine named passes without skips and builds the locked inspector.
+[Four comparisons](../dev/kehto/compare.mjs) use the same manifest declarations
+and exact HTML on both sides. The Rust CLI verifies the signature. Kehto receives
+the artifact as a trusted host input. Compare only refusal before assignment or
+eligibility with no domains. No author code runs.
+
+The [registry trial](../dev/kehto/registry.mjs) additionally pins the real session
+registry and holds the permission decision. It checks active, replaced and
+cancelled lifecycles with a sibling. A successful replay **reproduces a cleanup
+failure** in the comparison target. On a new pin, review changed behavior before
+updating the expected trace. See [reference limits](KEHTO.md#conformance-design).
+
+For the nine namespace cases, run `node dev/kehto/reference.mjs "$KEHTO_WEB"`. The [loader](../dev/kehto/source.mjs)
 checks ten source digests before importing stripped copies in a temporary
 directory. A changed input must fail with `Kehto input changed`. Review upstream
 changes against [pinned contracts](PROTOCOL.md) before replacing any digest.
@@ -47,14 +61,14 @@ transport, enforcement or the full Kehto runtime are under test.
 
 ## Before pushing
 
-Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. The native log must contain each of the nine required focused passes exactly once. Challenge substitutions and duplicates with `python3 -B dev/test_ci.py`. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.
+Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. The native log must contain each of the ten required focused passes exactly once. Challenge substitutions and duplicates with `python3 -B dev/test_ci.py`. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.
 
 ```sh
 env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked --manifest-path desktop/Cargo.toml
 dev/ci
 ```
 
-The gate runs release fixtures, both U1 selections, desktop checks and the 17 [workflow](../.github/workflows/grant-contract.yml) mutations. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Koodu package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
+The gate runs release fixtures, both U1 selections, desktop checks and the 17 [workflow](../.github/workflows/grant-contract.yml) mutations plus a local session teardown mutation. Removing cancellation before disconnect must reverse the observed order and fail the replacement test. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Koodu package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
 
 Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the four logs and commit marker. Use `dev/ci --verify DIRECTORY` on the same clean revision to reject incomplete or changed records. This checks consistency only. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
 

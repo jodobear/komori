@@ -327,3 +327,100 @@ fn cancellation_crossing_deadline_blocks_held_delivery() {
         }
     }
 }
+
+/// All 24 orderings of replacement, a queued read, held delivery and a sibling.
+/// Same signed build and source on reopen. Only the binding distinguishes them.
+#[test]
+fn replacement_isolates_old_callbacks_in_every_order() {
+    let mut histories = 0;
+    for replace in 0..4 {
+        for queued in 0..4 {
+            for held in 0..4 {
+                if replace == queued || queued == held || held == replace {
+                    continue;
+                }
+                check_replacement(replace, queued, held);
+                histories += 1;
+            }
+        }
+    }
+    assert_eq!(histories, 24);
+}
+
+fn check_replacement(replace: usize, queued: usize, held: usize) {
+    let high = event("HIGH_42");
+    let low = event("OLD_41");
+    let (mut s, _) = start();
+    let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let trace = |name| {
+        let events = Rc::clone(&events);
+        move || events.borrow_mut().push(name)
+    };
+    let a = s.open(build(), trace("close")).unwrap();
+    let b = s.open(build(), || {}).unwrap();
+    let ga = allow(&mut s, &a, A, 900);
+    let gb = allow(&mut s, &b, B, 900);
+    let old = s.begin_with_cancel(&ga, trace("cancel")).unwrap();
+    let sibling = s.begin(&gb).unwrap();
+    let mut ready = s.commit(&old, &high, 100).unwrap();
+    let mut fresh = None;
+    for step in 0..4 {
+        if step == replace {
+            s.close(&a).unwrap();
+            let next = s.open(build(), trace("fresh close")).unwrap();
+            let grant = allow(&mut s, &next, A, 900);
+            assert!(s.profile(&grant).unwrap().is_none());
+            let read = s.begin(&grant).unwrap();
+            let reply = s.commit(&read, &high, 100).unwrap().unwrap();
+            fresh = Some((grant, reply));
+            assert_eq!(s.close(&a), Err(Error::Revoked));
+        } else if step == queued {
+            let effect = s.effect(&old).map(|scope| scope.source());
+            assert_eq!(
+                effect,
+                if queued < replace {
+                    Ok(A)
+                } else {
+                    Err(Error::Revoked)
+                }
+            );
+            let committed = s.commit(&old, &low, 100).map(|v| v.is_some());
+            assert_eq!(
+                committed,
+                if queued < replace {
+                    Ok(false)
+                } else {
+                    Err(Error::Revoked)
+                }
+            );
+        } else if step == held {
+            let result = s.deliver(ready.take().unwrap()).map(|p| p.source);
+            assert_eq!(
+                result,
+                if held < replace {
+                    Ok(A.to_owned())
+                } else {
+                    Err(Error::Revoked)
+                }
+            );
+        } else {
+            let reply = s.commit(&sibling, &low, 100).unwrap().unwrap();
+            assert_eq!(s.deliver(reply).unwrap().source, B);
+        }
+        let expected: &[&str] = if step >= replace {
+            &["cancel", "close"]
+        } else {
+            &[]
+        };
+        assert_eq!(&**events.borrow(), expected);
+    }
+    let (grant, reply) = fresh.unwrap();
+    assert_eq!(
+        s.deliver(reply).unwrap(),
+        s.profile(&grant).unwrap().unwrap()
+    );
+    assert_eq!(s.profile(&gb).unwrap().unwrap().source, B);
+    s.stop();
+    s.stop();
+    assert_eq!(&**events.borrow(), &["cancel", "close", "fresh close"]);
+}
