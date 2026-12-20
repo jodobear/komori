@@ -53,8 +53,15 @@ def validate(name, log):
         counts = re.findall(r"^Ran (\d+) tests in .+$", log, re.M)
         if len(counts) != 1 or int(counts[0]) < 14:
             raise ValueError("incomplete release suite")
+    controls = [
+        (1, r"Native frame controls passed"),
+        (2, r"Checker controls PASS: 1 positive, 32 negative\. .+"),
+        (2, r"PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; .+"),
+    ]
     expected = {
-        "native": [(1, r"Native frame controls passed"), (2, r"Checker controls PASS: .+"), (2, r"PASS: [1-9]\d* case positives, [1-9]\d* trace negatives;.+"),
+        "gate": [(1, r"Ran 8 tests in .+"), (1, "OK")],
+        "controls": controls,
+        "native": [*controls,
                    (1, r"Passed [1-9]\d*, ignored 0"), (1, r"rust matched [1-9]\d* histories, [1-9]\d* steps"),
                    (2, r"PASS e5-runtime: .+"), (2, r"PASS conflicting-ranks: .+"),
                    (2, r"PASS offline E5 correlation and binding.+"),
@@ -97,7 +104,7 @@ def revision():
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 
 
-STAGES = ("release", "native", "desktop", "mutations")
+STAGES = ("gate", "release", "native", "desktop", "mutations")
 
 
 def manifest(head, hashes):
@@ -132,8 +139,9 @@ def main():
         verify(Path(sys.argv[2]), head)
         print(f"Verified saved local CI logs for {head}")
         return
-    if len(sys.argv) != 1:
-        raise SystemExit("usage: dev/ci [--verify DIRECTORY]")
+    controls_only = sys.argv[1:] == ["--controls"]
+    if len(sys.argv) != 1 and not controls_only:
+        raise SystemExit("usage: dev/ci [--controls | --verify DIRECTORY]")
     dest = Path(tempfile.mkdtemp(prefix="koodu-ci-"))
     print(f"Checking {head}  {dest}", flush=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR", dest / "targets"))
@@ -144,8 +152,15 @@ def main():
                CARGO_TERM_VERBOSE="false", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
     env.pop("KOODU_MUTATION_ROOT", None)
     env.setdefault("CARGO_BUILD_JOBS", "2")
-    subprocess.run(["python3", "-B", "dev/test_ci.py"], check=True, env=env)
-    hashes = {}
+    gate = stage(dest, "gate", [sys.executable, "-B", "dev/test_ci.py"], env)
+    if controls_only:
+        stage(dest, "controls", ["bash", "dev/check-u1", "controls"], env)
+        if revision() != head:
+            raise SystemExit("checkout changed during controls")
+        print((dest / "controls.log").read_text(), end="")
+        print(f"Synthetic controls passed {head}. Full CI not run.")
+        return
+    hashes = {"gate": gate}
     for name, command in [
         ("release", ["env", "-u", "CARGO_NET_OFFLINE", "python3", "-B", "dev/test-release.py"]),
         ("native", ["dev/check-u1"]),

@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import runpy
+import sys
 import tempfile
 import unittest
 
@@ -50,14 +51,32 @@ class Gate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check("mutations", "".join(bad))
 
+    def test_controls_are_complete_without_native_credit(self):
+        check = ci["validate"]
+        rows = ["Native frame controls passed",
+                "Checker controls PASS: 1 positive, 32 negative. Coverage gap",
+                "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; checked"]
+        complete = rows + rows[1:]
+        log = "\n".join(complete)
+        check("controls", log)
+        with self.assertRaises(ValueError):
+            check("native", log)
+        for row in rows:
+            for altered in (log.replace(row, "", 1), log + "\n" + row):
+                with self.assertRaises(ValueError):
+                    check("controls", altered)
+        for bad in ("", log.replace("1639", "0"), log + "\nFAILED"):
+            with self.assertRaises(ValueError):
+                check("controls", bad)
+
     def test_native_focused_selection(self):
         names = [line.split()[-1] for line in (DEV / "check-u1").read_text().splitlines()
                  if line.startswith("dev/check test ")]
         self.assertEqual(len(names), 10)
         self.assertEqual(len(set(names)), 10)
         other = (
-            "Checker controls PASS: controls\n"
-            "PASS: 32 case positives, 1639 trace negatives; checked\n"
+            "Checker controls PASS: 1 positive, 32 negative. Coverage gap\n"
+            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; checked\n"
             "PASS e5-runtime: sealed\n"
             "PASS conflicting-ranks: sealed\n"
             "PASS offline E5 correlation and binding checked\n"
@@ -97,7 +116,11 @@ class Gate(unittest.TestCase):
             check(names, f"test {names[0]} ... ignored\n")
 
     def test_no_empty_stages_or_skips(self):
-        for name in ("native", "release", "desktop", "mutations"):
+        ci["validate"]("gate", "Ran 8 tests in 1s\nOK")
+        for bad in ("Ran 7 tests in 1s\nOK", "Ran 8 tests in 1s\nOK (skipped=1)"):
+            with self.assertRaises(ValueError):
+                ci["validate"]("gate", bad)
+        for name in ("gate", "controls", "native", "release", "desktop", "mutations"):
             with self.assertRaises(ValueError):
                 ci["validate"](name, "")
         for bad in ("Ran 1 tests in 1s\nOK", "Ran 0 tests in 1s\nOK", "Ran 14 tests in 1s\nOK (skipped=1)"):
@@ -109,7 +132,7 @@ class Gate(unittest.TestCase):
             dest = Path(tmp)
             head = "a" * 40
             hashes = {}
-            for name in ("release", "native", "desktop", "mutations"):
+            for name in ("gate", "release", "native", "desktop", "mutations"):
                 log = dest / f"{name}.log"
                 log.write_text(name)
                 hashes[name] = hashlib.sha256(log.read_bytes()).hexdigest()
@@ -132,9 +155,11 @@ class Gate(unittest.TestCase):
 
     def test_late_failure_keeps_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                ci["stage"](Path(tmp), "release", ["sh", "-c",
-                    "printf 'Ran 14 tests in 1s\\nOK\\n'; exit 67"], {})
+            with (self.assertRaisesRegex(SystemExit, "exit 67"),
+                  contextlib.redirect_stdout(io.StringIO()),
+                  contextlib.redirect_stderr(io.StringIO())):
+                ci["stage"](Path(tmp), "release", [sys.executable, "-c",
+                    "print('Ran 14 tests in 1s\\nOK'); raise SystemExit(67)"], {})
             self.assertIn("OK", (Path(tmp) / "release.log").read_text())
 
 

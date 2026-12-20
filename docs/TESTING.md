@@ -70,7 +70,24 @@ dev/ci
 
 The gate runs release fixtures, both U1 selections, desktop checks and the 17 [workflow](../.github/workflows/grant-contract.yml) mutations plus a local session teardown mutation. Removing cancellation before disconnect must reverse the observed order and fail the replacement test. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Koodu package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
 
-Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the four logs and commit marker. Use `dev/ci --verify DIRECTORY` on the same clean revision to reject incomplete or changed records. This checks consistency only. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
+Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the gate, release, native, desktop and mutation logs plus the commit marker. Verify older receipts with their original checkout. Use `dev/ci --verify DIRECTORY` on the same clean revision to reject incomplete or changed records. This checks consistency only. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
+
+## Fleet controls
+
+Run `dev/ci --controls` locally with Bash, Git and Python 3. The same selection
+runs on Fleet. It checks the CI harness, frame parser, grant and headless
+observers. It runs the last two under normal and optimized Python. A pass
+creates no full CI receipt. Rust, GTK, actual browser trials and mutations
+remain separate. Always run full local CI before pushing.
+
+Use [Fleet controls](../.github/workflows/fleet-controls.yml) only after
+repository-specific enrollment. Verify the private repo, trusted writers,
+workflows and exact master commit before dispatch. Only the owner may
+dispatch or rerun. Select master and provide the full reviewed SHA. Prefer
+`fleet-poi` with `poi-koodu`. If unavailable before dispatch, use `fleet-sam`
+with `sam-koodu` or run locally. Never retry a queued, failed or uncertain
+job on another host. Confirm the named worker, checkout SHA and completed
+controls in the job log. Skipped jobs provide no evidence. No hosted fallback.
 
 ## Independent acceptance
 
