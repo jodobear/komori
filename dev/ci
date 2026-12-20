@@ -53,15 +53,29 @@ def validate(name, log):
         counts = re.findall(r"^Ran (\d+) tests in .+$", log, re.M)
         if len(counts) != 1 or int(counts[0]) < 14:
             raise ValueError("incomplete release suite")
-    controls = [
-        (1, r"Native frame controls passed"),
-        (2, r"Checker controls PASS: 1 positive, 32 negative\. .+"),
-        (2, r"PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; .+"),
-    ]
+    if name == "gate":
+        summaries = re.findall(r"^(?:Ran |OK).*", log, re.M)
+        if (len(summaries) != 2 or not re.fullmatch(r"Ran 8 tests in .+", summaries[0])
+                or summaries[1] != "OK"):
+            raise ValueError("incomplete or conflicting gate results")
+        return
+    if name in ("native", "controls"):
+        # Count all summaries, including contradictory rows and repeated modes.
+        summaries = [line for line in log.splitlines()
+                     if line.startswith(("Native frame controls", "Checker controls", "PASS:"))]
+        required = [
+            "Native frame controls passed",
+            *(f"Checker controls PASS: 1 positive, 32 negative. python-opt={i}" for i in (0, 1)),
+            *(f"PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt={i}" for i in (0, 1)),
+        ]
+        if len(summaries) != len(required) or any(
+                line != prefix and not line.startswith(prefix + " ")
+                for line, prefix in zip(summaries, required)):
+            raise ValueError("incomplete or conflicting control results")
+        if name == "controls":
+            return
     expected = {
-        "gate": [(1, r"Ran 8 tests in .+"), (1, "OK")],
-        "controls": controls,
-        "native": [*controls,
+        "native": [
                    (1, r"Passed [1-9]\d*, ignored 0"), (1, r"rust matched [1-9]\d* histories, [1-9]\d* steps"),
                    (2, r"PASS e5-runtime: .+"), (2, r"PASS conflicting-ranks: .+"),
                    (2, r"PASS offline E5 correlation and binding.+"),

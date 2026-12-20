@@ -53,11 +53,14 @@ class Gate(unittest.TestCase):
 
     def test_controls_are_complete_without_native_credit(self):
         check = ci["validate"]
-        rows = ["Native frame controls passed",
-                "Checker controls PASS: 1 positive, 32 negative. Coverage gap",
-                "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; checked"]
-        complete = rows + rows[1:]
-        log = "\n".join(complete)
+        rows = [
+            "Native frame controls passed",
+            "Checker controls PASS: 1 positive, 32 negative. python-opt=0",
+            "Checker controls PASS: 1 positive, 32 negative. python-opt=1",
+            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt=0",
+            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt=1",
+        ]
+        log = "\n".join(rows)
         check("controls", log)
         with self.assertRaises(ValueError):
             check("native", log)
@@ -65,7 +68,9 @@ class Gate(unittest.TestCase):
             for altered in (log.replace(row, "", 1), log + "\n" + row):
                 with self.assertRaises(ValueError):
                     check("controls", altered)
-        for bad in ("", log.replace("1639", "0"), log + "\nFAILED"):
+        for bad in ("", log.replace("1639", "0"), log + "\nFAILED",
+                    log + "\nPASS: 0 case positives, 0 trace negatives; 0 raw negatives; nothing",
+                    log.replace("python-opt=1", "python-opt=0")):
             with self.assertRaises(ValueError):
                 check("controls", bad)
 
@@ -75,13 +80,15 @@ class Gate(unittest.TestCase):
         self.assertEqual(len(names), 10)
         self.assertEqual(len(set(names)), 10)
         other = (
-            "Checker controls PASS: 1 positive, 32 negative. Coverage gap\n"
-            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; checked\n"
             "PASS e5-runtime: sealed\n"
             "PASS conflicting-ranks: sealed\n"
             "PASS offline E5 correlation and binding checked\n"
         ) * 2 + (
             "Native frame controls passed\n"
+            "Checker controls PASS: 1 positive, 32 negative. python-opt=0\n"
+            "Checker controls PASS: 1 positive, 32 negative. python-opt=1\n"
+            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt=0\n"
+            "PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; python-opt=1\n"
             "Passed 59, ignored 0\n"
             "rust matched 1927 histories, 7745 steps\n"
             "14 negative controls rejected, restored history passed\n"
@@ -117,7 +124,8 @@ class Gate(unittest.TestCase):
 
     def test_no_empty_stages_or_skips(self):
         ci["validate"]("gate", "Ran 8 tests in 1s\nOK")
-        for bad in ("Ran 7 tests in 1s\nOK", "Ran 8 tests in 1s\nOK (skipped=1)"):
+        for bad in ("Ran 7 tests in 1s\nOK", "Ran 8 tests in 1s\nOK (skipped=1)",
+                    "Ran 2 tests in 0.1s\nOK (skipped=1)\nRan 8 tests in 1s\nOK"):
             with self.assertRaises(ValueError):
                 ci["validate"]("gate", bad)
         for name in ("gate", "controls", "native", "release", "desktop", "mutations"):

@@ -413,7 +413,7 @@ def self_test(cases, legacy):
         fixture.unlink()
         rejects(lambda: load_inputs(directory))
     print(f'PASS: {positives} case positives, {negatives} trace negatives; '
-          f'{len(raw_bad)} raw negatives; CLI missing/corrupt evidence rejects. '
+          f'{len(raw_bad)} raw negatives; python-opt={sys.flags.optimize} CLI missing/corrupt evidence rejects. '
           'COVERAGE GAP: no product or adapter tested.')
 
 
