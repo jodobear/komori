@@ -39,4 +39,10 @@ dev/check-sdk "$SDK" "$pin"
 dev/check-sdk "$SDK" "$CANDIDATE"
 ```
 
+Default replay rejects any version change. If the reviewed SDK manifest changes its package version, use the following form for the candidate instead. Set `VERSION` independently from the reviewed diff. The runner permits exactly that SDK version with the local path. No other package or dependency changes are allowed.
+
+```sh
+dev/check-sdk "$SDK" "$CANDIDATE" --expect-sdk-version "$VERSION"
+```
+
 Check each [archived selection](host-replay.md#exact-sdk-downstream-replay) and nonzero host, coordinator and lifecycle runs. Check both E5 and conflicting-rank journals against their traces and verify lifecycle identity. Missing binding, lock drift or unequal inputs invalidate the result. Archive replay covers the scripted host only. Before adoption, separately test the ordinary Git dependency, lock and active CI references. Report differences through [the owning issue](../CONTRIBUTING.md#applecider-feedback).

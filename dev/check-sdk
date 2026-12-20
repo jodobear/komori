@@ -9,11 +9,16 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from sdk_replay_evidence import CASES, validate_case
+from sdk_replay_evidence import CASES, validate_case, verify_lock
 from host_binding import ROOT, tree_digest, native_target, metadata_command, metadata_env
 
-if len(sys.argv) != 3 or not re.fullmatch('[0-9a-f]{40}', sys.argv[2]):
-    raise SystemExit('usage: dev/check-sdk SDK_CHECKOUT FULL_SDK_SHA')
+expected_version = None
+if len(sys.argv) == 5 and sys.argv[3] == '--expect-sdk-version':
+    expected_version = sys.argv[4]
+elif len(sys.argv) != 3:
+    raise SystemExit('usage: dev/check-sdk SDK_CHECKOUT FULL_SDK_SHA [--expect-sdk-version VERSION]')
+if not re.fullmatch('[0-9a-f]{40}', sys.argv[2]):
+    raise SystemExit('expected a full SDK commit SHA')
 sdk_checkout = Path(sys.argv[1]).resolve()
 sdk_sha = sys.argv[2]
 target = native_target()
@@ -56,14 +61,15 @@ def command(args):
         raise SystemExit(f'failed: {args}; evidence {work}')
     return result.stdout
 command(['cargo','+1.100.1','generate-lockfile','--offline'])
-# Selection changes only the SDK source; all other locked versions must remain fixed.
+# Keep the committed lock immutable. Compare the archived path dependency exactly.
 import tomllib
 old=tomllib.loads((ROOT/'Cargo.lock').read_text())['package']
 new=tomllib.loads((app/'Cargo.lock').read_text())['package']
-def normalized(packages):
-    return [{k:v for k,v in p.items() if not (p['name']=='applecider' and k=='source')} for p in packages]
-if normalized(old) != normalized(new):
-    raise SystemExit(f'unexpected dependency drift; evidence {work}')
+candidate=tomllib.loads((sdk/'Cargo.toml').read_text())['package']
+try:
+    verify_lock(old, new, candidate, expected_version)
+except ValueError as error:
+    raise SystemExit(f'{error}; evidence {work}') from error
 metadata=command(metadata_command(target))
 (work/'metadata.json').write_text(metadata)
 output=command(['cargo','+1.100.1','test','--offline','--locked','--test','host','--target',target])
@@ -92,5 +98,5 @@ command(['python3','dev/run-lifecycle.py','--output',str(work/'lifecycle')])
 lifecycle_record=json.loads((work/'lifecycle/binding.json').read_text())
 if lifecycle_record['runtime_binding'] != expected:
     raise SystemExit('lifecycle archived source/SDK binding mismatch')
-(work/'summary.json').write_text(json.dumps({'context':context,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases,'lifecycle':lifecycle_record},indent=2)+'\n')
+(work/'summary.json').write_text(json.dumps({'context':context,'expected_sdk_version':expected_version,'host_tests_passed':int(match[1]),'runtime_binding':actual,'commands':records,'runtime_cases':runtime_cases,'lifecycle':lifecycle_record},indent=2)+'\n')
 print(f'PASS app {app_sha}, SDK {sdk_sha}, host tests {match[1]}, E5; conflicting-ranks; lifecycle; evidence {work}',flush=True)

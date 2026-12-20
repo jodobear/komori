@@ -9,6 +9,22 @@ from rank_evidence import host, correlate as correlate_ranks
 CASES = (('e5-runtime', 'e5', 'e5.json'),
          ('conflicting-ranks', 'ranks', 'conflicting-ranks.json'))
 
+
+def verify_lock(original, replay, candidate, expected_version=None):
+    """Only the archived SDK may change source and, by explicit request, version."""
+    packages = [p for p in original if p['name'] == 'applecider']
+    if len(packages) != 1 or not packages[0].get('source', '').startswith('git+'):
+        raise ValueError('expected a single locked Git SDK')
+    pinned = packages[0]
+    version = pinned['version'] if expected_version is None else expected_version
+    if candidate['name'] != 'applecider' or candidate['version'] != version:
+        raise ValueError(f"SDK version mismatch: expected {version}, archive has {candidate['version']}")
+    selected = dict(pinned, version=version)
+    del selected['source']
+    if replay != [selected if row is pinned else row for row in original]:
+        raise ValueError('unexpected dependency drift')
+
+
 def validate_case(directory, case, app, binary_root, expected):
     _, example, trace = next(row for row in CASES if row[0] == case)
     module, e5, fixtures = host.oracle(app)
