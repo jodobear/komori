@@ -12,6 +12,11 @@ use applecider::{
     streams::Capacity,
 };
 use futures_util::{SinkExt, StreamExt};
+use koodu::{
+    Error,
+    admission::Build,
+    sessions::{Grant, Port, Profile, Read, Sessions},
+};
 use serde_json::{Value, json};
 use std::{future::pending, net::SocketAddr, time::Duration};
 use tokio::{
@@ -74,18 +79,58 @@ async fn peer(listener: TcpListener, case: Case, ready: oneshot::Sender<()>) -> 
     ws
 }
 
+struct Target {
+    url: String,
+    filter: Filter,
+}
+
+fn approve(host: &mut Sessions, addr: SocketAddr) -> (Port, Grant) {
+    let build = Build::verify(
+        include_bytes!("../../admission/valid.json"),
+        include_bytes!("../../admission/index.html"),
+    )
+    .unwrap();
+    let port = host.open(build, || {}).unwrap();
+    let prompt = host
+        .prompt(
+            &port,
+            &format!("ws://{addr}/"),
+            ALICE,
+            Duration::from_secs(20),
+        )
+        .unwrap();
+    let grant = host.approve(prompt).unwrap();
+    (port, grant)
+}
+
+// Trusted native adapter. Check the destination against the active operation before I/O.
+fn target(host: &mut Sessions, op: &Read, requested: SocketAddr) -> Option<Target> {
+    let scope = host.effect(op).ok()?;
+    if scope.source() != format!("ws://{requested}/") {
+        return None;
+    }
+    Some(Target {
+        url: scope.source().into(),
+        filter: Filter {
+            authors: Some(vec![scope.author().into()]),
+            kinds: Some(vec![0]),
+            ..Default::default()
+        },
+    })
+}
+
+enum Outcome {
+    Accepted(Vec<u8>),
+    Lost,
+    NoResult,
+}
+
 async fn read(
     pool: &WebSocketPool,
-    approved: SocketAddr,
-    requested: SocketAddr,
+    Target { url, filter }: Target,
     case: Case,
     stop: impl Future<Output = ()>,
-) -> bool {
-    // A trusted test caller owns the destination policy. The SDK does not supply one.
-    if requested != approved {
-        return false;
-    }
-    let url = format!("ws://{requested}/");
+) -> Outcome {
     let relay = pool.relay(&url).unwrap();
     let mut store = EventStore::new().with_event_capacity(Capacity::new(1).unwrap());
     let bob: Event = serde_json::from_value(fixture("BOB_50")).unwrap();
@@ -105,11 +150,6 @@ async fn read(
         None
     };
     let revision = store.revision();
-    let filter = Filter {
-        authors: Some(vec![ALICE.into()]),
-        kinds: Some(vec![0]),
-        ..Default::default()
-    };
     let timeout = if case == Case::Timeout {
         Duration::from_secs(1)
     } else {
@@ -160,28 +200,97 @@ async fn read(
         assert!(store.seen_on(ID).is_none());
     }
     drop(watch);
-    true
+    if report.dropped != 0 {
+        return Outcome::Lost;
+    }
+    if let Some(event) = store.profile(ALICE).and_then(|s| s.current()) {
+        Outcome::Accepted(serde_json::to_vec(event.as_event()).unwrap())
+    } else {
+        Outcome::NoResult
+    }
 }
 
-async fn exchange(
+async fn finite(
+    host: &mut Sessions,
     pool: &WebSocketPool,
     case: Case,
-    ready: oneshot::Sender<()>,
-    stop: impl Future<Output = ()>,
+    denied: SocketAddr,
 ) -> Socket {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let (ws, started) = tokio::join!(
-        peer(listener, case, ready),
-        read(pool, addr, addr, case, stop)
+    let (port, grant) = approve(host, addr);
+    let op = host.begin(&grant).unwrap();
+    assert!(target(host, &op, denied).is_none());
+    let (tx, _rx) = oneshot::channel();
+    let approved = target(host, &op, addr).unwrap();
+    let (ws, outcome) = tokio::join!(
+        peer(listener, case, tx),
+        read(pool, approved, case, pending())
     );
-    assert!(started);
+    match outcome {
+        Outcome::Accepted(raw) => {
+            assert_eq!(case, Case::Allow);
+            let held = host.commit(&op, &raw, 50).unwrap().unwrap();
+            let expected = Profile {
+                id: ID.into(),
+                source: format!("ws://{addr}/"),
+            };
+            assert_eq!(host.deliver(held).unwrap(), expected);
+            assert_eq!(host.profile(&grant).unwrap(), Some(expected));
+            host.finish(op).unwrap();
+            println!("host delivered {ID} from {addr}");
+        }
+        Outcome::Lost => {
+            assert_eq!(case, Case::Full);
+            host.deny(&port).unwrap();
+            assert_eq!(host.profile(&grant), Err(Error::Revoked));
+            println!("host revoked on loss");
+        }
+        Outcome::NoResult => {
+            assert!(matches!(case, Case::Empty | Case::Invalid | Case::Timeout));
+            assert_eq!(host.profile(&grant).unwrap(), None);
+            host.finish(op).unwrap();
+        }
+    }
+    host.close(&port).unwrap();
+    assert_eq!(host.profile(&grant), Err(Error::Revoked));
     ws
 }
 
-async fn finite(pool: &WebSocketPool, case: Case) -> Socket {
-    let (tx, _rx) = oneshot::channel();
-    exchange(pool, case, tx, pending()).await
+async fn cancellation(
+    host: &mut Sessions,
+    pool: &WebSocketPool,
+    denied: SocketAddr,
+) -> [Socket; 2] {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (port, grant) = approve(host, addr);
+    let (ready, requested) = oneshot::channel();
+    let (cancel, cancelled) = oneshot::channel();
+    let op = host
+        .begin_with_cancel(&grant, move || {
+            let _ = cancel.send(());
+        })
+        .unwrap();
+    let approved = target(host, &op, addr).unwrap();
+    let (a, outcome, b) = tokio::join!(
+        peer(listener, Case::Cancel, ready),
+        read(pool, approved, Case::Cancel, async {
+            cancelled.await.unwrap()
+        }),
+        async {
+            requested.await.unwrap();
+            let sibling = finite(host, pool, Case::Allow, denied).await;
+            host.deny(&port).unwrap();
+            sibling
+        }
+    );
+    assert!(matches!(outcome, Outcome::NoResult));
+    assert_eq!(host.profile(&grant), Err(Error::Revoked));
+    assert!(target(host, &op, addr).is_none());
+    assert!(matches!(host.effect(&op), Err(Error::Revoked)));
+    host.close(&port).unwrap();
+    [a, b]
 }
 
 async fn disconnected(mut ws: Socket) {
@@ -212,17 +321,8 @@ async fn main() {
     denied.set_nonblocking(true).unwrap();
     let (pool, driver) = WebSocketPool::new(WebSocketRelayFactory, PoolConfig::default()).unwrap();
     let driver = tokio::spawn(driver);
-    let allowed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    assert!(
-        !read(
-            &pool,
-            allowed.local_addr().unwrap(),
-            denied.local_addr().unwrap(),
-            Case::Allow,
-            pending()
-        )
-        .await
-    );
+    let mut host = Sessions::default();
+    let refused = denied.local_addr().unwrap();
     let mut peers = vec![];
     for (case, name) in [
         (Case::Allow, "allow"),
@@ -231,23 +331,13 @@ async fn main() {
         (Case::Invalid, "invalid"),
         (Case::Timeout, "timeout"),
     ] {
-        peers.push(finite(&pool, case).await);
+        peers.push(finite(&mut host, &pool, case, refused).await);
         println!("passed {name}");
     }
-    let (ready, requested) = oneshot::channel();
-    let (cancel, cancelled) = oneshot::channel();
-    let (a, b) = tokio::join!(
-        exchange(&pool, Case::Cancel, ready, async {
-            cancelled.await.unwrap()
-        }),
-        async {
-            requested.await.unwrap();
-            let sibling = finite(&pool, Case::Allow).await;
-            cancel.send(()).unwrap();
-            sibling
-        }
-    );
-    peers.extend([a, b]);
+    peers.extend(cancellation(&mut host, &pool, refused).await);
+    assert!(host.is_empty());
+    host.stop();
+    println!("passed sessions");
     println!("passed cancel");
     assert!(pool.shutdown());
     assert!(!pool.shutdown());

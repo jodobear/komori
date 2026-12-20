@@ -35,3 +35,14 @@ report, exact event, revision and observed source independently.
 
 Keep this trial local. It cannot establish behavior under OS sleep, real
 relay latency, application grant revocation or browser isolation.
+
+## Koodu effects
+
+Also require a verified Koodu build, native prompt and finite approval per
+document. Check every requested destination against the active read scope
+before SDK work. After the signed reply require the exact event ID and
+source through Sessions::commit, deliver and profile. A reported drop must
+retire the grant without exposing a result. Keep one silent read open
+while a sibling delivers. Revoke the silent grant through Sessions, require
+the registered hook to cancel the SDK read and observe CLOSE. Require no
+retired profile, no surviving document and no ambient approval.
