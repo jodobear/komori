@@ -10,3 +10,5 @@ controls. Runtime slice does not establish all H1 cases or platform support.
 
 [Qt desktop panels](docs/desktop-panels.md) provides a trusted scripted host shell.
 See its independent runtime acceptance gates and platform limits.
+
+Release policy, candidate workflow and publication setup: [Releases](docs/RELEASING.md).
