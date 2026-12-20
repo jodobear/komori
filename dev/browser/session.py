@@ -79,12 +79,13 @@ def verify(pid):
 
 case = os.environ["CASE"]
 page = (
-    Path("lab.html")
+    Path("transport.html" if case in ("transport", "nested") else "lab.html")
     .read_text()
     .replace(
         "__INPUT__", json.dumps(Path("input.html").read_text()).replace("<", "\\u003c")
     )
     .replace("__LISTEN__", json.dumps(os.environ["DISABLE"] == "0"))
+    .replace("__CASE__", json.dumps(case))
     .replace("__PORTS__", json.dumps(case == "ports"))
 ).encode()
 hits, focus, port_times = [], [], []

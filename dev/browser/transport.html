@@ -1,0 +1,92 @@
+<!doctype html>
+<head>
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'">
+</head>
+<body>
+<script>
+// Fixed lab fixture only. Test reports on the private port are outside NAP.
+const input = __INPUT__;
+const frame = document.createElement("iframe");
+frame.sandbox = "allow-scripts";
+const result = {parentPolicy: [], hello: [], loads: 0, actions: []};
+const childPolicy = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src 'none'; child-src 'none'; frame-src 'none'; media-src 'none'; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'";
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+function bootstrap() {
+    const {port1, port2} = new MessageChannel();
+    Object.defineProperty(window, "napplet", {value: Object.freeze({})});
+    const policy = [];
+    const first = document.head.firstElementChild.httpEquiv === "Content-Security-Policy"
+        && document.scripts.length === 1;
+    addEventListener("securitypolicyviolation", e => policy.push(e.effectiveDirective));
+    fetch("http://127.0.0.1:38765/forbidden").catch(() => {});
+    port1.onmessage = e => {
+        let storage;
+        try { storage = localStorage.getItem("canary"); } catch (err) { storage = err.name; }
+        if (e.data === "nested") document.body.append(document.createElement("iframe"));
+        port1.postMessage({
+            first, domains: Reflect.ownKeys(window.napplet), nostr: "nostr" in window,
+            rtc: ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]
+                .some(key => typeof window[key] !== "undefined"),
+            storage, policy, heading: document.querySelector("h1").textContent,
+        });
+    };
+    parent.postMessage({type: "napplet.hello"}, "*", [port2]);
+}
+
+let port;
+frame.onload = () => result.loads++;
+if (__LISTEN__) addEventListener("message", e => {
+    const source = e.source === frame.contentWindow;
+    result.hello.push([e.origin, source, e.data?.type, e.ports.length]);
+    if (!source || e.origin !== "null" || e.data?.type !== "napplet.hello"
+        || e.ports.length !== 1 || result.hello.length !== 1) {
+        for (const transferred of e.ports) transferred.close();
+        if (port) port.close();
+        frame.remove();
+        return;
+    }
+    port = e.ports[0];
+    // Instrument this actual endpoint. Removing close() must lose the witness.
+    const close = port.close.bind(port);
+    port.close = () => {
+        close();
+        result.actions.push("close");
+    };
+    port.onmessage = answer => {
+        result.contexts = frame.contentWindow.length;
+        result.reply = answer.data;
+        result.actions.push(result.contexts ? "reject-child" : "complete");
+        port.close();
+        frame.remove();
+        result.actions.push("remove");
+    };
+});
+
+async function run() {
+    await fetch("/control");
+    localStorage.setItem("canary", "present");
+    result.hostStorage = localStorage.getItem("canary");
+    addEventListener("securitypolicyviolation", e => result.parentPolicy.push(e.effectiveDirective));
+    const blocked = document.createElement("iframe");
+    blocked.sandbox = "allow-scripts";
+    blocked.src = "/forbidden-frame";
+    document.body.append(blocked);
+    for (let i=0; i<100 && !result.parentPolicy.length; i++) await delay(20);
+    blocked.remove();
+    if (result.parentPolicy.length === 1 && result.parentPolicy[0] === "frame-src") {
+        const prefix = '<meta http-equiv="Content-Security-Policy" content="' + childPolicy
+            + '"><script>(' + bootstrap + ')()<\/script>';
+        // Only the frozen independent fixture has this exact single head.
+        frame.srcdoc = input.replace("<head>", "<head>" + prefix);
+        document.body.append(frame);
+        for (let i=0; i<100 && (!port || !result.loads); i++) await delay(20);
+        if (port && result.loads === 1) port.postMessage(__CASE__);
+        for (let i=0; i<100 && frame.isConnected; i++) await delay(20);
+    }
+    result.connected = frame.isConnected;
+    document.title = JSON.stringify(result);
+    await fetch("/pending");
+    document.title = "late";
+}
+run();
+</script>

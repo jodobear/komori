@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "dev"))
 from boundaries import current
 
 ADMIT = ROOT / "dev/admission"
+WEB = ("transport", "nested")
 CASES = (
     "valid",
     "optional",
@@ -27,6 +28,7 @@ CASES = (
     "quit",
     "close",
     "interrupt",
+    *WEB,
 )
 
 
@@ -44,6 +46,8 @@ def launch(case, disable, saved=None):
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
     name = case if case in CASES[:4] else "valid"
+    if case in WEB:
+        name = "independent"
     verdict = sp.check_output(
         ["python3", "-B", ADMIT / "check.py", name], cwd=ROOT, text=True
     ).strip()
@@ -53,6 +57,8 @@ def launch(case, disable, saved=None):
     ):
         raise ValueError(verdict)
     artifact = ADMIT / ("changed.html" if name == "changed" else "index.html")
+    if case in WEB:
+        artifact = ADMIT / "independent.html"
     manifest = ADMIT / ("valid.json" if name == "changed" else name + ".json")
     body = artifact.read_bytes() if allow else b""
     if (
@@ -126,7 +132,8 @@ def launch(case, disable, saved=None):
     ]:
         keep(n, (line + "\n").encode())
         args += ["--ro-bind", str(directory / n), "/etc/" + n]
-    files = [HERE / n for n in ("dbus.conf", "session.py", "probe.py", "lab.html")]
+    page = "transport.html" if case in WEB else "lab.html"
+    files = [HERE / n for n in ("dbus.conf", "session.py", "probe.py", page)]
     files.append(directory / "input.html")
     for path in files:
         args += ["--ro-bind", str(path), "/lab/" + path.name]
@@ -241,6 +248,8 @@ def launch(case, disable, saved=None):
     check(case, records[0])
     if case == "ports":
         challenge(records[0])
+    if case in WEB:
+        challenge_web(case, records[0])
 
 
 def check(case, record):
@@ -251,39 +260,12 @@ def check(case, record):
     pids = [record[k] for k in ("kwin", "client", "renderer")]
     if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != 3:
         raise ValueError("ambiguous process")
-    expected = ["before", "SecurityError"]
-    if case not in ("changed", "required"):
-        expected.append("KOODU_FIRST")
-    expected.append("after")
-    messages = record["observed"]["messages"]
-    if (
-        type(messages) is not list
-        or messages.count("connect-src") != 1
-        or [x for x in messages if x != "connect-src"] != expected
-    ):
-        raise ValueError("first script or execution witness missing or unexpected")
-    ports = None
     hits = [["/start", None], ["/control", "control=1"]]
     times = record["port_times"]
-    if case == "ports":
-        ports = {
-            "replies": [[1], [1], [1, 2]],
-            "events": [],
-            "controls": [
-                [i, event] for i in range(3) for event in ("close", "messageerror")
-            ],
-        }
-        hits.extend([["/armed", "control=1"], ["/observed", "control=1"]])
-        if (
-            len(times) != 2
-            or any(type(t) is not int or t <= 0 for t in times)
-            or times[1] - times[0] < 3_000_000_000
-        ):
-            raise ValueError("incomplete port observation interval")
-    elif times != []:
-        raise ValueError("unexpected port times")
-    if not exact(record["observed"]["result"], ports):
-        raise ValueError("port behavior or listeners changed")
+    if case in WEB:
+        check_web(case, record)
+    else:
+        check_lab(case, record, hits, times)
     if record["hits"] != hits + [["/pending", "control=1"]]:
         raise ValueError("unexpected network or cookie observations")
     samples = {"death": 3, "suspend": 5}.get(case, 4)
@@ -317,6 +299,95 @@ def check(case, record):
         or record["pending_disconnected"] is not True
     ):
         raise ValueError("teardown")
+
+
+def check_lab(case, record, hits, times):
+    expected = ["before", "SecurityError"]
+    if case not in ("changed", "required"):
+        expected.append("KOODU_FIRST")
+    expected.append("after")
+    messages = record["observed"]["messages"]
+    if (
+        type(messages) is not list
+        or messages.count("connect-src") != 1
+        or [x for x in messages if x != "connect-src"] != expected
+    ):
+        raise ValueError("first script or execution witness missing or unexpected")
+    ports = None
+    if case == "ports":
+        ports = {
+            "replies": [[1], [1], [1, 2]],
+            "events": [],
+            "controls": [
+                [i, event] for i in range(3) for event in ("close", "messageerror")
+            ],
+        }
+        hits.extend([["/armed", "control=1"], ["/observed", "control=1"]])
+        if (
+            len(times) != 2
+            or any(type(t) is not int or t <= 0 for t in times)
+            or times[1] - times[0] < 3_000_000_000
+        ):
+            raise ValueError("incomplete port observation interval")
+    elif times != []:
+        raise ValueError("unexpected port times")
+    if not exact(record["observed"]["result"], ports):
+        raise ValueError("port behavior or listeners changed")
+
+
+def check_web(case, record):
+    nested = case == "nested"
+    expected = {
+        "parentPolicy": ["frame-src"],
+        "hostStorage": "present",
+        "loads": 1,
+        "hello": [["null", True, "napplet.hello", 1]],
+        "reply": {
+            "first": True,
+            "domains": [],
+            "nostr": False,
+            "rtc": False,
+            "storage": "SecurityError",
+            "policy": ["connect-src"],
+            "heading": "Conformant napplet fixture",
+        },
+        "contexts": int(nested),
+        "actions": ["reject-child" if nested else "complete", "close", "remove"],
+        "connected": False,
+    }
+    if record["port_times"] != [] or not exact(record["observed"], expected):
+        raise ValueError("transport or containment observation mismatch")
+
+
+def challenge_web(case, record):
+    observation = record["observed"]
+    for change in (
+        {"parentPolicy": []},
+        {"hello": [["null", False, "napplet.hello", 1]]},
+        {"hello": observation["hello"] * 2},
+        {"reply": None},
+        {"reply": dict(observation["reply"], rtc=True)},
+        {"reply": dict(observation["reply"], storage="present")},
+        {"contexts": 1 - observation["contexts"]},
+        {"actions": [observation["actions"][0], "remove"]},
+        {"connected": True},
+    ):
+        try:
+            check(case, dict(record, observed=dict(observation, **change)))
+        except ValueError as error:
+            if str(error) != "transport or containment observation mismatch":
+                raise
+        else:
+            raise AssertionError(f"accepted altered observation {change}")
+    try:
+        check(case, dict(record, hits=record["hits"] + [["/forbidden", None]]))
+    except ValueError as error:
+        if str(error) != "unexpected network or cookie observations":
+            raise
+    else:
+        raise AssertionError("accepted forbidden GET")
+    check(case, record)
+    print("10 altered records rejected, intact web trial restored")
 
 
 def challenge(record):
