@@ -16,6 +16,7 @@ const AUTHOR: &str = "385c3a6ec0b9d57a4330dbd6284989be5bd00e41c535f9ca39b6ae7c52
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Verb {
     Approve,
+    ApproveExpiring,
     Deny,
     Suspend,
     Reconnect,
@@ -37,6 +38,7 @@ fn parse(line: &[u8]) -> Result<Command, &'static str> {
     }
     for (name, verb) in [
         ("approve", Verb::Approve),
+        ("approve-expiring", Verb::ApproveExpiring),
         ("deny", Verb::Deny),
         ("suspend", Verb::Suspend),
         ("reconnect", Verb::Reconnect),
@@ -98,6 +100,7 @@ struct Owner {
     now: Duration,
     stopped: bool,
     fixtures: Value,
+    last_expired: bool,
 }
 impl Owner {
     fn new() -> Self {
@@ -116,6 +119,7 @@ impl Owner {
             ack: 0,
             now: Duration::ZERO,
             stopped: false,
+            last_expired: false,
             fixtures: serde_json::from_str(include_str!("../../dev/headless/signed-fixtures.json"))
                 .expect("sealed fixtures"),
         }
@@ -127,9 +131,22 @@ impl Owner {
             .map(|e| self.coordinator.phase(e).expect("registered"));
         self.coordinator.advance(now)?;
         self.now = now;
-        Ok(self.endpoints.iter().enumerate().any(|(i, e)| {
-            before[i] != Phase::TimedOut && self.coordinator.phase(e) == Ok(Phase::TimedOut)
-        }))
+        self.last_expired = false;
+        let mut changed = false;
+        for (i, e) in self.endpoints.iter().enumerate() {
+            let phase = self.coordinator.phase(e)?;
+            if phase == Phase::Expired {
+                self.sources[i] = None;
+                if before[i] != Phase::Expired {
+                    self.last_expired = true;
+                    changed = true;
+                }
+            }
+            if phase == Phase::TimedOut && before[i] != Phase::TimedOut {
+                changed = true;
+            }
+        }
+        Ok(changed)
     }
     fn stop(&mut self) {
         self.coordinator.stop();
@@ -182,21 +199,25 @@ impl Owner {
         clock: impl Fn() -> Duration,
     ) -> Result<Vec<Value>, String> {
         let i = command.slot;
-        let endpoint = &self.endpoints[i];
+        let endpoint = self.endpoints[i].clone();
         let result: Result<(), Error> = match command.verb {
             Verb::Approve => self.coordinator.decide(
-                endpoint,
+                &endpoint,
                 Decision::Allow {
                     source: format!("wss://r{}.example/", i + 1),
                     author: AUTHOR.into(),
                 },
             ),
+            Verb::ApproveExpiring => self.coordinator.approve_until(
+                &endpoint,
+                &format!("wss://r{}.example/", i + 1),
+                AUTHOR,
+                self.now
+                    .checked_add(Duration::from_secs(1))
+                    .ok_or("Capacity")?,
+            ),
             Verb::Reconnect => {
-                let endpoint = endpoint.clone();
-                self.now = clock();
-                self.coordinator
-                    .advance(self.now)
-                    .map_err(|e| e.to_string())?;
+                self.advance(clock()).map_err(|e| e.to_string())?;
                 let admission = self
                     .coordinator
                     .command(&endpoint, CallerCommand::Reconnect);
@@ -224,7 +245,7 @@ impl Owner {
             Verb::Next => {
                 let snapshot = self
                     .coordinator
-                    .snapshot(endpoint)
+                    .snapshot(&endpoint)
                     .map_err(|e| e.to_string())?
                     .ok_or("Revoked")?;
                 if let Some(error) = snapshot.terminal {
@@ -243,10 +264,7 @@ impl Owner {
                     .send(Frame::new(&bytes).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
                 source.fixture += 1;
-                self.now = clock();
-                self.coordinator
-                    .advance(self.now)
-                    .map_err(|e| e.to_string())?;
+                self.advance(clock()).map_err(|e| e.to_string())?;
                 Ok(())
             }
             _ => Ok(()),
@@ -256,7 +274,7 @@ impl Owner {
         if command.verb == Verb::Next {
             while let Some(envelope) = self
                 .coordinator
-                .take_delivery(endpoint)
+                .take_delivery(&endpoint)
                 .map_err(|e| e.to_string())?
             {
                 let id = self
@@ -424,7 +442,12 @@ fn run(owner: &mut Owner) -> io::Result<i32> {
                     final_at = Some(Instant::now());
                 }
             } else if owner.advance(start.elapsed()).map_err(io::Error::other)? {
-                output.push(owner.record("timeout", None, None, vec![]))?;
+                let event = if owner.last_expired {
+                    "expired"
+                } else {
+                    "timeout"
+                };
+                output.push(owner.record(event, None, None, vec![]))?;
             }
         }
         std::thread::sleep(Duration::from_millis(2));

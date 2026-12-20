@@ -120,7 +120,7 @@ void validate(const QJsonObject &o) {
         require(panels[slot].isObject(), "panel object required"); auto p = panels[slot].toObject();
         keys(p, {"phase","approved","incarnation","snapshot"}); boolean(p["approved"]); nullableText(p["incarnation"]);
         auto phase = text(p["phase"]);
-        require(QStringList({"waiting","approved","active","suspended","denied","closed","stopped","timed_out"}).contains(phase), "unknown phase");
+        require(QStringList({"waiting","approved","active","suspended","denied","closed","stopped","timed_out","expired"}).contains(phase), "unknown phase");
         if (!p["incarnation"].isNull()) require(QRegularExpression("^" + slot + "[1-9][0-9]*$").match(text(p["incarnation"])).hasMatch(), "invalid incarnation");
         require(p["snapshot"].isNull() || p["snapshot"].isObject(), "snapshot object required");
         if (p["snapshot"].isObject()) snapshot(p["snapshot"].toObject(), slot);
@@ -182,10 +182,10 @@ void Session::observe(const QJsonObject &o) {
             if (!quitSent || !o["error"].isNull()) failed = true;
         } else require(!o["stopped"].toBool() && !quitSent, "ack after quit");
     } else {
-        require(kind == "timeout" && o["ack"].isNull() && !o["stopped"].toBool() && o["error"].isNull(), "unexpected event");
+        require((kind == "timeout" || kind == "expired") && o["ack"].isNull() && !o["stopped"].toBool() && o["error"].isNull(), "unexpected event");
         bool timed = false;
-        for (auto v : o["panels"].toObject()) if (v.toObject()["phase"] == "timed_out") timed = true;
-        require(timed, "timeout without timed out panel");
+        for (auto v : o["panels"].toObject()) if (v.toObject()["phase"] == (kind == "expired" ? "expired" : "timed_out")) timed = true;
+        require(timed, "event without matching terminal panel");
     }
     ++sequence; elapsed = number(o["elapsed_ms"]); current = o;
 }

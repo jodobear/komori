@@ -86,6 +86,11 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow lifecycle-active-reconnect incarnation desktop-refusal-clock
 
+      - name: Finite approval boundary and authority sensitivity
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 dev/mutate-host.py approval-expiry-boundary approval-expiry-install approval-expiry-deadline approval-expiry-invalidate approval-expiry-replacement approval-expiry-source
+
       - name: Desktop inert controls and nine real private-pipe cases
         run: |
           python3 dev/test_desktop.py
