@@ -136,7 +136,18 @@ fn singleton<'a>(tags: &'a [Vec<String>], name: &'a str) -> Option<&'a str> {
 
 fn domains(tags: &[Vec<String>], name: &str) -> Result<Vec<String>, Refusal> {
     values(tags, name)
-        .map(|value| value.map(str::to_owned).ok_or(Refusal::Declaration))
+        // Local profile accepts bare lower-case domain names only.
+        .map(|value| {
+            let name = value.ok_or(Refusal::Declaration)?;
+            if !name.starts_with(|c: char| c.is_ascii_lowercase())
+                || !name
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            {
+                return Err(Refusal::Declaration);
+            }
+            Ok(name.to_owned())
+        })
         .collect()
 }
 
@@ -168,4 +179,25 @@ mod tests {
         assert_eq!(Build::verify(EVENT, &[0xff]).err(), Some(Refusal::Encoding));
         assert_eq!(build.artifact(), HTML);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn domains_are_bare_names() {
+    for value in [
+        "NAP-RELAY",
+        "relay storage",
+        "relay.read",
+        " relay",
+        "shell\n",
+        "🪶",
+    ] {
+        let tags = vec![vec!["O".into(), value.into()]];
+        assert_eq!(domains(&tags, "O"), Err(Refusal::Declaration), "{value:?}");
+    }
+    let tags = vec![
+        vec!["R".into(), "relay".into()],
+        vec!["R".into(), "shell".into()],
+    ];
+    assert_eq!(domains(&tags, "R").unwrap(), ["relay", "shell"]);
 }
