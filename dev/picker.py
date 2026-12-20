@@ -130,12 +130,13 @@ def observe():
 
     quit_at = None
 
-    def send(name, allow_disabled=False):
+    def send(name, expect_disabled=False):
         nonlocal quit_at
         guard()
         enabled, signature, _ = actions.Describe(name, timeout=2)
         require(not signature and pid_for(client) == app.pid, name)
-        if allow_disabled and not enabled:
+        if expect_disabled:
+            require(not enabled, f'{name} must be disabled')
             print('DISABLED', name, flush=True)
             return
         require(enabled, name)
@@ -210,7 +211,7 @@ def observe():
             if mode == 'lost-portal':
                 wait_for(lambda: pending, 'missing request before portal disconnect')
                 require(len(pending) == 1 and pid_for(pending[0][0]) == app.pid, pending)
-                check('before disconnect')
+                check('before disconnect', verdict='Choosing files…')
                 guard()
                 bus.release_name(SERVICE)
                 require(SERVICE not in bus.list_names(), 'portal still active')
@@ -220,7 +221,7 @@ def observe():
             check(mode, verdict='File chooser unavailable')
         send('quit')
     else:
-        check('idle')
+        check('idle', verdict='Inspect a local napplet')
         exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_for)
 
     require(quit_at is not None, 'missing quit')
@@ -249,7 +250,7 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
         sender, title, options, path = pending.pop()
         require(pid_for(sender) == app.pid and not options.get('multiple'), 'wrong chooser owner or type')
         print('REQUEST', stage, title, path, flush=True)
-        check(stage)
+        check(stage, verdict='Choosing files…')
         return sender, path
 
     def respond(target, choices):
@@ -285,8 +286,8 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
     reply('B manifest', 2)
     reply('B HTML cancelled', None)
     check('cancelled replacement', verdict='Open cancelled')
-    send('reload', allow_disabled=True)
-    check('cannot reload cancelled input')
+    send('reload', expect_disabled=True)
+    check('cannot reload cancelled input', verdict='Open cancelled')
     send('open')
     reply('staged A', 0)
     retired = request('held A HTML')
@@ -297,7 +298,7 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
     send('open')
     fresh = request('new B manifest')
     respond(retired, [paths[1].as_uri()])
-    check('late A reply')
+    check('late A reply', verdict='Choosing files…')
     respond(fresh, [paths[2].as_uri()])
     reply('new B HTML', 3)
     check('verified B', FILES[2], [3, 4])
