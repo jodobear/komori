@@ -231,3 +231,99 @@ fn document_and_read_budgets_bound_live_resources() {
     s.stop();
     assert!(s.is_empty());
 }
+#[test]
+fn deny_stales_unanswered_before_another_prompt() {
+    let (mut s, _) = start();
+    let a = s.open(build(), || {}).unwrap();
+    let old = s.prompt(&a, A, AUTHOR, ms(100)).unwrap();
+    s.deny(&a).unwrap();
+    assert_eq!(s.approve(old).err(), Some(Error::Revoked));
+    let _fresh = allow(&mut s, &a, B, 200);
+}
+
+#[test]
+fn suspend_stales_unanswered_before_another_prompt() {
+    let (mut s, _) = start();
+    let a = s.open(build(), || {}).unwrap();
+    let old = s.prompt(&a, A, AUTHOR, ms(100)).unwrap();
+    s.suspend(&a).unwrap();
+    assert_eq!(s.approve(old).err(), Some(Error::Revoked));
+    let _fresh = allow(&mut s, &a, B, 200);
+}
+
+#[test]
+fn stale_cross_document_prompt_cannot_accept_live_sibling_or_replacement() {
+    let (mut s, _) = start();
+    let a = s.open(build(), || {}).unwrap();
+    let old = s.prompt(&a, A, AUTHOR, ms(1000)).unwrap();
+    let b = s.open(build(), || {}).unwrap();
+    let pending_b = s.prompt(&b, B, AUTHOR, ms(1000)).unwrap();
+    s.close(&a).unwrap();
+    let new_a = s.open(build(), || {}).unwrap();
+    let pending_a = s.prompt(&new_a, A, AUTHOR, ms(1000)).unwrap();
+    assert_eq!(s.approve(old).err(), Some(Error::Revoked));
+    let ga = s.approve(pending_a).unwrap();
+    let gb = s.approve(pending_b).unwrap();
+    let ra = s.begin(&ga).unwrap();
+    let rb = s.begin(&gb).unwrap();
+    assert_eq!(s.effect(&ra).unwrap().source(), A);
+    assert_eq!(s.effect(&rb).unwrap().source(), B);
+}
+
+#[test]
+fn cancellation_crossing_deadline_blocks_sibling_effect() {
+    for after in [19, 20] {
+        let (mut s, clock) = start();
+        let a = s.open(build(), || {}).unwrap();
+        let b = s.open(build(), || {}).unwrap();
+        let ga = allow(&mut s, &a, A, 10);
+        let gb = allow(&mut s, &b, B, 20);
+        let c = clock.clone();
+        let _ra = s.begin_with_cancel(&ga, move || c.set(ms(after))).unwrap();
+        let rb = s.begin(&gb).unwrap();
+        clock.set(ms(10));
+        let result = s.effect(&rb).map(|q| q.source().to_owned());
+        assert_eq!(clock.get(), ms(after));
+        if after == 19 {
+            assert_eq!(result, Ok(B.into()));
+        } else {
+            assert_eq!(result, Err(Error::Revoked));
+        }
+    }
+}
+
+#[test]
+fn replacement_cancellation_crossing_deadline_stales_new_approval() {
+    let (mut s, clock) = start();
+    let a = s.open(build(), || {}).unwrap();
+    let ga = allow(&mut s, &a, A, 100);
+    let c = clock.clone();
+    let _ra = s.begin_with_cancel(&ga, move || c.set(ms(20))).unwrap();
+    let replacement = s.prompt(&a, B, AUTHOR, ms(20)).unwrap();
+    let result = s.approve(replacement);
+    assert_eq!(clock.get(), ms(20));
+    assert_eq!(result.err(), Some(Error::Revoked));
+}
+
+#[test]
+fn cancellation_crossing_deadline_blocks_held_delivery() {
+    for after in [19, 20] {
+        let (mut s, clock) = start();
+        let a = s.open(build(), || {}).unwrap();
+        let b = s.open(build(), || {}).unwrap();
+        let ga = allow(&mut s, &a, A, 10);
+        let gb = allow(&mut s, &b, B, 20);
+        let c = clock.clone();
+        let _ra = s.begin_with_cancel(&ga, move || c.set(ms(after))).unwrap();
+        let rb = s.begin(&gb).unwrap();
+        let delivery = s.commit(&rb, &event("HIGH_42"), 100).unwrap().unwrap();
+        clock.set(ms(10));
+        let result = s.deliver(delivery);
+        assert_eq!(clock.get(), ms(after));
+        if after == 19 {
+            assert_eq!(result.unwrap().source, B);
+        } else {
+            assert_eq!(result.err(), Some(Error::Revoked));
+        }
+    }
+}

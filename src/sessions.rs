@@ -156,25 +156,35 @@ impl Sessions {
     /// Sweep all documents before any action, including one destined to fail.
     /// Grant retirement cancels even a pending replacement decision.
     pub fn tick(&mut self) -> Result<(), Error> {
-        let now = (self.clock)();
-        if now < self.now {
-            return Err(Error::InvalidInput);
-        }
-        self.now = now;
-        for d in &mut self.docs {
-            if d.prompt.as_ref().is_some_and(|p| now >= p.scope.until) {
-                d.prompt = None;
+        // Retiring an operation invokes trusted cancellation code. Resample
+        // before accepting work. Each repeated pass removes at least one
+        // operation, and no callbacks can re-enter this exclusive owner.
+        loop {
+            let mut cancelled = false;
+            let now = (self.clock)();
+            if now < self.now {
+                return Err(Error::InvalidInput);
             }
-            if let Some(g) = &mut d.active {
-                if now >= g.scope.until {
-                    d.revoke();
-                } else if g.operation.as_ref().is_some_and(|op| now >= op.deadline) {
-                    let op = g.operation.take().expect("expired operation");
-                    g.timeout = Some(op.id.clone());
+            self.now = now;
+            for d in &mut self.docs {
+                if d.prompt.as_ref().is_some_and(|p| now >= p.scope.until) {
+                    d.prompt = None;
+                }
+                if let Some(g) = &mut d.active {
+                    if now >= g.scope.until {
+                        cancelled |= g.operation.is_some();
+                        d.revoke();
+                    } else if g.operation.as_ref().is_some_and(|op| now >= op.deadline) {
+                        cancelled = true;
+                        let op = g.operation.take().expect("expired operation");
+                        g.timeout = Some(op.id.clone());
+                    }
                 }
             }
+            if !cancelled {
+                return Ok(());
+            }
         }
-        Ok(())
     }
 
     /// Bind only after verified handoff. On rejection the incoming port closes too.
@@ -248,8 +258,10 @@ impl Sessions {
     /// Resolve only this outstanding prompt. Never attach a late decision to a new one.
     pub fn approve(&mut self, p: Prompt) -> Result<Grant, Error> {
         let d = self.pending(&p)?;
+        drop(d.active.take());
+        // Cancelling a previous read may have consumed the decision window.
+        let d = self.pending(&p)?;
         let pending = d.prompt.take().expect("matched prompt");
-        d.revoke();
         let id = Id::default();
         d.active = Some(Approved {
             id: id.clone(),
