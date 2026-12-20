@@ -77,7 +77,7 @@ Acceptance requires downstream replay, correlation, independent review and hoste
 From clean app checkout, preserve original manifest pin and lock:
 
 ```sh
-dev/check-sdk /path/to/public-sdk ebe2537611fb8b756941edcdc61f6e154f3cc821
+dev/check-sdk /path/to/public-sdk f128a7309c110a41964d2fb37a8d98ad0851e971
 dev/check-sdk /path/to/public-sdk f0e4ad5d59eb73f18efc53b3d61a586fb1cbc7bb
 ```
 
@@ -128,7 +128,7 @@ Use full committed app SHA as `app_sha`, pin as `sdk_sha`, fresh scratch directo
 
 ```sh
 app_sha=$(git rev-parse HEAD)
-sdk_sha=ebe2537611fb8b756941edcdc61f6e154f3cc821
+sdk_sha=f128a7309c110a41964d2fb37a8d98ad0851e971
 mkdir -p "$TMPDIR/uzel-correlation-controls"
 python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/uzel-correlation-controls"
 python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/uzel-correlation-controls"
