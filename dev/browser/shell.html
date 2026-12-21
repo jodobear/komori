@@ -1,0 +1,152 @@
+<!doctype html>
+<head>
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+</head>
+<body>
+<script type="module">
+const plan = __PLANS__;
+const rows = [];
+const ready = {type: 'shell.ready'};
+const init = {type: 'shell.init', capabilities: {domains: ['shell']}, services: []};
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const check = (ok, reason) => { if (!ok) throw Error(reason); };
+let failed = false;
+function fail(error) {
+    if (failed) return;
+    failed = true;
+    clearTimeout(timeout);
+    document.title = JSON.stringify({failure: String(error)});
+    pending();
+}
+addEventListener('error', e => fail(e.message));
+addEventListener('unhandledrejection', e => fail(e.reason));
+
+async function run() {
+    await fetch('/control');
+    const {createNip5dTransport} = await import(plan.transport);
+    const {originRegistry} = await import(plan.registry);
+    const {createSessionRegistry} = await import(plan.sessions);
+    const {createShellReadyState} = await import(plan.shell);
+    const state = createShellReadyState();
+    const sessionRegistry = createSessionRegistry();
+    let row, domains, previous, active;
+    const transport = createNip5dTransport({
+        hooks: {
+            capabilities: {resolveEnvironment: () => ({domains, services: []})},
+            onNappletMessage(id, data) {
+                if (id !== 'A' || !same(data, ready)) fail('unknown request');
+                row.ready++;
+            },
+            onNappletRevoked({windowId, reason}) {
+                if (windowId !== 'A' || reason !== 'host') fail('wrong revocation');
+                row.revoked++;
+            },
+        },
+        runtime: {
+            sessionRegistry,
+            destroyWindow() {},
+            handleMessage() { fail('service dispatch'); },
+        },
+        state,
+    });
+
+    addEventListener('message', event => {
+        check(active && event.isTrusted && event.source === active.frame.contentWindow
+            && event.origin === 'null' && same(event.data, {type: 'napplet.hello'})
+            && event.ports.length === 1 && row.hello === 0, 'unexpected handoff');
+        row.hello++;
+        // Reading contentWindow immediately after append also instantiates
+        // an initial empty realm on WebKit. Attach only at the verified hello.
+        originRegistry.register(event.source, 'A', {dTag: 'fixture', aggregateHash: 'fixture'});
+        active.stop = transport.observeFrame(active.frame, 'A');
+        const port = event.ports[0];
+        const close = port.close.bind(port);
+        const current = row;
+        port.close = () => { close(); current.closed++; };
+        // Hold init until the diagnostic peer has registered its early callback.
+        const send = port.postMessage.bind(port);
+        const held = [];
+        port.postMessage = (...args) => {
+            if (!same(args[0], init) || args.length !== 1) fail('unexpected reply');
+            current.sent++;
+            if (current.waiting) send(...args);
+            else held.push(args);
+        };
+        transport.handleMessage(event);
+        check(originRegistry.getPort('A') === port && typeof port.onmessage === 'function', 'unbound');
+        check(!state.isDomainAllowed('A', 'relay')
+            && state.isDomainAllowed('A', 'shell') === !!domains.length, 'wrong scope');
+        previous?.({data: ready});
+        check(!row.ready, 'stale callback');
+        previous = port.onmessage;
+        active.port = port;
+        port.addEventListener('message', reply => {
+            const data = reply.data;
+            check(current === row && active?.port === port && !reply.ports.length, 'stale port');
+            if (same(data, ready)) {
+                row.wire++;
+                return;
+            }
+            if (data?.fixture === 'entry') {
+                check(same(data.names, domains) && row.first === 0, 'unexpected namespace');
+                row.first++;
+                row.auto = row.wire;
+            } else if (data?.fixture === 'waiting') {
+                check(row.first === 1 && !row.waiting, 'missing entry');
+                row.waiting = true;
+                for (const args of held) send(...args);
+            } else if (data?.fixture === 'drain') {
+                check(row.ready === 2 && row.wire === 2 && row.waiting && !row.drained, 'missing or duplicate ready');
+                row.drained = true;
+                // Bound all prior replies on this endpoint, including the absent case.
+                send(null);
+            } else if (data?.fixture === 'done') {
+                check(row.drained && same(data.replies, domains.length ? [init] : []), 'bad init');
+                row.init = data.replies.length;
+                row.callbacks = data.callbacks;
+                active.done();
+            } else fail('unexpected port message');
+        });
+    });
+
+    for (const [i, html] of plan.frames.entries()) {
+        domains = i === 1 ? [] : ['shell'];
+        row = {generation: i + 1, hello: 0, first: 0, wire: 0, ready: 0, sent: 0, closed: 0, revoked: 0};
+        rows.push(row);
+        const frame = document.createElement('iframe');
+        const done = new Promise(resolve => { active = {frame, done: resolve}; });
+        let loads = 0;
+        const loaded = new Promise(resolve => {
+            frame.onload = () => { if (++loads !== 1) fail('second load'); resolve(); };
+        });
+        frame.sandbox = 'allow-scripts';
+        frame.referrerPolicy = 'no-referrer';
+        frame.srcdoc = html;
+        document.body.append(frame);
+        await Promise.all([loaded, done]);
+        const win = frame.contentWindow;
+        row.contexts = win.length;
+        transport.revokeNapplet('A');
+        active.stop();
+        frame.remove();
+        row.removed = !frame.isConnected;
+        check(active.port.onmessage === null && !state.environments.size
+            && !state.sessionRegistration.size && !sessionRegistry.getAllEntries().length
+            && !originRegistry.getAllWindowIds().length && originRegistry.isSpent(win), 'leaked binding');
+        active = null;
+    }
+    transport.destroy();
+    check(!failed, 'unexpected dispatch or revocation');
+    clearTimeout(timeout);
+    document.title = JSON.stringify(rows);
+    pending();
+}
+// Stop deliberately breaks this request. A second fetch would mask
+// which connection was live when the supervisor requested shutdown.
+function pending() {
+    fetch('/pending').catch(() => {});
+}
+const timeout = setTimeout(() => fail('shell deadline'), 8000);
+run().catch(fail);
+</script>

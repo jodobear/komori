@@ -31,6 +31,16 @@ def replacement_trace(markers, second=NEXT):
     return HOST + DIRECT + markers + RELEASE + second + END
 
 
+SHELL = dict(generation=1, hello=1, first=1, wire=2, ready=2, auto=1, sent=1,
+             init=1, waiting=True, callbacks=2,
+             drained=True, closed=1, revoked=1, contexts=0, removed=True)
+SHELL_ROWS = [SHELL, dict(SHELL, generation=2, auto=0, sent=0, init=0, callbacks=0), dict(SHELL, generation=3)]
+SHELL_TRACE = replacement_trace(ARMED, NEXT + [
+    "KFRAME window 7 14 0", "KFRAME marker 14 armed-3",
+    "KFRAME marker 14 first-3", "KFRAME release 7 14 0",
+])
+
+
 class ContainmentTest(unittest.TestCase):
     def test_matrix(self):
         cases = {
@@ -40,6 +50,7 @@ class ContainmentTest(unittest.TestCase):
             "stage-frame": ([dict(PARTIAL, verdict="no-frame-lock")], trace(FAILURE)),
             "stage-partial": ([dict(PARTIAL, verdict="incomplete-frame-lock")], trace(FAILURE)),
             "stage-hint": ([dict(PARTIAL, verdict="no-hint-lock")], trace(FAILURE)),
+            "guard-shell": (SHELL_ROWS, SHELL_TRACE),
             "guard-transport": ([READY], trace(ARMED)),
             "guard-static": ([dict(FAILED, verdict="static-refused", removed=None)], HOST + END),
             "control-transport": ([READY], trace(CONTROL)),
@@ -71,6 +82,18 @@ class ContainmentTest(unittest.TestCase):
             check("control-static", [dict(CREATED, verdict="static-created")], trace(EXTRA + CONTROL))
         with self.assertRaises(ValueError):
             check("guard-static", [dict(FAILED, verdict="static-refused")], HOST + END)
+
+    def test_shell(self):
+        for index, bad in (
+            (0, dict(wire=1)), (0, dict(waiting=False)), (1, dict(sent=1)), (2, dict(sent=2)),
+            (0, dict(ready=1)), (0, dict(auto=0)), (0, dict(init=2)), (0, dict(callbacks=1)),
+            (1, dict(init=1)), (1, dict(auto=1)), (1, dict(callbacks=2)), (1, dict(closed=0)),
+            (2, dict(ready=3)), (2, dict(drained=1)), (2, dict(revoked=0)), (2, dict(relay=True)),
+        ):
+            rows = SHELL_ROWS.copy()
+            rows[index] = dict(rows[index], **bad)
+            with self.subTest(index=index, bad=bad), self.assertRaises(ValueError):
+                check("guard-shell", rows, SHELL_TRACE)
 
     def test_observations(self):
         lines = replacement_trace(FAILURE)
@@ -128,6 +151,6 @@ class ContainmentTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 3 or result.skipped:
+    if not result.wasSuccessful() or result.testsRun != 4 or result.skipped:
         raise SystemExit("incomplete containment controls")
     print("Containment controls passed")

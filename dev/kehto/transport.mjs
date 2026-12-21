@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 
-export async function loadTransport(root) {
+export function transportSources(root) {
   assert.ok(root, 'expected path to extracted kehto/web tree');
   const sources = new Map();
   for (const [name, hash] of Object.entries({
@@ -24,6 +24,11 @@ export async function loadTransport(root) {
     assert.equal(createHash('sha256').update(bytes).digest('hex'), hash, 'Kehto input changed: ' + name);
     sources.set('kehto:/' + name + '.js', stripTypeScriptTypes(bytes.toString()));
   }
+  return sources;
+}
+
+export async function loadTransport(root) {
+  const sources = transportSources(root);
   const loader = registerHooks({
     load(url) {
       assert.ok(sources.has(url), 'unexpected Kehto import: ' + url);

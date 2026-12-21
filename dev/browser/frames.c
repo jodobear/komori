@@ -20,7 +20,8 @@ static void marker(gpointer record)
 static void observe(WebKitFrame *frame)
 {
     static const char *names[] = {"armed-1", "control-1", "first-1", "failed-1",
-                                  "armed-2", "control-2", "first-2", "failed-2"};
+                                  "armed-2", "control-2", "first-2", "failed-2",
+                                  "armed-3", "first-3"};
     g_autoptr(JSCContext) context = webkit_frame_get_js_context(frame);
     g_autoptr(JSCValue) window = jsc_context_get_global_object(context);
     for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
