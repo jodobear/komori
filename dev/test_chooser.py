@@ -1,7 +1,7 @@
-"""Challenge file attribution and chooser shutdown without a display or tracer."""
+"""Challenge picker observations without a display or tracer."""
 import unittest
 from chooser import verify
-from picker import check_prompt, check_shutdown, current_labels
+from picker import check_bounds, check_prompt, check_shutdown, current_labels, sample_offsets
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
 INTERVALS = [(10**9, 2 * 10**9, [7, 8]), (3 * 10**9, 4 * 10**9, [7, 9])]
@@ -25,6 +25,25 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_report_bounds(self):
+        window = [0, 0, 760, 640]
+        expected = ['OK', 'ID  abc']
+        title = ('OK', [1, 2, 100, 20], [(0, [1, 2, 8, 16]), (1, [9, 2, 8, 16])])
+        box = [1, 22, 100, 18]
+        ends = [(0, [1, 22, 8, 16]), (4, [33, 22, 8, 16]), (6, [49, 22, 8, 16])]
+        self.assertEqual(sample_offsets('ID  abc\nHash  123'), [0, 4, 6, 8, 14, 16])
+        check_bounds(window, [title, ('ID  abc', box, ends)], expected)
+        for label, samples in [
+            ([1, 22, 760, 18], ends), ([1, 22, 100, 619], ends),
+            ([1, 21, 100, 19], ends), ([1, 22, 0, 18], ends),
+            (box, ends[:1] + ends[2:]), (box, ends[:2] + [(6, [94, 22, 8, 16])]),
+            (box, ends[:2] + [(6, [49, 22, 8, 0])]),
+        ]:
+            with self.subTest(box=label, samples=samples), self.assertRaises(RuntimeError):
+                check_bounds(window, [title, ('ID  abc', label, samples)], expected)
+        with self.assertRaises(RuntimeError):
+            check_bounds(window, [title], expected)
+
     def test_prompt_order(self):
         manifest = 'Choose the signed manifest (1 of 2)'
         html = 'Choose the napplet HTML (2 of 2)'
@@ -75,6 +94,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 4 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')
