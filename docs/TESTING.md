@@ -120,7 +120,10 @@ Use the [local gate](#before-pushing) for the full selection. Start process repl
 
 ## SDK replay
 
-Choose a trusted SDK checkout containing both commits. Set `SDK` to its absolute path and `CANDIDATE` to a reviewed full commit. Use the same clean Koodu commit and a fresh scratch root as above.
+Paired replay compares two Applecider revisions against one clean Koodu commit.
+Set `SDK` to the absolute path of a trusted Applecider checkout containing both
+commits and `CANDIDATE` to the reviewed full commit. Use a fresh scratch root
+as above. For nappr-only changes, use the [checks for the affected behavior](../CONTRIBUTING.md#checks).
 
 ```sh
 pin=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["dependencies"]["applecider"]["rev"])')
