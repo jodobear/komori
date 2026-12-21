@@ -18,9 +18,14 @@ class OwnerTest(unittest.TestCase):
                 check("bind-valid", dict(record, owner=dict(record["owner"], **{key: value})))
         with self.assertRaises(ValueError):
             check("bind-valid", dict(record, adopted=[[17, 0]]))
+        with self.assertRaises(ValueError):
+            check("bind-valid", dict(record, timeline=dict(record["timeline"], disconnect=60_000_000_010)))
         loss = copy.deepcopy(record)
         loss["owner"]["reaped"][0][1] = 143
         check("bind-death", loss)
+        for rows in ([[16, 0]], [[170, 0]]):
+            with self.assertRaises(ValueError):
+                check("bind-death", dict(loss, owner=dict(loss["owner"], reaped=rows)))
         wrong = copy.deepcopy(loss)
         wrong["owner"]["reaped"].reverse()
         wrong["owner"]["reaped"][0][1] = 143

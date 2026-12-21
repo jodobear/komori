@@ -17,7 +17,7 @@ _TRIALS = {
     "bind-foreign": _BOUND + ["foreign", "reject-close"] + _RETIRE,
     "bind-stale": _OPEN + ["hold", "invalidate-1", "remove-1"] + _FRESH
                   + ["stale", "reject-close"] + _FINISH,
-    "bind-reload": _BOUND + _RETIRE + _FRESH + ["late-discard"] + _FINISH,
+    "bind-reload": _BOUND + _RETIRE + _FRESH + ["late-discard", "fresh-delivery"] + _FINISH,
     "bind-death": _PENDING,
     "bind-suspend": _PENDING,
     "bind-sibling": _BOUND + ["open-2", "hold"] + _RETIRE

@@ -32,7 +32,7 @@ TRIALS = {
         "invalidate-2 close-2 remove-2",
         HOST + FIRST + ONE + RELEASE + SECOND + END),
     "bind-reload": (
-        "policy open-1 bind-1 invalidate-1 close-1 remove-1 open-2 bind-2 late-discard "
+        "policy open-1 bind-1 invalidate-1 close-1 remove-1 open-2 bind-2 late-discard fresh-delivery "
         "invalidate-2 close-2 remove-2",
         HOST + FIRST + ONE + RELEASE + SECOND + END),
     "bind-death": (
