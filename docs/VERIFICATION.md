@@ -101,6 +101,12 @@ the [bounds check](../desktop/README.md#offline-picker-trial). Only ASCII
 labels have character samples. GTK placed the first character after the
 policy's newline on the preceding line in the accessibility response.
 
+In the scripted `--cancel-read` case, a trace of the inspector's worker
+placed cancellation inside a delayed manifest read. Open and Reload
+stayed disabled at the sampled checks. The worker finished both files.
+The inspector showed cancellation without the prior identity and reloaded
+the replacement manifest. This trial uses a tracer delay at syscall entry.
+
 ### Installed inspector
 
 Debian 13 amd64, virtual KWin 6.3.6, software rendering, 1×. One warmup

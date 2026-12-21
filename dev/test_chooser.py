@@ -1,7 +1,7 @@
 """Challenge picker observations without a display or tracer."""
 import json
 import unittest
-from chooser import verify
+from chooser import check_cancel_trace, verify
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
@@ -26,6 +26,33 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_delayed_read(self):
+        held = (1200000000, 1400000000)
+        lines = [line + ' <0.000000>' for line in FIRST + RELOAD]
+        lines[1] = FIRST[1] + ' (DELAYED) <0.400000>'
+        for i in range(2, len(FIRST)):
+            lines[i] = lines[i].replace(' 1.100000 ', ' 1.600000 ')
+        verify(lines + EXITS, 7, INTERVALS, SIZES, held)
+        record = ['ACTION open', 'ACTION cancel', 'DISABLED open', 'DISABLED reload',
+                  'HELD 1200000000 1400000000', 'ACTION reload', 'ACTION quit',
+                  *['INTERVAL ' + json.dumps(row) for row in INTERVALS],
+                  *['TRACE ' + row for row in lines + EXITS]]
+        check_cancel_trace(record, 7, SIZES)
+        for i in range(9):
+            with self.subTest(missing=i), self.assertRaises(ValueError):
+                check_cancel_trace(record[:i] + record[i+1:], 7, SIZES)
+        for invalid in [(held[1], held[0]), (1100000000, held[1]), (held[0], 1500000000)]:
+            with self.assertRaisesRegex(ValueError, 'outside delayed manifest read'):
+                verify(lines + EXITS, 7, INTERVALS, SIZES, invalid)
+        for index, bad in [
+            (1, lines[1].replace(' (DELAYED)', '')), (1, FIRST[1]),
+            (1, lines[1].replace('0.400000', '0.600000')),
+            (2, lines[2].replace('1.600000', '1.100000')),
+            (5, lines[5].replace('0.000000', '1.000000')),
+        ]:
+            with self.subTest(index=index, bad=bad), self.assertRaises(ValueError):
+                verify([*lines[:index], bad, *lines[index + 1:], *EXITS], 7, INTERVALS, SIZES, held)
+
     def test_report_observer(self):
         text = 'Verified build'
         labels = [('label', text), ('label', 'Recent decisions · newest first'), ('label', text)]
@@ -117,6 +144,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 7 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

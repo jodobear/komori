@@ -210,12 +210,13 @@ def observe():
 
     mode = os.environ['CASE']
     installed = 'KDE_CHOOSER' in os.environ
+    delayed = mode == 'cancel-read'
     pair = mode in ('pair', 'no-portal', 'lost-portal')
     libc = ctypes.CDLL(None)
     require(libc.prctl(36, 1, 0, 0, 0) == 0, 'cannot observe orphaned children')
     fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
     require(fd >= 0, 'inotify')
-    paths = [Path('/tmp') / ('.' + name if installed else name) for name in FILES]
+    paths = [Path('/tmp') / ('.' + name if installed or delayed else name) for name in FILES]
     for index, (path, source) in enumerate(zip(paths, FILES, strict=True), 1):
         path.write_bytes(Path(source).read_bytes())
         require(libc.inotify_add_watch(fd, bytes(path), 32) == index, 'private file watch')
@@ -266,11 +267,16 @@ def observe():
             return path
 
     prefix = []
+    held = None
     if installed:
         import chooser
         servers, prefix = chooser.start(bus, pid_for, wait_for, paths)
     elif mode != 'no-portal':
         portal = Portal(dbus.service.BusName(SERVICE, bus), DESKTOP)
+        if delayed:
+            import chooser
+            servers = []
+            prefix = chooser.trace(paths) + ['-T', '-e', 'inject=read:delay_enter=3s:when=1']
     else:
         require(SERVICE not in bus.list_names(), 'unexpected portal')
     start = set(bus.list_names())
@@ -451,7 +457,9 @@ def observe():
         send('quit')
     else:
         check('idle', verdict='Inspect a local napplet')
-        exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for)
+        begin = exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for)
+        if delayed:
+            intervals, held = chooser.cancel_read(app.pid, begin, send, check, events, paths)
 
     require(quit_at is not None, 'missing quit')
     status = app.wait(max(0, quit_at + 5 - time.monotonic()))
@@ -460,8 +468,8 @@ def observe():
     require(status == 0 and not events(), 'abnormal exit or late file open')
     registry.terminate()
     registry.wait(3)
-    if installed:
-        chooser.finish(servers, app.pid, intervals)
+    if installed or delayed:
+        chooser.finish(servers, app.pid, intervals, held)
     try:
         os.waitpid(-1, os.WNOHANG)
     except ChildProcessError:
@@ -550,6 +558,13 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         print('DISCONNECTED', final[0], started, close_times[already], gone[0][2], flush=True)
 
     mode = os.environ['CASE']
+    if mode == 'cancel-read':
+        send('open')
+        reply('choose manifest', 0)
+        final = request('pending HTML')
+        begin = time.time_ns()
+        respond(final, [paths[1].as_uri()])
+        return begin
     if mode.startswith('pending-'):
         send('open')
         first = request('choose manifest')
@@ -662,7 +677,7 @@ def launch():
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
     for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
-                 'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12'):
+                 'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12', 'cancel-read'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
     parser.add_argument('--cpu-load', action='store_true',
                         help='compete for one CPU during keyboard cancellation')
@@ -686,11 +701,11 @@ def launch():
     keep('session.py', Path(__file__).read_bytes())
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
              *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
-    if args.kde_chooser:
+    if args.kde_chooser or mode == 'cancel-read':
         import shutil
         import chooser
         tracer = shutil.which('strace')
-        require(tracer, 'installed chooser trial requires strace')
+        require(tracer, 'file trace requires strace')
         paths.extend([dev / 'chooser.py', Path(tracer).absolute()])
     cmd = command(dest, keep, paths, mode)
     if mode in KEYBOARD_CASES:
@@ -749,6 +764,8 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
     ]
     if args.kde_chooser:
         expected = ['idle', 'cancelled', 'cancelled HTML', 'verified A', 'reloaded optional']
+    elif mode == 'cancel-read':
+        expected = ['idle', 'choose manifest', 'pending HTML', 'reading', 'cancelling', 'discarded', 'reloaded optional']
     elif mode == 'pair':
         expected = ['pair']
     elif mode == 'no-portal':
@@ -759,6 +776,10 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         expected = ['idle', 'choose manifest', 'pending HTML']
     require(stages == expected, ('incomplete run', stages))
     check_reports(result.stdout.splitlines(), expected)
+    if mode == 'cancel-read':
+        sizes = {name: (dev / 'admission' / name).stat().st_size
+                 for name in ('valid.json', 'optional.json', 'index.html')}
+        chooser.check_cancel_trace(result.stdout.decode().splitlines(), out['pid'], sizes)
     if mode in KEYBOARD_CASES:
         verify_keyboard(result.stderr.decode(), scale, args.kde_chooser, mode == 'pending-f12')
     if args.cpu_load:

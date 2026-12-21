@@ -96,6 +96,16 @@ the client leaves the bus. Check both inputs stay unopened and the process
 exits normally within five seconds with no surviving children. These cases
 cover a pending chooser. They do not exercise a blocked filesystem read.
 
+With strace 6.13 on PATH, run
+`python3 -B dev/picker.py "$binary" --cancel-read`.
+The scripted portal returns both paths. The tracer delays the worker
+at entry to the first manifest read for three seconds. Require the GTK
+Cancel action, the cancelling label and disabled Open and Reload actions
+within that interval. Both files must still reach EOF and close. Check
+that the inspector reports cancellation without an identity, then reload
+a different signed manifest at the same path and verify its identity.
+This models a slow worker. It leaves shutdown during a kernel stall open.
+
 Each run prints a private evidence directory with input hashes, stdout
 and stderr. KWin checks focus and owner. AT-SPI exposes reported text.
 For each settled build or refusal, `BOUNDS` records the current status,

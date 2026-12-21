@@ -1,4 +1,5 @@
-"""Installed KDE FileChooser control. Only the disposable picker session calls exercise."""
+"""File access and cancellation controls for the disposable picker session."""
+import json
 import os
 from pathlib import Path
 import re
@@ -28,11 +29,43 @@ def start(bus, pid_for, wait_for, paths):
         wait_for(lambda: name in bus.list_names(), name)
         require(pid_for(name) == child.pid, name)
         print('PORTAL', executable, child.pid, flush=True)
+    return servers, trace(paths)
+
+
+def trace(paths):
     # -D preserves the inspector as the direct child. Follow GTK workers.
     args = ['./strace', '-D', '-f', '-q', '-ttt', '-yy', '-s', '0', '-o', str(TRACE)]
     for path in paths:
         args.extend(['-P', str(path)])
-    return servers, args
+    return args
+
+
+def interval(inspector, begin):
+    tasks = sorted(int(p.name) for p in Path(f'/proc/{inspector}/task').iterdir())
+    result = (begin, time.time_ns(), tasks)
+    print('INTERVAL', json.dumps(result), flush=True)
+    return result
+
+
+def cancel_read(inspector, begin, send, check, events, paths):
+    check('reading', opened=[1], verdict='Verifying build…')
+    before = time.time_ns()
+    send('cancel')
+    check('cancelling', verdict='Cancelling inspection…')
+    send('open', expect_disabled=True)
+    send('reload', expect_disabled=True)
+    after = time.time_ns()
+    print('HELD', before, after, flush=True)
+    check('discarded', opened=[2], verdict='Inspection cancelled')
+    first = interval(inspector, begin)
+    paths[0].write_bytes(Path('optional.json').read_bytes())
+    require(events() == [1], 'manifest replacement')
+    begin = time.time_ns()
+    send('reload')
+    check('reloaded optional', 'optional.json', [1, 2])
+    second = interval(inspector, begin)
+    send('quit')
+    return (first, second), (before, after)
 
 
 def exercise(inspector, kde, send, press, check, events, paths):
@@ -70,26 +103,20 @@ def exercise(inspector, kde, send, press, check, events, paths):
             check('cancelled HTML' if step else 'cancelled', verdict='Open cancelled')
             send('reload', expect_disabled=True)
 
-    def interval(begin):
-        tasks = sorted(int(p.name) for p in Path(f'/proc/{inspector}/task').iterdir())
-        result = (begin, time.time_ns(), tasks)
-        print('INTERVAL', result, flush=True)
-        return result
-
     begin = press(str(paths[1]))
     active(inspector, 'Koodu')
     check('verified A', 'valid.json', [1, 2])
-    first = interval(begin)
+    first = interval(inspector, begin)
     paths[0].write_bytes(Path('optional.json').read_bytes())
     require(events() == [1], 'manifest replacement')
     begin = send('reload')
     check('reloaded optional', 'optional.json', [1, 2])
-    second = interval(begin)
+    second = interval(inspector, begin)
     send('quit')
     return first, second
 
 
-def verify(lines, inspector, intervals, sizes):
+def verify(lines, inspector, intervals, sizes, held=None):
     """Validate path-filtered Debian strace 6.13 output, including EOF and exit."""
     require(len(intervals) == 2 and 0 < intervals[0][0] < intervals[0][1] < intervals[1][0] < intervals[1][1],
             'ambiguous selection or reload')
@@ -98,6 +125,7 @@ def verify(lines, inspector, intervals, sizes):
                 for name, source in [('valid.json', manifest), ('index.html', 'index.html')]]
     exits, workers = set(), set()
     opened = None
+    previous_end = 0
     for line in lines:
         tid, stamp, call = line.split(maxsplit=2)
         tid = int(tid)
@@ -114,6 +142,14 @@ def verify(lines, inspector, intervals, sizes):
         start, end, tasks = intervals[index]
         require(start < timestamp < end, 'fixture access outside selection or reload')
         require(tid in tasks and inspector in tasks, 'unattributed file access')
+        if held is not None:
+            timed = re.fullmatch(r'(.+) <(\d+\.\d{6})>', call)
+            require(timed, 'missing syscall duration')
+            call = timed[1]
+            # strace truncates timestamps and durations to microseconds.
+            require(timestamp + 1000 >= previous_end, 'overlapping fixture access')
+            previous_end = timestamp + int(timed[2].replace('.', '')) * 1000
+            require(previous_end < end, 'unfinished fixture access')
         workers.add(tid)
         if call.startswith('statx(') and call.endswith(' = 0'):
             continue
@@ -132,6 +168,11 @@ def verify(lines, inspector, intervals, sizes):
             expected.pop(0)
             opened = None
             continue
+        if held is not None and total == 0 and path.endswith('/.valid.json'):
+            if index == 0:
+                require(call.endswith(' (DELAYED)') and timestamp + 1000 < held[0] < held[1] < previous_end,
+                        'cancellation outside delayed manifest read')
+            call = call.removesuffix(' (DELAYED)')
         read = re.fullmatch(r'read\(' + re.escape(fd) + r', ""(?:\.\.\.)?, (\d+)\) = (\d+)', call)
         require(read and not eof and 0 <= int(read[2]) <= int(read[1]) and int(read[1]) > 0, call)
         total += int(read[2])
@@ -139,7 +180,19 @@ def verify(lines, inspector, intervals, sizes):
     require(not expected and workers | {inspector} <= exits, 'missing reads or cleanup')
 
 
-def finish(servers, inspector, intervals):
+def check_cancel_trace(lines, inspector, sizes):
+    actions = [line for line in lines if line.startswith(('ACTION ', 'DISABLED '))]
+    require(actions == ['ACTION open', 'ACTION cancel', 'DISABLED open', 'DISABLED reload',
+                        'ACTION reload', 'ACTION quit'], 'wrong cancellation actions')
+    holds = [line for line in lines if line.startswith('HELD ')]
+    require(len(holds) == 1, 'missing or duplicate delay observation')
+    before, after = map(int, holds[0].split()[1:])
+    trace_rows = [line[6:] for line in lines if line.startswith('TRACE ')]
+    intervals = [json.loads(line[9:]) for line in lines if line.startswith('INTERVAL ')]
+    verify(trace_rows, inspector, intervals, sizes, (before, after))
+
+
+def finish(servers, inspector, intervals, held=None):
     for child in reversed(servers):
         require(child.poll() is None, 'lost portal')
         child.terminate()
@@ -161,4 +214,4 @@ def finish(servers, inspector, intervals):
     for line in lines:
         print('TRACE', line, flush=True)
     sizes = {name: Path(name).stat().st_size for name in ('valid.json', 'optional.json', 'index.html')}
-    verify(lines, inspector, intervals, sizes)
+    verify(lines, inspector, intervals, sizes, held)
