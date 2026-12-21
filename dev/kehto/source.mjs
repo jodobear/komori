@@ -21,18 +21,30 @@ const sources = {
 };
 
 export async function loadAdmission(root) {
+  return (await loadShell(root, 'browser-admission')).admitBrowserDocument;
+}
+
+export async function loadPreparation(root) {
+  return (await loadShell(root, 'napplet-srcdoc')).prepareNappletSrcdoc;
+}
+
+async function loadShell(root, entry) {
   if (!root) throw new Error('expected path to extracted kehto/web tree');
   const dir = mkdtempSync(join(tmpdir(), 'kehto-reference-'));
   try {
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
-    for (const [name, hash] of Object.entries(sources)) {
+    const files = { ...sources };
+    if (entry === 'napplet-srcdoc') {
+      files[entry] = '23d3906996437f7d2f57a56660556efd08317604a41e5f3332463549df556a97';
+    }
+    for (const [name, hash] of Object.entries(files)) {
       const bytes = readFileSync(join(root, 'packages/shell/src', name + '.ts'));
       if (createHash('sha256').update(bytes).digest('hex') !== hash) {
         throw new Error('Kehto input changed: ' + name);
       }
       writeFileSync(join(dir, name + '.js'), stripTypeScriptTypes(bytes.toString()));
     }
-    return (await import(pathToFileURL(join(dir, 'browser-admission.js')))).admitBrowserDocument;
+    return await import(pathToFileURL(join(dir, entry + '.js')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -14,6 +14,7 @@ ci = runpy.run_path(str(DEV / "ci"))
 
 CONTROL_ROWS = [
     "Native frame controls passed",
+    "Containment controls passed",
     "check-grants.py python-opt=0",
     "Checker controls PASS: 1 positive, 32 negative. Coverage gap",
     "check-grants.py python-opt=1",

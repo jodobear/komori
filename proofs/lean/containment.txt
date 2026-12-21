@@ -1,0 +1,88 @@
+inductive Containment.Reason : Type
+number of parameters: 0
+constructors:
+Containment.Reason.installFailed : Reason
+Containment.Reason.retire : Reason
+Containment.Reason.reload : Reason
+Containment.Reason.rendererLost : Reason
+inductive Containment.Action : Type
+number of parameters: 0
+constructors:
+Containment.Action.invalidate : Reason → Action
+Containment.Action.attempt : Nat → Request → Action
+inductive Containment.Request : Type
+number of parameters: 0
+constructors:
+Containment.Request.verified : Request
+Containment.Request.launch : Request
+Containment.Request.firstScript : Request
+Containment.Request.callback : Request
+def Containment.step : State → Action → State × Bool :=
+fun s x =>
+  match x with
+  | Action.invalidate why => ({ generation := s.generation + 1 }, true)
+  | Action.attempt g req =>
+    if g ≠ s.generation then (s, false)
+    else
+      match req, s.phase with
+      | Request.verified, Phase.pending => ({ generation := s.generation, phase := Phase.installed }, true)
+      | Request.launch, Phase.installed => ({ generation := s.generation, phase := Phase.launched }, true)
+      | Request.firstScript, Phase.launched => ({ generation := s.generation, phase := Phase.running }, true)
+      | Request.callback, Phase.running => (s, true)
+      | x, x_1 => (s, false)
+def Containment.run : List Action → State :=
+fun xs => List.foldl (fun s x => (step s x).fst) { } xs
+@[reducible] def Containment.Accepted : List Action → Nat → Request → Prop :=
+fun xs g req => (step (run xs) (Action.attempt g req)).snd = true
+def Containment.Installed : List Action → Nat → Prop :=
+fun xs g =>
+  ∃ before after,
+    xs = before ++ Action.attempt g Request.verified :: after ∧
+      (run before).generation = g ∧ (run before).phase = Phase.pending ∧ Accepted before g Request.verified
+def Containment.Launched : List Action → Nat → Prop :=
+fun xs g =>
+  ∃ before after,
+    xs = before ++ Action.attempt g Request.launch :: after ∧
+      (run before).generation = g ∧
+        (run before).phase = Phase.installed ∧ Accepted before g Request.launch ∧ Installed before g
+def Containment.Executed : List Action → Nat → Prop :=
+fun xs g =>
+  ∃ before after,
+    xs = before ++ Action.attempt g Request.firstScript :: after ∧
+      (run before).generation = g ∧
+        (run before).phase = Phase.launched ∧ Accepted before g Request.firstScript ∧ Launched before g
+def Containment.start : Nat → List Action :=
+fun g => [Action.attempt g Request.verified, Action.attempt g Request.launch, Action.attempt g Request.firstScript]
+@[reducible] def Containment.Works : List Action → Nat → Prop :=
+fun xs g =>
+  Accepted xs g Request.verified ∧
+    Accepted (xs ++ [Action.attempt g Request.verified]) g Request.launch ∧
+      Accepted (xs ++ [Action.attempt g Request.verified, Action.attempt g Request.launch]) g Request.firstScript ∧
+        Accepted (xs ++ start g) g Request.callback
+Containment.launch_requires_install (xs : List Action) (g : Nat) (ok : Accepted xs g Request.launch) :
+  (run xs).generation = g ∧ Installed xs g
+Containment.first_script_requires_launch (xs : List Action) (g : Nat) (ok : Accepted xs g Request.firstScript) :
+  (run xs).generation = g ∧ Launched xs g
+Containment.callback_requires_first_script (xs : List Action) (g : Nat) (ok : Accepted xs g Request.callback) :
+  (run xs).generation = g ∧ Executed xs g
+Containment.never_after_loss (xs later : List Action) (why : Reason) (g : Nat) (old : g ≤ (run xs).generation)
+  (req : Request) : ¬Accepted (xs ++ Action.invalidate why :: later) g req
+Containment.no_install : ¬Accepted [] 0 Request.launch
+Containment.no_launch : ¬Accepted [Action.attempt 0 Request.verified] 0 Request.firstScript
+Containment.no_script :
+  ¬Accepted [Action.attempt 0 Request.verified, Action.attempt 0 Request.launch] 0 Request.callback
+Containment.live : Works [] 0
+Containment.failed : ¬Accepted [Action.invalidate Reason.installFailed] 0 Request.verified
+Containment.stale : ¬Accepted (start 0 ++ [Action.invalidate Reason.reload] ++ start 1) 0 Request.callback
+Containment.fresh (xs : List Action) (why : Reason) : Works (xs ++ [Action.invalidate why]) ((run xs).generation + 1)
+'Containment.launch_requires_install' depends on axioms: [propext, Quot.sound]
+'Containment.first_script_requires_launch' depends on axioms: [propext, Quot.sound]
+'Containment.callback_requires_first_script' depends on axioms: [propext, Quot.sound]
+'Containment.never_after_loss' depends on axioms: [propext, Quot.sound]
+'Containment.no_install' does not depend on any axioms
+'Containment.no_launch' does not depend on any axioms
+'Containment.no_script' does not depend on any axioms
+'Containment.live' does not depend on any axioms
+'Containment.failed' does not depend on any axioms
+'Containment.stale' does not depend on any axioms
+'Containment.fresh' depends on axioms: [propext, Quot.sound]

@@ -19,16 +19,21 @@ sys.path.insert(0, "/lab")
 from kwin import focus, owner, verify
 
 case = os.environ["CASE"]
-page = (
-    Path("transport.html" if case in ("transport", "nested", "transient") else "lab.html")
-    .read_text()
-    .replace(
-        "__INPUT__", json.dumps(Path("input.html").read_text()).replace("<", "\\u003c")
-    )
-    .replace("__LISTEN__", json.dumps(os.environ["DISABLE"] == "0"))
-    .replace("__CASE__", json.dumps(case))
-    .replace("__PORTS__", json.dumps(case == "ports"))
-).encode()
+if Path("plans.json").is_file():
+    page = Path("guarded.html").read_text().replace(
+        "__PLANS__", Path("plans.json").read_text().replace("<", "\\u003c")
+    ).encode()
+else:
+    page = (
+        Path("transport.html" if case in ("transport", "nested", "transient") else "lab.html")
+        .read_text()
+        .replace(
+            "__INPUT__", json.dumps(Path("input.html").read_text()).replace("<", "\\u003c")
+        )
+        .replace("__LISTEN__", json.dumps(os.environ["DISABLE"] == "0"))
+        .replace("__CASE__", json.dumps(case))
+        .replace("__PORTS__", json.dumps(case == "ports"))
+    ).encode()
 hits, port_times = [], []
 timeline = {}
 pending = threading.Event()

@@ -1,5 +1,27 @@
-// WebKitGTK test extension. No JavaScript calls and no access to page data.
+// Fixed lab telemetry only. No callable global, page data or commands.
 #include <webkit/webkit-web-process-extension.h>
+
+static void marker(gpointer record)
+{
+    g_printerr("KFRAME marker %s\n", (char *)record);
+}
+
+static void observe(WebKitFrame *frame)
+{
+    static const char *names[] = {"armed-1", "control-1", "first-1", "failed-1",
+                                  "armed-2", "control-2", "first-2", "failed-2"};
+    g_autoptr(JSCContext) context = webkit_frame_get_js_context(frame);
+    g_autoptr(JSCValue) window = jsc_context_get_global_object(context);
+    for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
+        g_autofree char *event = g_strconcat("KOODU_TEST-", names[i], NULL);
+        char *record = g_strdup_printf("%" G_GUINT64_FORMAT " %s",
+            webkit_frame_get_id(frame), names[i]);
+        g_autoptr(JSCValue) listener = jsc_value_new_function(context, NULL,
+            G_CALLBACK(marker), record, g_free, G_TYPE_NONE, 0);
+        g_autoptr(JSCValue) result = jsc_value_object_invoke_method(window, "addEventListener",
+            G_TYPE_STRING, event, JSC_TYPE_VALUE, listener, G_TYPE_NONE);
+    }
+}
 
 static void disposed(gpointer data, GObject *object)
 {
@@ -13,6 +35,8 @@ static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *
         webkit_web_page_get_id(page), webkit_frame_get_id(frame), webkit_frame_is_main_frame(frame));
     g_printerr("KFRAME window %s\n", ids);
     g_object_weak_ref(G_OBJECT(frame), disposed, ids);
+    if (!webkit_frame_is_main_frame(frame) && g_file_test("/lab/plans.json", G_FILE_TEST_EXISTS))
+        observe(frame);
 }
 
 G_MODULE_EXPORT void webkit_web_process_extension_initialize(WebKitWebProcessExtension *extension)

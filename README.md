@@ -6,7 +6,7 @@ Start the [GTK4 and Relm4 inspector](desktop/) with `koodu`. Choose **Open**, th
 
 With no desktop portal, run `koodu MANIFEST HTML`. Use `koodu --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
 
-**Execution is blocked.** The [unguarded WebKitGTK 6 controls](dev/browser/README.md) detect even a short-lived child. [Kehto’s guards](docs/KEHTO.md#before-implementation) refused five tested cases in a separate lab trial. Koodu has no guarded execution adapter yet. Keep the launch gate closed until prevention and cleanup are independently verified. [Host and SDK tests](docs/VERIFICATION.md) run separately. No web domain is available.
+**Execution is blocked.** The [isolated WebKitGTK lab](dev/browser/README.md#guarded-fixtures) pairs Kehto preparation with native observation. Guards refused five named child cases. Each unlocked control produced an extra window. [Coverage and cleanup gaps](docs/CONTAINMENT.md) still block arbitrary builds. [Host and SDK tests](docs/VERIFICATION.md) run separately. No web domain is available.
 
 ## Start here
 

@@ -86,6 +86,40 @@ positive refutes prevention even then. Script-world observation may affect
 timing. A missing notification cannot exclude allocation. Wrapper release
 alone establishes neither core frame destruction nor application-owned cleanup.
 
+## Guarded fixtures
+
+Use the [Kehto source pin and Node version](../../docs/TESTING.md#kehto-reference)
+with the setup above. The loader checks the ten admission files plus
+`napplet-srcdoc.ts` before import. Set KEHTO_WEB to the local tree root.
+Use separate targets and temporary directories for concurrent runs.
+
+```sh
+python3 -B dev/browser/test_containment.py
+python3 -B dev/browser/trial.py containment
+python3 -B dev/browser/trial.py guard-transport --verify DIRECTORY
+python3 -B dev/browser/trial.py guard-transport --disable-observer
+```
+
+Last command must fail with `missing native observer` after successful
+transport. Replay each trial with its printed directory and original case
+on the same clean revision. Replay regenerates the plan and observer before
+checking the receipt and observations. Receipts detect accidental changes.
+Anyone able to rewrite all evidence could replace the receipt too.
+
+`all` retains the original no-Node trials. `containment` requires all 16
+[guard and control cases](containment.py). Local CI runs the synthetic
+checker challenges only. Use the real matrix on engine, preparation, observer
+or adapter changes. [Acceptance and limits](../../docs/CONTAINMENT.md)
+distinguish fixture events from engine facts.
+
+- Pair `guard-` and `control-` with transport, static, blank, inline,
+  transient and markup. Static refusal creates no frame. Its null removal flag
+  means no removal was necessary. Inline refusal occurs at element creation.
+- `guard-install-failure` omits the prelude. `guard-partial` receives a
+  valid hello with the locks disabled. Require zero first-script markers.
+- `guard-reload` requires two launches. `guard-recover` requires a partial
+  install refusal followed by a successful fresh launch in the same view.
+
 ## Limits
 
 Only the [frozen fixtures](../admission/) run. The test wrapper admits bytes

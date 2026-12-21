@@ -1,0 +1,78 @@
+<!doctype html>
+<head>
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'">
+</head>
+<body>
+<script type="module">
+// Lab-only messages carry observations. No domain calls or command bridge.
+const plans = __PLANS__;
+const results = [];
+let unexpected = false;
+const wait = () => new Promise(resolve => setTimeout(resolve, 20));
+let current;
+addEventListener('message', event => {
+    if (!current || event.source !== current.frame.contentWindow || event.origin !== 'null') {
+        for (const endpoint of event.ports) endpoint.close();
+        unexpected = true;
+        return;
+    }
+    const {row} = current;
+    if (event.data?.type === 'napplet.hello' && Object.keys(event.data).length === 1
+        && event.ports.length === 1 && !current.port && !row.first && !row.verdict) {
+        row.hello++;
+        current.port = event.ports[0];
+        const close = current.port.close.bind(current.port);
+        current.port.close = () => { close(); row.closed++; };
+        current.port.onmessage = () => { row.verdict = 'unexpected traffic'; };
+    } else if (event.data === 'KOODU_FIRST' && !event.ports.length && current.port && !row.verdict) {
+        row.first++;
+    } else if (event.data?.generation === row.generation && !event.ports.length && !row.verdict) {
+        row.verdict = event.data.verdict;
+    } else {
+        for (const endpoint of event.ports) endpoint.close();
+        row.verdict = 'unexpected message';
+    }
+});
+
+await fetch('/control');
+const probe = document.createElement('iframe');
+probe.sandbox = 'allow-scripts';
+probe.src = '/forbidden-frame';
+let policy = false;
+addEventListener('securitypolicyviolation', event => {
+    if (event.effectiveDirective === 'frame-src') policy = true;
+});
+document.body.append(probe);
+for (let i = 0; i < 100 && !policy; i++) await wait();
+probe.remove();
+if (!policy) throw new Error('parent policy absent');
+
+for (const [index, plan] of plans.entries()) {
+    const row = {generation: index+1, hello: 0, first: 0, closed: 0, contexts: 0};
+    results.push(row);
+    if (plan === null) {
+        row.verdict = 'static-refused';
+        row.removed = null;
+        continue;
+    }
+    const frame = document.createElement('iframe');
+    current = {frame, row};
+    frame.sandbox = 'allow-scripts';
+    let loads = 0;
+    frame.onload = () => loads++;
+    frame.srcdoc = plan;
+    document.body.append(frame);
+    for (let i = 0; i < 150 && (!row.verdict || !loads); i++) await wait();
+    if (loads !== 1) row.verdict = 'unexpected load count';
+    row.contexts = frame.contentWindow.length;
+    const retired = current;
+    current = null;
+    if (retired.port) {
+        retired.port.close();
+    }
+    frame.remove();
+    row.removed = !frame.isConnected;
+}
+document.title = JSON.stringify(unexpected ? [] : results);
+await fetch('/pending');
+</script>
