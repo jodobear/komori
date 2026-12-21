@@ -98,6 +98,7 @@ def session():
             verify(client)
             print("go", file=proc.stdin, flush=True)
             require(pending.wait(10), ("missing pending request", hits))
+            time.sleep(2)
             verify(client)
             local = read("title ")
             renderer, = [p.parent for p in Path("/proc").glob("[0-9]*/cmdline")
