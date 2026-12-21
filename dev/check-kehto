@@ -47,6 +47,8 @@ def main():
         raise SystemExit("missing, skipped or unexpected Kehto reference case")
     if replay("dev/kehto/tripwire.mjs", source) != "Kehto transport matched hello load port release clean\n":
         raise SystemExit("incomplete Kehto transport comparison")
+    if replay("dev/kehto/ready.mjs", source) != "Kehto duplicate ready matched 1 0 1 and retired all ports\n":
+        raise SystemExit("incomplete Kehto readiness comparison")
     build = subprocess.check_output([
         "cargo", "+1.100.1", "build", "--offline", "--locked", "--manifest-path",
         "desktop/Cargo.toml", "--target-dir", target, "--bin", "koodu",

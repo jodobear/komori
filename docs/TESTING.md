@@ -48,6 +48,12 @@ loads them in memory and requires five named outcomes. Run
 [child detection parity](KEHTO.md#child-context-parity). Run the [browser
 cases](../dev/browser/README.md#binding-and-process-ownership) separately.
 
+The [readiness trial](../dev/kehto/ready.mjs) uses the same pinned transport,
+generated bootstrap and real Node message ports in a synthetic window. Two
+ready messages yield one initialization with shell, zero without it and one
+after replacement with shell. A FIFO marker bounds each observation. Require
+port closure, empty registries and no effect from the old callback.
+
 The [registry trial](../dev/kehto/registry.mjs) additionally pins the real session
 registry and holds the permission decision. It checks active, replaced and
 cancelled lifecycles with a sibling. A successful replay **reproduces a cleanup
