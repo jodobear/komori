@@ -71,6 +71,8 @@ python3 -B dev/picker.py "$binary" --no-portal
 python3 -B dev/picker.py "$binary" --lost-portal
 python3 -B dev/picker.py "$binary" --keyboard
 python3 -B dev/picker.py "$binary" --keyboard-2x
+python3 -B dev/picker.py "$binary" --keyboard --cpu-load
+python3 -B dev/picker.py "$binary" --keyboard-2x --cpu-load
 ```
 
 The first two runs launch without paths. Each uses real GTK actions with
@@ -91,3 +93,16 @@ Ctrl+O, Ctrl+R, Escape and Ctrl+Q, logical geometry, scaled buffers and
 presentation feedback. This excludes physical hardware, pixel readability,
 the installed portal UI, subscription memory reclamation and document execution.
 Keep the separate desktop shutdown trials.
+
+`--cpu-load` pins the observer and inspector to one allowed CPU. While the
+second chooser waits for HTML, a worker competes on that CPU for at most
+15 seconds. Require at least 10 ms of worker CPU time in each interval
+from readiness through the held request and from Escape injection through
+the accessibility check for "Open cancelled". The observer reaps the worker
+before sending the stale reply. A sleeping worker must fail.
+
+`LOAD` reports the CPU number and first interval's worker time in ns.
+`CANCEL` reports elapsed ns from Escape injection to observing the matching
+portal Close, then the second interval's worker time in ns. The latter
+includes polling the GTK labels. Neither interval measures physical input
+or time to paint.

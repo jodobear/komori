@@ -1,5 +1,6 @@
 """Run from Koodu root. Private KWin and AT-SPI, real GTK client, scripted portal."""
 import argparse
+from contextlib import contextmanager
 import ctypes
 import hashlib
 import json
@@ -70,11 +71,13 @@ def keyboard(owner):
     send(4, 0, string('Koodu picker test') + string('Check inspector keyboard shortcuts'))
     def press(name):
         keys = {'open': (29, 24), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16)}[name]
+        started = time.monotonic_ns()
         for code in keys:
             send(4, 10, words(code, 1))
         for code in reversed(keys):
             send(4, 10, words(code, 0))
         print('KEY', name, flush=True)
+        return started
     return press
 
 
@@ -144,6 +147,8 @@ def observe():
     start = set(bus.list_names())
     if mode in ('keyboard', 'keyboard-2x'):
         os.environ['WAYLAND_DEBUG'] = 'client'
+    if 'CPU_LOAD' in os.environ:
+        os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     app = subprocess.Popen(['./koodu', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
 
     def mapped():
@@ -193,8 +198,7 @@ def observe():
             quit_at = time.monotonic()
         if press:
             guard()
-            press(name)
-            return
+            return press(name)
         actions.Activate(name, dbus.Array([], signature='v'), dbus.Dictionary({}, signature='sv'), timeout=2)
         print('ACTION', name, flush=True)
 
@@ -311,6 +315,39 @@ def observe():
                                    focus=focus, pid=app.pid, kwin=int(owner), exit_seconds=elapsed)), flush=True)
 
 
+@contextmanager
+def competition(app):
+    if 'CPU_LOAD' not in os.environ:
+        yield None
+        return
+    # Both inherit the observer's single CPU. Keep the compositor independent.
+    cpu = os.sched_getaffinity(0)
+    program = """import time
+deadline = time.monotonic() + 15
+print('ready', flush=True)
+while time.monotonic() < deadline:
+    pass
+"""
+    with subprocess.Popen(['/usr/bin/python3', '-IBc', program], stdout=subprocess.PIPE) as worker:
+        def runtime():
+            require(worker.poll() is None, 'CPU worker exited early')
+            require(len(cpu) == 1 and os.sched_getaffinity(app.pid) == cpu
+                    and os.sched_getaffinity(worker.pid) == cpu, 'missing shared CPU')
+            return int(Path(f'/proc/{worker.pid}/schedstat').read_text().split()[0])
+
+        try:
+            require(worker.stdout.readline() == b'ready\n', 'missing CPU worker')
+            initial = runtime()
+            time.sleep(.1)
+            held = runtime() - initial
+            require(held >= 10_000_000, 'no CPU work with chooser held')
+            yield runtime
+        finally:
+            worker.terminate()
+            worker.wait(2)
+    print('LOAD', min(cpu), held, flush=True)
+
+
 def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_for):
     import dbus.service
 
@@ -371,10 +408,19 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
     send('open')
     reply('staged A', 0)
     retired = request('held A HTML')
-    send('cancel')
-    wait_for(lambda: closed, 'expected Request.Close after cancellation')
-    require(closed == [retired], ('wrong request closed', closed))
-    check('cancelled from host', verdict='Open cancelled')
+    with competition(app) as runtime:
+        require(not closed, 'premature Request.Close')
+        start = send('cancel')
+        if runtime:
+            before = runtime()
+        wait_for(lambda: closed, 'expected Request.Close after cancellation')
+        observed = time.monotonic_ns()
+        require(closed == [retired], ('wrong request closed', closed))
+        check('cancelled from host', verdict='Open cancelled')
+        if runtime:
+            during = runtime() - before
+            require(during >= 10_000_000, 'no CPU work during cancellation')
+            print('CANCEL', observed - start, during, flush=True)
     send('open')
     fresh = request('new B manifest')
     respond(retired, [paths[1].as_uri()])
@@ -428,7 +474,11 @@ def launch():
     modes = parser.add_mutually_exclusive_group()
     for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
+    parser.add_argument('--cpu-load', action='store_true',
+                        help='compete for one CPU during keyboard cancellation')
     args = parser.parse_args()
+    if args.cpu_load and args.mode not in ('keyboard', 'keyboard-2x'):
+        parser.error('--cpu-load requires --keyboard or --keyboard-2x')
     mode = args.mode or 'open'
     binary = args.binary.resolve(strict=True)
     require(binary.name == 'koodu', 'expected inspector binary')
@@ -460,6 +510,8 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
             dict(name='setups', data=[dict(outputs=[dict(outputIndex=0, enabled=True, priority=0, position=dict(x=0, y=0))])]),
         ]).encode())
         index = cmd.index('/usr/bin/dbus-run-session')
+        if args.cpu_load:
+            cmd[index:index] = ['--setenv', 'CPU_LOAD', '1']
         cmd[index:index] = ['--ro-bind', str(dest / 'applications.menu'), '/etc/xdg/menus/applications.menu',
                             '--ro-bind', str(dest / 'kwinoutputconfig.json'), '/etc/xdg/kwinoutputconfig.json',
                             '--ro-bind', str(Path('/usr/bin/python3').resolve()), '/lab/observer',
@@ -500,6 +552,12 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
     require(stages == expected, ('incomplete run', stages))
     if mode in ('keyboard', 'keyboard-2x'):
         verify_keyboard(result.stderr.decode(), scale)
+    if args.cpu_load:
+        for label in (b'LOAD ', b'CANCEL '):
+            [line] = [line for line in result.stdout.splitlines() if line.startswith(label)]
+            first, work = map(int, line.split()[1:])
+            require(first >= (0 if label == b'LOAD ' else 1) and work >= 10_000_000, line)
+            print(line.decode())
     print('PASS', mode)
 
 
