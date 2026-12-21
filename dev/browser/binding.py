@@ -14,7 +14,7 @@ _TRIALS = {
     "bind-missing": _OPEN + ["timeout", "invalidate-1", "remove-1"],
     "bind-malformed": _OPEN + ["malformed", "invalidate-1", "reject-close", "reject-close", "remove-1"],
     "bind-duplicate": _BOUND + ["duplicate", "invalidate-1", "reject-close", "close-1", "remove-1"],
-    "bind-foreign": ["policy", "foreign", "reject-close", "open-1", "bind-1"] + _RETIRE,
+    "bind-foreign": _BOUND + ["foreign", "reject-close"] + _RETIRE,
     "bind-stale": _OPEN + ["hold", "invalidate-1", "remove-1"] + _FRESH
                   + ["stale", "reject-close"] + _FINISH,
     "bind-reload": _BOUND + _RETIRE + _FRESH + ["late-discard"] + _FINISH,
@@ -22,13 +22,17 @@ _TRIALS = {
     "bind-suspend": _PENDING,
     "bind-sibling": _BOUND + ["open-2", "hold"] + _RETIRE
                     + ["open-3", "bind-3", "bind-2", "invalidate-3", "close-3", "remove-3"] + _FINISH,
+    "bind-held-duplicate": _OPEN + ["hold", "duplicate", "invalidate-1", "reject-close",
+                                    "reject-close", "remove-1"],
+    "bind-shape": _OPEN + ["malformed", "invalidate-1", "reject-close", "remove-1"],
+    "bind-type": _OPEN + ["wrong-type", "invalidate-1", "reject-close", "remove-1"],
 }
 CASES = tuple(_TRIALS)
 
 
 def _native(case, lines):
     # Assign frame roles by creation order only for these single-page inputs.
-    count = {"bind-stale": 3, "bind-reload": 3, "bind-sibling": 4}.get(case, 2)
+    count = {"bind-foreign": 3, "bind-stale": 3, "bind-reload": 3, "bind-sibling": 4}.get(case, 2)
     windows = []
     frames = set()
     page = None
@@ -48,12 +52,11 @@ def _native(case, lines):
 
     release = [line.replace("window", "release") for line in windows]
     one = ["KFRAME message 1"]
-    expected = ["KFRAME init", windows[0]]
-    if case == "bind-foreign":
-        expected += one
-    expected.append(windows[1])
+    expected = ["KFRAME init", windows[0], windows[1]]
     expected += {"bind-missing": [], "bind-malformed": ["KFRAME message 2"],
-                 "bind-duplicate": one + one}.get(case, one)
+                 "bind-duplicate": one + one, "bind-held-duplicate": one + one}.get(case, one)
+    if case == "bind-foreign":
+        expected += [windows[2]] + one + [release[2]]
     if case == "bind-death":
         return expected
     if case == "bind-sibling":

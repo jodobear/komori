@@ -25,8 +25,8 @@ TRIALS = {
         "policy open-1 bind-1 duplicate invalidate-1 reject-close close-1 remove-1",
         HOST + FIRST + ONE + ONE + RELEASE + END),
     "bind-foreign": (
-        "policy foreign reject-close open-1 bind-1 invalidate-1 close-1 remove-1",
-        HOST + ONE + FIRST + ONE + RELEASE + END),
+        "policy open-1 bind-1 foreign reject-close invalidate-1 close-1 remove-1",
+        HOST + FIRST + ONE + SECOND + RELEASE + END),
     "bind-stale": (
         "policy open-1 hold invalidate-1 remove-1 open-2 bind-2 stale reject-close "
         "invalidate-2 close-2 remove-2",
@@ -47,6 +47,15 @@ TRIALS = {
         HOST + FIRST + ONE + SECOND[:2] + RELEASE +
         ["KFRAME window 7 13 0", "KFRAME message 1", "KFRAME release 7 13 0"] +
         SECOND[2:] + END),
+    "bind-held-duplicate": (
+        "policy open-1 hold duplicate invalidate-1 reject-close reject-close remove-1",
+        HOST + FIRST + ONE + ONE + RELEASE + END),
+    "bind-shape": (
+        "policy open-1 malformed invalidate-1 reject-close remove-1",
+        HOST + FIRST + ONE + RELEASE + END),
+    "bind-type": (
+        "policy open-1 wrong-type invalidate-1 reject-close remove-1",
+        HOST + FIRST + ONE + RELEASE + END),
 }
 
 
@@ -78,6 +87,17 @@ class BindingTest(unittest.TestCase):
                 with self.subTest(case=case, lines=bad), self.assertRaises(ValueError):
                     check(case, observed, bad)
 
+    def test_foreign_after_binding(self):
+        events, lines = TRIALS["bind-foreign"]
+        check("bind-foreign", events.split(), lines)
+        early = "policy foreign reject-close open-1 bind-1 invalidate-1 close-1 remove-1"
+        with self.assertRaises(ValueError):
+            check("bind-foreign", early.split(), lines)
+        with self.assertRaises(ValueError):
+            check("bind-foreign", events.split(), HOST + ONE + FIRST + ONE + RELEASE + END)
+        with self.assertRaises(ValueError):
+            check("bind-foreign", events.split(), HOST + FIRST + ONE + RELEASE + SECOND + END)
+
     def test_native_identity(self):
         events, lines = TRIALS["bind-reload"]
         for old, new in (
@@ -94,6 +114,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 3 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 4 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")
