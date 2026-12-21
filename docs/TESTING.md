@@ -99,7 +99,7 @@ Inspect the printed private directory. A complete run writes `passed` with the c
 ## Fleet controls
 
 Run `dev/ci --controls` locally with Bash, Git and Python 3. The same selection
-runs on Fleet. It checks the CI harness, frame and chooser trace parsers, grant and headless
+runs on Fleet. It checks the CI harness, frame, chooser and storage trace parsers, grant and headless
 observers. It runs the last two under normal and optimized Python. A pass
 creates no full CI receipt. Rust, GTK, actual browser trials and mutations
 remain separate. Always run full local CI before pushing.

@@ -373,11 +373,20 @@ lists unobserved effects and remaining product requirements.
 
 Run `python3 -B dev/browser/storage.py` with the private KWin prerequisites
 and pinned Rust toolchain. Repeat with `--disable-observer` and require
-`missing or wrong cookie observations` after four launches. Each run shares
-one disposable home and origin across four independent clients. The server
-checks HTTP-only cookies before and after writes. The fixed top-level page
-reports localStorage. Both ephemeral clients start empty. The disk-backed
-control must recover its original values on the fourth launch. Each client
+`missing or wrong cookie observations` after four launches. Separately
+pass `--disable-indexeddb-observer` and require
+`missing or wrong IndexedDB observations`. Each run shares one disposable
+home and origin across four independent clients. The server checks HTTP-only
+cookies before and after writes. The [fixed top-level page](storage.html)
+reports localStorage and reads the same IndexedDB key before each write.
+
+Only after receiving the previous value or explicit absence does the server
+return a fresh marker. The page waits for the write transaction to complete,
+closes and reopens the database and reports the stored value. An aborted
+transaction must fail. Require both ephemeral clients to start empty and the
+fourth client to recover the first client's disk-backed values. The server
+observes requests from this fixture. It cannot attest database calls by
+arbitrary scripts. Each client
 quits twice with a pending request. Require disconnect, helper reaping and
 no surviving children. This tests the lab network session configuration.
 It excludes other stores, real user profiles and arbitrary napplet documents.
