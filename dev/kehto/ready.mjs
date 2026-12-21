@@ -11,12 +11,13 @@ const { createNip5dTransport, originRegistry, createSessionRegistry, createShell
 const state = createShellReadyState();
 const sessionRegistry = createSessionRegistry();
 const calls = [];
+const revocations = [];
 let domains;
 const transport = createNip5dTransport({
   hooks: {
     capabilities: { resolveEnvironment: () => ({ domains, services: [] }) },
     onNappletMessage(id, msg) { calls.push(msg); },
-    onNappletRevoked(report) { assert.equal(report.reason, 'host'); },
+    onNappletRevoked({ windowId, reason }) { revocations.push([windowId, reason]); },
   },
   runtime: {
     sessionRegistry,
@@ -92,10 +93,13 @@ async function trial(enabled, previous) {
   const callback = host.onmessage;
   assert.equal(typeof callback, 'function');
   const closed = once(child, 'close');
+  // Kehto catches exceptions from hooks. Assert on the recorded effects here.
+  assert.deepEqual(revocations, []);
   transport.revokeNapplet('A');
   await closed;
   stop();
   frame.remove();
+  assert.deepEqual(revocations.splice(0), [['A', 'host']]);
   assert.equal(host.onmessage, null);
   assert.equal(state.environments.size, 0);
   assert.equal(state.sessionRegistration.size, 0);
@@ -110,4 +114,5 @@ const first = await trial(true);
 const absent = await trial(false, first);
 await trial(true, absent);
 transport.destroy();
+assert.deepEqual(revocations, []);
 console.log('Kehto duplicate ready matched 1 0 1 and retired all ports');
