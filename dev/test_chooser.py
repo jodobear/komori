@@ -3,7 +3,7 @@ import json
 import unittest
 from chooser import check_cancel_trace, verify
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
-from picker import POLICY, check_read_sample, check_read_states
+from picker import POLICY, check_read_sample, check_read_states, check_restart
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
 INTERVALS = [(10**9, 2 * 10**9, [7, 8]), (3 * 10**9, 4 * 10**9, [7, 9])]
@@ -27,6 +27,23 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_restart(self):
+        out = dict(pid=20, kwin=5, case='restart-close')
+        first = dict(pid=10, status=0, focus=[[[10, True]]], exit_seconds=0.1)
+        lines = [b'STOP close :1.5 /old', b'CLOSE :1.5 /old', b'DISCONNECTED :1.5 1 2 3',
+                 b'REAPED ' + json.dumps(first).encode(), b'DISABLED reload', b'LATE :1.8 /old /new']
+        check_restart(lines, out)
+        for i in range(len(lines)):
+            with self.subTest(missing=i), self.assertRaises(RuntimeError):
+                check_restart(lines[:i] + lines[i + 1:], out)
+        for i, wrong in [(0, b'STOP quit :1.5 /old'), (1, b'CLOSE :1.8 /old'),
+                         (2, b'DISCONNECTED :1.5 2 1 3'), (3, lines[3].replace(b'10', b'20')),
+                         (3, lines[3].replace(b'0.1', b'5.1')), (4, b'DISABLED open'),
+                         (5, b'LATE :1.5 /old /new'), (5, b'LATE :1.8 /new /old'),
+                         (5, b'LATE :1.8 /old /old')]:
+            with self.subTest(wrong=wrong), self.assertRaises(RuntimeError):
+                check_restart([*lines[:i], wrong, *lines[i + 1:]], out)
+
     def test_cancel_samples(self):
         waiting = ['Quit', 'Cancelling inspection…', POLICY, '']
         check_read_sample('discarded', waiting)
@@ -194,6 +211,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 8 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 9 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')
