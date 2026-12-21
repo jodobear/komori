@@ -1,6 +1,7 @@
 """Launch only frozen offline controls, each on a new virtual display."""
 
 import argparse
+import containment
 import frames
 import hashlib
 import json
@@ -77,7 +78,12 @@ def launch(case, disable, saved=None):
             (directory / name).write_bytes(content)
 
     keep("input.html", body)
+    guarded = case in containment.CASES
     page = "transport.html" if case in WEB else "lab.html"
+    if guarded:
+        page = "guarded.html"
+        plans = sp.check_output(["node", HERE / "prepare.mjs", case], timeout=30)
+        keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]
     files.append(directory / "input.html")
     # Debian runtime libraries can be present without their matching GIR packages.
@@ -87,11 +93,16 @@ def launch(case, disable, saved=None):
     for lib in ("WebKit-6.0", "JavaScriptCore-6.0", "Soup-3.0"):
         path = gir / f"{lib}.typelib"
         files.append(path)
-    if case in WEB:
+    if guarded:
+        files.append(directory / "plans.json")
+    if case in WEB or (guarded and not disable):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
     args = command(directory, keep, files, case, disable)
-    if case in WEB:
+    if guarded:
+        files.extend([HERE / "prepare.mjs", HERE / "containment.py",
+                      HERE.parent / "kehto/source.mjs"])
+    if case in WEB or guarded:
         files.extend([HERE / "frames.c", HERE / "frames.py"])
     files += [
         Path(__file__), HERE / "isolated.py",
@@ -151,6 +162,11 @@ def launch(case, disable, saved=None):
         raise ValueError("different run or input")
     print(records, flush=True)
     check(case, records[0])
+    if guarded:
+        lines = (directory / "log").read_text().splitlines()
+        containment.check(case, records[0]["observed"],
+                          [line for line in lines if line.startswith("KFRAME")])
+        print(f"Containment fixture matched {case}")
     if case == "ports":
         challenge(records[0])
     if case in WEB:
@@ -174,7 +190,10 @@ def check(case, record):
         raise ValueError("ambiguous process")
     hits = [["/start", None], ["/control", "control=1"]]
     times = record["port_times"]
-    if case in WEB:
+    if case in containment.CASES:
+        if times != []:
+            raise ValueError("unexpected port times")
+    elif case in WEB:
         check_web(case, record)
     else:
         check_lab(case, record, hits, times)
@@ -351,11 +370,12 @@ def challenge(record):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("case", choices=CASES + ("all",))
+    parser.add_argument("case", choices=CASES + containment.CASES + ("all", "containment"))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--verify", type=Path)
     options = parser.parse_args()
-    if options.verify and (options.case == "all" or options.disable_observer):
+    if options.verify and (options.case in ("all", "containment") or options.disable_observer):
         parser.error("verify one enabled case at a time")
-    for name in CASES if options.case == "all" else [options.case]:
+    selection = {"all": CASES, "containment": containment.CASES}
+    for name in selection.get(options.case, [options.case]):
         launch(name, options.disable_observer, options.verify)
