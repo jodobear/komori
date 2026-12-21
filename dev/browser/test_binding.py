@@ -3,7 +3,7 @@ import unittest
 
 import demo
 
-from binding import CASES, check
+from binding import AUTHOR, BINDING, CASES, check
 
 
 HOST = ["KFRAME init", "KFRAME window 7 10 1"]
@@ -99,7 +99,7 @@ def mutations(trace):
 
 class BindingTest(unittest.TestCase):
     def test_matrix(self):
-        self.assertEqual(CASES, tuple(TRIALS))
+        self.assertEqual(BINDING, tuple(TRIALS))
         for case, (events, lines) in TRIALS.items():
             check(case, events.split(), lines)
             for wrong in (*CASES, "unknown", None, []):
@@ -116,6 +116,48 @@ class BindingTest(unittest.TestCase):
             for bad in (None, [], *mutations(lines)):
                 with self.subTest(case=case, lines=bad), self.assertRaises(ValueError):
                     check(case, observed, bad)
+
+    def test_author(self):
+        prefix = "policy open-1 bind-1 released-1 invalidate-1 close-1 remove-1 open-2 "
+        live = ("bind-2 late-discard fresh-delivery already-released released-2 "
+                "invalidate-2 close-2 remove-2")
+        refused = " invalidate-2 close-2 remove-2 late-discard refused-2 closed"
+        cases = {
+            "author-ready": (live, "released"),
+            "author-inert": (live, "released"),
+            "author-missing": ("timeout invalidate-2 remove-2 late-discard refused-2 closed", None),
+            "author-frame": ("bind-2 no-frame-lock" + refused, "no-frame-lock"),
+            "author-hint": ("bind-2 no-hint-lock" + refused, "no-hint-lock"),
+            "author-partial": ("bind-2 incomplete-frame-lock" + refused, "incomplete-frame-lock"),
+        }
+        self.assertEqual(tuple(cases), AUTHOR)
+        site = ("module code@about:srcdoc:5:19 "
+                "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
+        for case, (tail, verdict) in cases.items():
+            events = (prefix + tail).split()
+            trace = HOST + FIRST + ["KFRAME watch 11", "KFRAME message 1", "KFRAME gate 11 released"]
+            if case != "author-inert":
+                trace.append("KFRAME read 11 " + site)
+            trace += RELEASE + [SECOND[0], "KFRAME watch 12"]
+            if verdict:
+                trace += ONE + ["KFRAME gate 12 " + verdict]
+            if case == "author-ready":
+                trace += ["KFRAME read 12 " + site]
+            trace += SECOND[2:] + END
+            check(case, events, trace)
+            for wrong in set(AUTHOR) - {case}:
+                with self.assertRaises(ValueError):
+                    check(wrong, events, trace)
+            for bad in mutations(events):
+                with self.assertRaises(ValueError):
+                    check(case, bad, trace)
+            for bad in (*mutations(trace), trace[:-2] + ["KFRAME read 11 " + site] + trace[-2:]):
+                with self.assertRaises(ValueError):
+                    check(case, events, bad)
+            if case == "author-ready":
+                for replacement in ("KFRAME read 11 " + site, "KFRAME read 12 " + site[:-1]):
+                    with self.assertRaises(ValueError):
+                        check(case, events, trace[:-3] + [replacement] + trace[-2:])
 
     def test_foreign_after_binding(self):
         events, lines = TRIALS["bind-foreign"]
@@ -184,6 +226,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 7 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")

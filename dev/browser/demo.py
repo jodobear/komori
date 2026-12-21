@@ -1,4 +1,5 @@
 """Build and observe the isolated GTK demo. No desktop dependency changes."""
+import binding
 import base64
 import json
 import os
@@ -37,34 +38,19 @@ def build(root):
     return binary.read_bytes()
 
 
-def resources(record):
-    samples = record.get("gtk_samples")
+def resources(record, process="client", field="gtk_samples"):
+    samples = record.get(field)
     if not isinstance(samples, list) or len(samples) != 2:
-        raise ValueError("expected two GTK samples")
+        raise ValueError("expected two process samples")
     for row in samples:
-        if (not isinstance(row, list) or len(row) != 3 or row[0] != record["client"]
+        if (not isinstance(row, list) or len(row) != 3 or row[0] != record[process]
                 or any(type(n) is not int or n <= 0 for n in row)):
-            raise ValueError("invalid GTK sample")
+            raise ValueError("invalid process sample")
 
 
 def verify(directory, keep, case):
-    first = ["policy", "open-1", "bind-1"]
-    second = first + ["invalidate-1", "close-1", "remove-1", "open-2", "bind-2"]
-    refused = case.startswith("author-") and case not in ("author-ready", "author-inert")
-    if case.startswith("author-"):
-        first += ["released-1"]
-        second = first + ["invalidate-1", "close-1", "remove-1", "open-2"]
-        if case != "author-missing":
-            second += ["bind-2"]
-        if refused:
-            reason = {"author-frame": "no-frame-lock", "author-hint": "no-hint-lock",
-                      "author-partial": "incomplete-frame-lock", "author-missing": "timeout"}[case]
-            second += [reason, "invalidate-2"]
-            if case != "author-missing":
-                second += ["close-2"]
-            second += ["remove-2", "late-discard", "refused-2"]
-        else:
-            second += ["late-discard", "fresh-delivery", "already-released", "released-2"]
+    first, second = binding.snapshots(case)
+    refused = second[-1] == "refused-2"
     lines = (directory / "output").read_text().splitlines()
     frames = [line for line in lines if line.startswith(("STATE ", "PNG "))]
     if len(frames) != 4:

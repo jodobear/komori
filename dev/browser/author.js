@@ -1,6 +1,6 @@
-// Returned to the extension only. No script in the parsed input can start
-// the module. The parent consumes this closure once, after bind and load.
 (function stage() {
+    // Returned to the extension only. No script in the parsed input can start
+    // the module. The parent consumes this closure once, after bind and load.
     const check = installation();
     return () => {
         const verdict = check();

@@ -48,12 +48,12 @@ def exact(a, b):
 
 
 def program(gate, partial):
-    source = (HERE / "installation.js").read_text() + gate
+    source = (HERE / "installation.js").read_text()
     if partial:
         # One locked original survives despite both lock groups being requested.
         source = ("Object.defineProperty(Document.prototype, 'createElementNS', "
                   "{configurable:false, writable:false});\n" + source)
-    return ("(() => {\n" + source.replace("(function ", "return (function ", 1) + "\n})()").encode()
+    return ("(() => {\n" + source + "return " + gate.lstrip() + "\n})()").encode()
 
 
 def launch(case, disable, saved=None):
@@ -99,9 +99,9 @@ def launch(case, disable, saved=None):
         page = "bind.html" if bound else "guarded.html"
         generator = HERE / ("bind.mjs" if bound else "prepare.mjs")
         if author:
-            stage = HERE / "stage.mjs"
+            generator = HERE / "stage.mjs"
             def prepare(mode):
-                return json.loads(sp.check_output(["node", stage, "stage-" + mode], timeout=30))
+                return json.loads(sp.check_output(["node", generator, "stage-" + mode], timeout=30))
             first = prepare("ready")
             mode = case.removeprefix("author-")
             second = first if mode in ("ready", "inert") else prepare(mode)
@@ -154,14 +154,14 @@ def launch(case, disable, saved=None):
         if not saved:
             (directory / "owner").chmod(0o700)
         files.append(directory / "owner")
-    if case in WEB or (author or ((guarded or bound) and not disable)):
+    if case in WEB or author or ((guarded or bound) and not disable):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
     args = command(directory, keep, files, case, disable)
     if author or staged:
         files.append(HERE / "installation.js")
     if author:
-        files.extend([HERE / "author.js", HERE / "witness.js", stage,
+        files.extend([HERE / "author.js", HERE / "witness.js",
                       Path("/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-6.0.so.1")])
     if staged:
         files.append(HERE / "stage.js")
@@ -238,6 +238,10 @@ def launch(case, disable, saved=None):
     check(case, records[0])
     if guarded or bound:
         lines = (directory / "log").read_text().splitlines()
+        if author:
+            navigation = [line for line in lines if line.startswith("KNAV")]
+            if navigation != ["KNAV start", "KNAV srcdoc", "KNAV refused", "KNAV srcdoc"]:
+                raise ValueError("navigation policy observation mismatch")
         checker = binding if bound else containment
         checker.check(case, records[0]["observed"],
                       [line for line in lines if line.startswith("KFRAME")])
@@ -293,8 +297,14 @@ def check(case, record):
     if record["stops"] != ["stop " + record["action"]] * (1 if action == "death" else 2):
         raise ValueError("wrong stops")
     timeline = record["timeline"]
+    fields = {"pending", "stop", "disconnect"}
+    if case in binding.AUTHOR:
+        fields.add("close")
+        demo.resources(record, "renderer", "web_samples")
+        if not 0 < timeline["close"] < timeline["pending"] < record["owner"]["exited"] <= timeline["close"] + 5_000_000_000:
+            raise ValueError("owner exceeded Close budget")
     if (
-        set(timeline) != {"pending", "stop", "disconnect"}
+        set(timeline) != fields
         or any(type(t) is not int for t in timeline.values())
         or (times and times[-1] >= timeline["pending"])
         or not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"]
@@ -460,7 +470,7 @@ def challenge(record):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.CASES, "author": binding.AUTHOR}
+    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.BINDING, "author": binding.AUTHOR}
     parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--verify", type=Path)
