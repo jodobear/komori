@@ -124,7 +124,7 @@ def verify(lines, inspector, intervals, sizes, held=None):
                 for i, manifest in enumerate(('valid.json', 'optional.json'))
                 for name, source in [('valid.json', manifest), ('index.html', 'index.html')]]
     sampled = {tid: end for _, end, tasks in intervals for tid in tasks}
-    exits = set()
+    exits = {}
     opened = None
     previous_end = 0
     for line in lines:
@@ -138,7 +138,7 @@ def verify(lines, inspector, intervals, sizes, held=None):
                 require(timestamp > sampled[tid], 'worker exited before task sample')
             if tid == inspector:
                 require(not expected and timestamp > intervals[1][1], 'premature inspector exit')
-            exits.add(tid)
+            exits[tid] = timestamp
             continue
         require(expected, 'extra fixture access')
         index, path, size = expected[0]
@@ -180,7 +180,8 @@ def verify(lines, inspector, intervals, sizes, held=None):
         require(read and not eof and 0 <= int(read[2]) <= int(read[1]) and int(read[1]) > 0, call)
         total += int(read[2])
         eof = int(read[2]) == 0
-    require(not expected and set(sampled) | {inspector} <= exits, 'missing reads or cleanup')
+    require(not expected and set(sampled) | {inspector} <= exits.keys(), 'missing reads or cleanup')
+    require(max(exits.values()) == exits[inspector], 'worker exited after inspector')
 
 
 def check_cancel_trace(lines, inspector, sizes):

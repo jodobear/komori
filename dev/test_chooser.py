@@ -52,6 +52,8 @@ class ChooserTest(unittest.TestCase):
         for i in range(2, len(FIRST)):
             lines[i] = lines[i].replace(' 1.100000 ', ' 1.600000 ')
         verify(lines + EXITS, 7, INTERVALS, SIZES, held)
+        with self.assertRaisesRegex(ValueError, 'worker exited after inspector'):
+            verify(lines + ['8 15.000000 +++ exited with 0 +++', *EXITS[1:]], 7, INTERVALS, SIZES, held)
         record = ['STATE idle []', 'ACTION open', 'STATE choose manifest []', 'STATE pending HTML []',
                   'STATE reading []', 'ACTION cancel', 'STATE cancelling []', 'DISABLED open', 'DISABLED reload',
                   'HELD 1200000000 1400000000', 'STATE discarded []', 'INTERVAL ' + json.dumps(INTERVALS[0]),
