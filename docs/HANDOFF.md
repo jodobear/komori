@@ -8,9 +8,41 @@ Deliver the [offline author workflow](PRODUCT.md#3-first-useful-workflow) on Deb
 
 Own the Koodu repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
 
+## Working toward nappr
+
+Keep Linux first. Follow the [C7 decision](CONTAINMENT.md#c7-decision)
+and keep arbitrary builds disabled until prevention and cleanup are proven.
+
+Offline inspection is the first candidate for the [nappr CLI](PRODUCT.md#product-direction).
+For a [discoverability trial](../CONTRIBUTING.md#developing-with-agents),
+the evaluator selects the valid, changed-byte, required and optional cases
+from the [CLI tests](../desktop/tests/inspect.rs). Copy each signed pair
+unchanged to a randomly named directory outside the checkout, using
+`manifest.json` and `index.html` throughout. Shuffle the pairs. Keep this
+handoff, original paths, tests and answer key away from the trial agent.
+
+Give a fresh agent only the pairs, the installed inspector, the
+[usage and exit codes](../desktop/README.md) and the following task.
+
+> Use `koodu --inspect` offline. For each pair, show the command, exit
+> status and relevant output. Explain the result and suggest a safe next
+> step for each refusal. Report only the domain requests and availability
+> the inspector shows. Mark missing information unknown. Do not read the
+> files directly or run the HTML.
+
+Compare the answer with the [CLI output](../desktop/src/inspect.rs) and
+[admission cases](../tests/admission.rs). Reject unsupported guesses.
+A byte mismatch hides domain declarations. A verified build can request
+an unavailable optional domain. Exit status alone cannot establish either.
+
+Keep [shared logic](ARCHITECTURE.md#growing-the-nappr-sdk) in this repo.
+Revisit platform interfaces when Android work begins after the Linux
+workflow. Package extraction, public SDK stability and release each need
+their own evidence. These are future decisions, outside the current assignment.
+
 ## U0. Independently review architecture and verification
 
-1. Trace launch, consent, effects and retirement across the host, renderer and SDK. Identify the authority and independent observer at each boundary. Verify branch, worktrees, diff, outstanding reviews and SDK lock. Use [the current commands](TESTING.md#local-checks) on a clean committed tree. Confirm an incorrect test name fails. Run the independent controls and existing scripted replay. Preserve exact identities and count the observed cases.
+1. Trace launch, consent, effects and retirement across the host, renderer and Applecider SDK. Identify the authority and independent observer at each boundary. Verify branch, worktrees, diff, outstanding reviews and Applecider lock. Use [the current commands](TESTING.md#local-checks) on a clean committed tree. Confirm an incorrect test name fails. Run the independent controls and existing scripted replay. Preserve exact identities and count the observed cases.
 2. Compare with [147203e](https://github.com/jodobear/koodu/tree/147203e007ae167d00b6d02138285254be32a603). That revision contains the retired desktop executable, Qt controls, build binding, nine executable pipe scenarios and the names of seven external GUI trials. Earlier launcher runs failed window ownership and process reaping checks. Never count them as acceptance. Audit [the requirements carried forward](DELIVERY.md#retired-desktop-coverage) before accepting their removal.
 3. Keep the Rust Host and Coordinator, signed fixtures, E5, rank and lifecycle observers as a regression reference. They exercise permission and cache behavior directly. Two fixed endpoints, one author and a manually advanced clock describe the fixture. Do not generalize its commands into a web bridge. Replace a reference path only when its observations have a tested successor or a reviewed retirement.
 4. No existing test establishes a production web session. The external engine trial selected WebKitGTK 6. A separate experiment reproduced silent peer closure even without frames. Review saved evidence privately if available. Reproduce missing evidence before relying on it. Preserve the original counterexample. An in-page timeout cannot prove Rust can retire a suspended renderer.
@@ -44,7 +76,7 @@ Run the U1b histories through both Lean and Rust against the independent expecta
 
 ### U1d. Check boundaries and evidence
 
-Check dependency direction, manifest semantics and fixture identity. Retain fixture source, license and digest. Bind results to the exact source, SDK, executable, inputs and observer. Reject stale, missing, contradictory or corrupted records, including a missing teardown. Static checks cannot establish runtime effects.
+Check dependency direction, manifest semantics and fixture identity. Retain fixture source, license and digest. Bind results to the exact source, Applecider revision, executable, inputs and observer. Reject stale, missing, contradictory or corrupted records, including a missing teardown. Static checks cannot establish runtime effects.
 
 ### U1e. Prepare an isolated browser trial
 
@@ -85,7 +117,7 @@ Use trusted GTK controls with Relm4 as the starting point. Show build identity, 
 
 Run an existing compatible signed third-party artifact without rebuilding or resigning it. Compare equivalent behavior in a named Paja mode. An inlined, locally signed fixture is useful but cannot close this case. Qualify optional shell discovery and one-shot readiness separately. No authority follows from readiness. Stop and describe the missing contract if no compatible build qualifies.
 
-## U6. Controlled SDK read
+## U6. Controlled Applecider SDK read
 
 Use an explicitly approved test relay and a denied destination. Observe actual subscription, verified kind-0 result, scoped cache and source, rejection before contact, timeout, loss, cancellation, last-driver shutdown and sibling progress. Distinguish an empty result from a dropped insert followed by EOSE. Keep SDK observations separate when the host has already stopped on loss. No advertised relay domain follows from a read.
 

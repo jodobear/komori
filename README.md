@@ -1,6 +1,8 @@
 # Koodu
 
-A native Linux developer runtime for signed web napplets. First goal is to open a local build, inspect its identity and capabilities, run it unchanged, reload and close safely.
+Koodu is a native runtime for signed web napplets. Linux comes first, Android later.
+We are developing [nappr, our planned Rust SDK and CLI](docs/PRODUCT.md#product-direction),
+alongside Koodu. The current inspector builds as `koodu`. There is no separate `nappr` release yet.
 
 Start the [GTK4 and Relm4 inspector](desktop/) with `koodu`. Choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
 
@@ -8,7 +10,7 @@ With no desktop portal, run `koodu MANIFEST HTML`. Use `koodu --inspect MANIFEST
 
 **The inspector cannot execute napplets.** A separate [Relm4 lab demo](dev/browser/README.md#isolated-relm4-demo) renders one frozen signed fixture on a private display, captures reload and closes. [C7](docs/CONTAINMENT.md#c7-decision) compares four runtime child checks with Kehto.
 
-The [isolated WebKitGTK lab](dev/browser/README.md#guarded-fixtures) pairs Kehto preparation with native observation. Guards refused five named child cases. Each unlocked control produced an extra window. [Coverage and cleanup gaps](docs/CONTAINMENT.md) still block arbitrary builds. [Host and SDK tests](docs/VERIFICATION.md) run separately. No web domain is available.
+The [isolated WebKitGTK lab](dev/browser/README.md#guarded-fixtures) pairs Kehto preparation with native observation. Guards refused five named child cases. Each unlocked control produced an extra window. [Coverage and cleanup gaps](docs/CONTAINMENT.md) still block arbitrary builds. [Host and Applecider SDK tests](docs/VERIFICATION.md) run separately. No web domain is available.
 
 ## Start here
 
@@ -29,6 +31,7 @@ dev/check
 | Who owns authority and cleanup? | [Architecture](docs/ARCHITECTURE.md) |
 | What evidence would establish support? | [Acceptance and delivery](docs/DELIVERY.md) |
 | What can I run today? | [Testing](docs/TESTING.md) and [scripted coverage](docs/host-replay.md#limits-and-remaining-work) |
+| Where should an agent start? | [Current handoff](docs/HANDOFF.md) and [engineering playbook](CONTRIBUTING.md#developing-with-agents) |
 | How do I change it? | [Contributing](CONTRIBUTING.md), [Rust style](STYLE.md) and [release limits](docs/RELEASING.md) |
 
 The unpublished Cargo package is `koodu`. Koodu owns its product and delivery. Applecider is a [pinned dependency](Cargo.toml).

@@ -1,4 +1,27 @@
-# Koodu product definition
+# nappr and Koodu
+
+## Product direction
+
+Our goal is to make nappr the first choice for building napplet tools and
+runtimes in Rust. Agents do the development here. They are also the primary
+users we design the SDK and CLI for, including agents working in other repos.
+An agent should be able to discover a supported operation, use it correctly
+and recover from failure using the shipped examples, help and diagnostics.
+
+| Name | Intended use |
+|---|---|
+| nappr SDK | Build Rust tools and hosts that verify artifacts and manage napplet sessions. Koodu is the first consumer of this work. |
+| `nappr` CLI | Inspect and validate existing builds offline. Add testing, runtime launch and authoring workflows as real projects need them. |
+| Koodu | Run signed web napplets unchanged. Linux and Android are ports of one runtime, each responsible for its own UI, containment and cleanup. |
+
+The SDK and CLI share a name. Use "nappr SDK" for the library and "Applecider
+SDK" for the Nostr dependency. Existing SDK pins and replay checks refer to
+Applecider. See the [README](../README.md) for what works today.
+
+Develop each workflow end to end in this repository. Start with the caller's
+input and finish with an observable result, refusal and cleanup. Keep changes
+to the tools and their callers together while we learn. Use [agent trials](../CONTRIBUTING.md#developing-with-agents)
+to decide which internal tools deserve public support.
 
 ## 1. Principles
 
@@ -48,5 +71,6 @@ Do not translate HTML into native widgets.
 Paja supplies comparison workflows. The [Kehto map](KEHTO.md) separates
 browser duties, headless runtime policy and SDK services.
 Earlier experiments with Napp and the scripted host supply test ideas. Recheck each against
-[the pinned contracts](PROTOCOL.md). No dependency on those runtimes, separate
-host SDK or new public Applecider API follows from this plan.
+[the pinned contracts](PROTOCOL.md). Keep those runtimes independent.
+The Linux milestone requires neither a separate nappr release nor a new
+public Applecider API.

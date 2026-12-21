@@ -2,6 +2,33 @@
 
 Start from verified `master`. Keep a change small enough to review and reverse with its test and guide. State who observes success and how to disprove it. A changed implementation may retire obsolete internals. Preserve behavioral guarantees, show the migration and name any lost coverage. The scripted harness has no public compatibility promise. The [wire contracts](docs/PROTOCOL.md) have independent version pins.
 
+## Developing with agents
+
+Use the same entry points we expect other agents to discover. For a new
+workflow, start with a real task and a small input. Keep one working example
+and the nearest refusal. Replay them after a fix. When testing discoverability,
+give a fresh agent the task, public interface, user docs and unlabeled inputs.
+The evaluator keeps the expected results private. Use any guesses or need
+for private source to identify gaps in the interface or docs.
+
+Fix recurring friction where it starts. Use Rust types to prevent invalid
+states, give errors enough context to choose a safe next action and turn repeated
+command sequences into one reproducible check. Keep the shortest useful
+command beside the behavior it checks. Remove instructions made redundant
+by a check. Use the existing issue or review to record evidence.
+
+Promote a development tool into nappr when another project can use it for
+a recurring task. Try it outside this checkout with ordinary project inputs.
+For a nappr SDK operation, supply a compiling example that handles failure and
+cleanup. For a CLI command, document inputs, limits and exit codes in help.
+Offer noninteractive use, bounded structured results on stdout, stable error
+codes and redacted diagnostics on stderr. Treat napplet text as untrusted
+data, including in advice shown to agents.
+
+Keep the independent check separate. A CLI report can help diagnose a refusal.
+Only an independent observer can establish that no script ran. Keep mutation
+controls and checkout provenance checks in development tooling.
+
 ## Checks
 
 Run [native and focused checks](docs/TESTING.md#local-checks). Run [local CI](dev/ci) on the committed head before pushing. Require independent review of that head, base and evidence. Recheck after changes. GitHub push and PR workflows are off. [Manual Fleet controls](docs/TESTING.md#fleet-controls) supplement local CI. Keep publication separate. Apply every relevant row.
@@ -11,9 +38,9 @@ Run [native and focused checks](docs/TESTING.md#local-checks). Run [local CI](de
 | Judgment or docs | Check affected links, paths, stated support and runnable commands. |
 | Rust behavior | Record the failing input, same input after correction, nearest passing control and teardown. |
 | Grant, deadline or retention | Exercise the public handle, expired and fresh generations, sibling progress and actual late delivery. Kill a targeted fault at the intended assertion. |
-| Checker or build | Prove rejection of missing, stale and contradictory observations. Rebind source, executable, target, fixtures and SDK after changes. |
+| Checker or build | Prove rejection of missing, stale and contradictory observations. Rebind source, executable, target, fixtures and Applecider revision after changes. |
 | Desktop or web | Require independent process and effect observers. Run on the named target. Keep unsupported cases visible. |
-| SDK or dependency | Review manifest, lock, feature and source changes. Follow [paired replay](docs/TESTING.md#sdk-replay). |
+| Dependency | Review manifest, lock, feature and source changes. For Applecider SDK changes, run [paired replay](docs/TESTING.md#sdk-replay). |
 | Performance | Compare identical outcomes and workloads before timing. Alternate runs, include warmup policy, samples, spread, resource cost and failures. |
 
 ## Review
@@ -31,7 +58,7 @@ Record potential contributions with a reproducer and expected result in
 
 Use one GitHub issue in the repository that owns the fix. Search first. Either team's agents can file actionable reports within their granted scope.
 
-- [Applecider issues](https://github.com/jodobear/rustic-applesauce/issues) own failures reproducible through the public SDK or a missing reusable operation. Supply the smallest public caller and a passing control. Avoid a local SDK fork.
-- [Koodu issues](https://github.com/jodobear/koodu/issues) own browser behavior, policy, integration, tooling and adoption work. Keep sensitive reports private.
+- [Applecider issues](https://github.com/jodobear/rustic-applesauce/issues) cover failures reproducible through Applecider's public library or SDK and missing reusable Nostr operations. Supply the smallest public caller and a passing control. Avoid a local Applecider fork.
+- [Koodu issues](https://github.com/jodobear/koodu/issues) cover the nappr SDK and CLI, browser behavior, policy, integration and adoption. Keep sensitive reports private.
 
-Include exact revisions, command, expected and observed effects, cleanup and what is blocked. Link the fixing PR. Return the paired result on that issue or PR. Close after verification. A second linked issue needs a separate action. Use direct coordination for a time-sensitive blocker. Skip status mirrors, routine cross-posts and unrelated SDK updates.
+Include exact revisions, command, expected and observed effects, cleanup and what is blocked. Link the fixing PR. Return verification results on that issue or PR, including paired replay for Applecider adoption. Close after verification. A second linked issue needs a separate action. Use direct coordination for a time-sensitive blocker. Skip status mirrors, routine cross-posts and unrelated SDK updates.
