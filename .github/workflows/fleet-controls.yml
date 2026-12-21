@@ -7,7 +7,7 @@ on:
         description: Fleet worker
         required: true
         type: choice
-        options: [fleet-poi, fleet-sam]
+        options: [fleet-poi]
       revision:
         description: Reviewed full commit SHA
         required: true
@@ -28,14 +28,15 @@ concurrency:
 jobs:
   controls:
     if: >-
-      github.repository == 'jodobear/koodu' &&
+      github.repository_id == '1502029945' &&
+      github.repository_owner == 'jodobear' &&
       github.event.repository.private &&
       github.actor == 'jodobear' &&
       github.triggering_actor == 'jodobear' &&
       github.ref_type == 'branch' &&
       github.sha == inputs.revision &&
-      (inputs.target == 'fleet-poi' || inputs.target == 'fleet-sam')
-    runs-on: ${{ inputs.target == 'fleet-poi' && 'fleet-poi' || 'fleet-sam' }}
+      inputs.target == 'fleet-poi'
+    runs-on: fleet-poi
     timeout-minutes: 10
     steps:
       - name: Verify selected worker before checkout
@@ -45,7 +46,8 @@ jobs:
           REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
-          [[ "$RUNNER_NAME" == "${TARGET#fleet-}-koodu" ]]
+          # The runner keeps its registration name across repository renames.
+          [[ "$RUNNER_NAME" == "${TARGET#fleet-}-nappr" ]]
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$REVISION" ]]
       - name: Require the reviewed master or current same-repository PR head
         shell: bash
@@ -65,7 +67,7 @@ jobs:
               raise SystemExit(0)
           if branch == "master" or not re.fullmatch("[1-9][0-9]*", number):
               raise SystemExit("Select master alone or a PR branch with its number")
-          repo = "jodobear/koodu"
+          repo = os.environ["GITHUB_REPOSITORY"]
           request = urllib.request.Request(
               f"https://api.github.com/repos/{repo}/pulls/{number}",
               headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]},
@@ -73,7 +75,9 @@ jobs:
           with urllib.request.urlopen(request, timeout=15) as response:
               pr = json.load(response)
           head = pr["head"]
+          repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
           if (pr["state"] != "open" or pr["base"]["ref"] != "master"
+                  or pr["base"]["repo"]["id"] != repo_id or head["repo"]["id"] != repo_id
                   or head["repo"]["full_name"] != repo or head["ref"] != branch
                   or head["sha"] != os.environ["GITHUB_SHA"]):
               raise SystemExit("PR no longer matches the reviewed branch and commit")
