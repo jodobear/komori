@@ -46,12 +46,21 @@ class ChooserTest(unittest.TestCase):
         box = [1, 22, 100, 18]
         ends = [(0, [1, 22, 8, 16]), (4, [33, 22, 8, 16]), (6, [49, 22, 8, 16])]
         self.assertEqual(sample_offsets('ID  abc\nHash  123'), [0, 4, 6, 8, 14, 16])
+        policy = 'No grant · No domains\nBlocked'
+        self.assertEqual(sample_offsets(policy), [])
+        check_bounds(window, [(policy, box, [])], [policy])
+        lines = 'A\nB'
+        separate = [(0, [1, 22, 8, 8]), (2, [1, 31, 8, 8])]
+        check_bounds(window, [(lines, box, separate)], [lines])
+        with self.assertRaisesRegex(RuntimeError, 'lines out of order'):
+            check_bounds(window, [(lines, box, [separate[0], (2, [1, 22, 8, 8])])], [lines])
         check_bounds(window, [title, ('ID  abc', box, ends)], expected)
         for label, samples in [
             ([1, 22, 760, 18], ends), ([1, 22, 100, 619], ends),
             ([1, 21, 100, 19], ends), ([1, 22, 0, 18], ends),
             (box, ends[:1] + ends[2:]), (box, ends[:2] + [(6, [94, 22, 8, 16])]),
             (box, ends[:2] + [(6, [49, 22, 8, 0])]),
+            (box, [(False, ends[0][1]), *ends[1:]]),
         ]:
             with self.subTest(box=label, samples=samples), self.assertRaises(RuntimeError):
                 check_bounds(window, [title, ('ID  abc', label, samples)], expected)
