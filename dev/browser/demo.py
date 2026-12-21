@@ -50,7 +50,6 @@ def resources(record, process="client", field="gtk_samples"):
 
 def verify(directory, keep, case):
     first, second = binding.snapshots(case)
-    refused = second[-1] == "refused-2"
     lines = (directory / "output").read_text().splitlines()
     frames = [line for line in lines if line.startswith(("STATE ", "PNG "))]
     if len(frames) != 4:
@@ -63,16 +62,23 @@ def verify(directory, keep, case):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
-        labels = ["Conformant napplet fixture", "napplet-web", "No domains", f"Frame {index} bound",
-                  "Verified fixture", "SHA-256", "4163", "Close", "Fixture timeline", f"bind-{index}"]
-        if refused and index == 2:
-            reason = second[second.index("invalidate-2") - 1]
-            labels = ["Frame 2 refused", "napplet-web", "No domains", "Close", "Fixture timeline",
-                      "Verified fixture", "SHA-256", "4163", reason]
-            if "Conformant napplet fixture" in text:
-                raise ValueError("retained fixture after refusal")
-        if index == 1:
-            labels.append("Reload")
-        for label in labels:
-            if label not in text:
-                raise ValueError(f"missing demo label {label!r} in {text!r}")
+        check_labels(text, index, second)
+
+
+def check_labels(text, index, second):
+    labels = ["napplet-web", "Verified fixture", "SHA-256", "4163", "No domains",
+              "Close", "Fixture timeline"]
+    if index == 2 and second[-1] == "refused-2":
+        reason = second[second.index("invalidate-2") - 1]
+        # GTK can wrap at a hyphen in the timeline. Keep that hyphen.
+        text = text.replace("-\n", "-")
+        labels += ["Frame 2 refused", reason]
+        if "Conformant napplet fixture" in text:
+            raise ValueError("retained fixture after refusal")
+    else:
+        labels += ["Conformant napplet fixture", f"Frame {index} bound", f"bind-{index}"]
+    if index == 1:
+        labels.append("Reload")
+    for label in labels:
+        if label not in text:
+            raise ValueError(f"missing demo label {label!r} in {text!r}")

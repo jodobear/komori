@@ -195,6 +195,16 @@ class BindingTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 demo.resources(dict(client=11, gtk_samples=bad))
 
+    def test_visible_refusal(self):
+        labels = "napplet-web Verified fixture SHA-256 4163 No domains Close Fixture timeline Frame 2 refused "
+        for reason in ("timeout", "no-frame-lock", "no-hint-lock", "incomplete-frame-lock"):
+            expected = [reason, "invalidate-2", "remove-2", "refused-2"]
+            demo.check_labels(labels + reason.replace("-", "-\n", 1), 2, expected)
+            for wrong in ("", "timeout" if reason != "timeout" else "no-frame-lock",
+                          reason + " Conformant napplet fixture"):
+                with self.assertRaises(ValueError):
+                    demo.check_labels(labels + wrong, 2, expected)
+
     def test_child_revocation(self):
         clean, single = TRIALS["bind-clean-release"]
         for phase in ("hello", "load", "port", "release"):
@@ -230,6 +240,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 7 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 8 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")

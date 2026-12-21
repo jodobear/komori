@@ -1,6 +1,6 @@
 # Koodu orchestrator handoff
 
-**C7 lab complete. General execution blocked.** See the [decision and remaining evidence](CONTAINMENT.md#c7-decision) and [isolated demo](../dev/browser/README.md#isolated-relm4-demo). The [inspector](../desktop/) verifies builds without running them. The Rust host and browser lab run separately. [Current evidence](VERIFICATION.md) leaves U3 containment, parts of U4, U5 execution and U7 product qualification open. U6 uses isolated loopback only. Keep public relays and publication out of scope.
+**C8 fixed lab only. General execution blocked.** See the [decision and remaining evidence](CONTAINMENT.md#c8-decision) and [author trial](../dev/browser/README.md#offline-author-trial). The [inspector](../desktop/) verifies builds without running them. The Rust host and browser lab run separately. [Current evidence](VERIFICATION.md) leaves U3 containment, parts of U4, U5 execution and U7 product qualification open. U6 uses isolated loopback only. Keep public relays and publication out of scope.
 
 ## Assignment
 
@@ -10,7 +10,7 @@ Own the Koodu repository, roadmap, release decisions and dependency pin. Use [on
 
 ## Working toward nappr
 
-Keep Linux first. Follow the [C7 decision](CONTAINMENT.md#c7-decision)
+Keep Linux first. Follow the [C8 decision](CONTAINMENT.md#c8-decision)
 and keep arbitrary builds disabled until prevention and cleanup are proven.
 
 Offline inspection is the first candidate for the [nappr CLI](PRODUCT.md#product-direction).
@@ -34,6 +34,11 @@ Compare the answer with the [CLI output](../desktop/src/inspect.rs) and
 [admission cases](../tests/admission.rs). Reject unsupported guesses.
 A byte mismatch hides domain declarations. A verified build can request
 an unavailable optional domain. Exit status alone cannot establish either.
+
+One blind run classified all four pairs and gave safe retries for both
+refusals. Keep the distinction between unknown and empty requests in nappr.
+Report availability separately from verification. This trial supplied the
+usage line and exit codes. It leaves discovery from CLI help alone open.
 
 Keep [shared logic](ARCHITECTURE.md#growing-the-nappr-sdk) in this repo.
 Revisit platform interfaces when Android work begins after the Linux
@@ -98,7 +103,7 @@ Bind an opaque host generation to the verified build, document and port. Recheck
 
 ## U3. Real WebKitGTK execution
 
-Start with the [C7 findings](CONTAINMENT.md#c7-decision). Require a supported
+Start with the [C8 findings](CONTAINMENT.md#c8-decision). Require a supported
 prevention mechanism and trusted installation evidence before integration. Keep the [Kehto comparison](KEHTO.md)
 and [upstream opportunities](UPSTREAM.md) tied to reproducible controls.
 Reproduce the reference admission cases. Keep no-domain transport separate
