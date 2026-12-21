@@ -1,0 +1,57 @@
+# Upstream contribution opportunities
+
+Keep reproducible findings and specific requests here until ready to approach
+the owner. Recheck the current upstream revision and search existing work
+first. Once filed, replace the note with a link to the
+[owning issue](../CONTRIBUTING.md#applecider-feedback). Keep raw sessions and
+sensitive reports private. No new dependency or protocol pin follows.
+
+## Kehto browser admission
+
+**Reproduced on the [pinned implementation](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/shell/src/browser-admission.ts#L128-L180).**
+Run `dev/check-kehto "$KEHTO_WEB"` with the [reference setup](TESTING.md#kehto-reference).
+The [registry trial](../dev/kehto/registry.mjs) holds admission, aborts,
+then resolves the decision as admitted. No commit occurs. The original
+entry disappears but one invalidation listener survives. Normal retirement
+and same-window replacement release their listeners. The passing command
+currently confirms this counterexample. Full Paja impact remains unknown.
+
+Offer the cancellation regression and a cleanup fix if still present.
+Require zero listeners after settlement, no stale commit, no double release
+and unchanged sibling and replacement registrations. After an upstream fix,
+review the changed trace before updating Koodu's expectation.
+
+## WebKitGTK embedding
+
+**Capability question.** Can an embedder permit one sandboxed document and
+prevent all descendants before creation, including short-lived children?
+Ask for the supported enforcement point, coverage and version guarantees
+if [C6 review](CONTAINMENT.md#c6-plan) cannot establish them. This is an API
+question. The [window signal](https://webkitgtk.org/reference/webkitgtk-web-process-extension/stable/signal.ScriptWorld.window-object-cleared.html)
+observes a JavaScript window. Its contract supplies no creation veto.
+
+Use [transport and transient controls](../dev/browser/README.md#native-frame-controls)
+on WebKitGTK 2.54.3. Transport shows two windows. The unguarded transient
+case shows three while the parent samples zero children. Keep the successful
+guarded comparison alongside it. Offer a minimal regression for any supported
+policy. Require the direct document to work while the engine prevents the
+extra context. These observations alone establish no WebKit defect.
+
+## Web transport draft
+
+**Clarification for the [NIP-5D draft](PROTOCOL.md#4-source-and-version-policy).**
+Run `python3 -B dev/browser/trial.py ports` with the [isolated setup](../dev/browser/README.md).
+All three peers reply initially. Only the live control replies again.
+Closed and silent peers produce no distinguishing event over three seconds
+on the tested build. The observation interval is not a protocol deadline.
+
+If the ambiguity remains, propose wording and a conformance case separating
+explicit host teardown, observed loss and overdue work. Require retirement
+on direct signals and preserve [the limits of silence](PROTOCOL.md#port-retirement).
+Do not infer the instant of remote close or add a heartbeat to the pinned wire format.
+
+## Applecider
+
+C5 identified no new public SDK failure. Keep browser policy and adapter
+cleanup in Koodu. For a future SDK finding, isolate the public caller with
+a passing control and use [paired replay](TESTING.md#sdk-replay) before adoption.
