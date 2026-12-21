@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
 import struct
 import subprocess
 import sys
@@ -18,6 +19,7 @@ DECLARATIONS = ('required.json', 'optional.json')
 CHOOSER = 'org.freedesktop.portal.FileChooser'
 DESKTOP = '/org/freedesktop/portal/desktop'
 SERVICE = 'org.freedesktop.portal.Desktop'
+KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12')
 
 
 def require(condition, reason):
@@ -80,7 +82,7 @@ def keyboard(owner, clock=time.monotonic_ns):
                 send(4, 10, words(code, 0))
                 time.sleep(.03)
             return submit
-        keys = {'open': (29, 24), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16)}[name]
+        keys = {'open': (29, 24), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,)}[name]
         started = clock()
         for code in keys:
             send(4, 10, words(code, 1))
@@ -94,6 +96,22 @@ def keyboard(owner, clock=time.monotonic_ns):
 def current_labels(labels):
     text = [title for role, title in labels if role == 'label']
     return text[:text.index('Recent decisions · newest first')]
+
+
+def check_prompt(stage, title):
+    expected = {
+        'choose manifest': 'Choose the signed manifest (1 of 2)',
+        'pending HTML': 'Choose the napplet HTML (2 of 2)',
+        'pending quit': 'Choose the signed manifest (1 of 2)',
+    }
+    if stage in expected:
+        require(title == expected[stage], (stage, title))
+
+
+def check_shutdown(final, closed, pending, gone, start, close_times):
+    require(closed == [final] and not pending, ('wrong shutdown Close', closed))
+    require(len(gone) == 1 and gone[0][:2] == (final[0], ''), ('unexpected client change', gone))
+    require(len(close_times) == 1 and start < close_times[0] <= gone[0][2], 'Close outside shutdown')
 
 
 def observe():
@@ -167,7 +185,7 @@ def observe():
     else:
         require(SERVICE not in bus.list_names(), 'unexpected portal')
     start = set(bus.list_names())
-    if mode in ('keyboard', 'keyboard-2x'):
+    if mode in KEYBOARD_CASES:
         os.environ['WAYLAND_DEBUG'] = 'client'
     if 'CPU_LOAD' in os.environ:
         os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
@@ -205,12 +223,21 @@ def observe():
 
     # strace -ttt uses wall time. Loaded cancellation measures elapsed time.
     press = None
-    if mode in ('keyboard', 'keyboard-2x'):
+    if mode in KEYBOARD_CASES:
         press = keyboard(owner, time.time_ns if installed else time.monotonic_ns)
 
     def send(name, expect_disabled=False):
         nonlocal quit_at
         guard()
+        if name in ('close', 'interrupt', 'f12'):
+            require(quit_at is None, 'duplicate stop')
+            started = press(name) if name == 'f12' else time.monotonic_ns()
+            quit_at = started / 1e9
+            if name == 'close':
+                verify(app.pid, close=True)
+            elif name == 'interrupt':
+                app.send_signal(signal.SIGINT)
+            return started
         enabled, signature, _ = actions.Describe(name, timeout=2)
         require(not signature and pid_for(client) == app.pid, name)
         if expect_disabled:
@@ -220,12 +247,15 @@ def observe():
         require(enabled, name)
         if name == 'quit':
             require(quit_at is None, 'duplicate quit')
-            quit_at = time.monotonic()
+            started = time.monotonic_ns()
+            quit_at = started / 1e9
         if press:
             guard()
             return press(name)
         actions.Activate(name, dbus.Array([], signature='v'), dbus.Dictionary({}, signature='sv'), timeout=2)
         print('ACTION', name, flush=True)
+        if name == 'quit':
+            return started
 
     def tree():
         guard()
@@ -384,6 +414,7 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         require(len(pending) == 1, 'concurrent chooser requests')
         sender, title, options, path = pending.pop()
         require(pid_for(sender) == app.pid and not options.get('multiple'), 'wrong chooser owner or type')
+        check_prompt(stage, title)
         print('REQUEST', stage, title, path, flush=True)
         check(stage, verdict='Choosing files…')
         return sender, path
@@ -403,6 +434,32 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
 
     def reply(stage, index):
         respond(request(stage), [] if index is None else [paths[index].as_uri()])
+
+    def stop_with_pending(final, stop):
+        already = len(closed)
+        # A unique bus name disappears after the last message from its owner.
+        # Drain through that signal so a second Close cannot hide behind the first.
+        gone = []
+        bus.add_signal_receiver(
+            lambda name, old, new: gone.append((old, new, time.monotonic_ns())), signal_name='NameOwnerChanged',
+            dbus_interface='org.freedesktop.DBus', bus_name='org.freedesktop.DBus',
+            path='/org/freedesktop/DBus', arg0=final[0])
+        print('STOP', stop, final[0], final[1], flush=True)
+        started = send(stop)
+        wait_for(lambda: gone, 'chooser client stayed on the bus', timeout=5)
+        check_shutdown(final, closed[already:], pending, gone, started, close_times[already:])
+        print('DISCONNECTED', final[0], started, close_times[already], gone[0][2], flush=True)
+
+    mode = os.environ['CASE']
+    if mode.startswith('pending-'):
+        send('open')
+        first = request('choose manifest')
+        respond(first, [paths[0].as_uri()])
+        final = request('pending HTML')
+        require(first[0] == final[0] and first[1] != final[1], 'wrong chooser sequence')
+        require(not closed, 'premature Request.Close')
+        stop_with_pending(final, mode.removeprefix('pending-'))
+        return
 
     send('open')
     reply('first', None)
@@ -471,19 +528,21 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
     send('open')
     final = request('pending quit')
     require(closed == [retired], ('unexpected Close', closed))
-    send('quit')
-    wait_for(lambda: len(closed) >= 2, 'missing Request.Close on shutdown')
-    require(closed == [retired, final], ('wrong shutdown Close', closed))
+    stop_with_pending(final, 'quit')
 
 
-def verify_keyboard(trace, scale, installed=False):
+def verify_keyboard(trace, scale, installed=False, f12=False):
     import re
     # Compare actual events at the GTK client with the fixed picker workflow.
     expected = []
-    sequence = [24, 24, 24, 19, 16] if installed else [24] * 4 + [19] * 4 + [24, 24, 1, 24, 19, 19, 24, 16]
+    sequence = [24] * 4 + [19] * 4 + [24, 24, 1, 24, 19, 19, 24, 16]
+    if installed:
+        sequence = [24, 24, 24, 19, 16]
+    elif f12:
+        sequence = [24, 88]
     for key in sequence:
-        if key == 1:
-            expected.extend([(1, 1), (1, 0)])
+        if key in (1, 88):
+            expected.extend([(key, 1), (key, 0)])
         else:
             expected.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
     keys = re.findall(r'wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)', trace)
@@ -503,7 +562,8 @@ def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal'):
+    for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
+                 'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
     parser.add_argument('--cpu-load', action='store_true',
                         help='compete for one CPU during keyboard cancellation')
@@ -534,7 +594,7 @@ def launch():
         require(tracer, 'installed chooser trial requires strace')
         paths.extend([dev / 'chooser.py', Path(tracer).absolute()])
     cmd = command(dest, keep, paths, mode)
-    if mode in ('keyboard', 'keyboard-2x'):
+    if mode in KEYBOARD_CASES:
         scale = 2 if mode == 'keyboard-2x' else 1
         # Only the observer gets KWin's emulated input protocol. This entry,
         # menu and output configuration exist only inside the disposable bwrap.
@@ -596,9 +656,11 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         expected = ['pair', 'no-portal']
     elif mode == 'lost-portal':
         expected = ['pair', 'before disconnect', 'lost-portal']
+    elif mode.startswith('pending-'):
+        expected = ['idle', 'choose manifest', 'pending HTML']
     require(stages == expected, ('incomplete run', stages))
-    if mode in ('keyboard', 'keyboard-2x'):
-        verify_keyboard(result.stderr.decode(), scale, args.kde_chooser)
+    if mode in KEYBOARD_CASES:
+        verify_keyboard(result.stderr.decode(), scale, args.kde_chooser, mode == 'pending-f12')
     if args.cpu_load:
         for label in (b'LOAD ', b'CANCEL '):
             [line] = [line for line in result.stdout.splitlines() if line.startswith(label)]

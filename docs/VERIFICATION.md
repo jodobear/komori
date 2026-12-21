@@ -235,9 +235,11 @@ real scheduling, multi-author eviction, forgotten ranks or transport cleanup.
   Keep lifecycle, idle timeout, active quit and supervision loss. Malformed
   input, wrong slot, extra field, oversize and truncation become admission and
   cleanup tests at the replacement boundary. Retire pipe syntax and panel
-  layout. All seven GUI obligations remain open, including the successor to
-  F12 quit, window close and SIGINT. Earlier ownership and reap failures count
-  against qualification.
+  layout. The [read-only inspector](../desktop/README.md#offline-picker-trial)
+  now closes a pending HTML choice on Quit, F12, window close and SIGINT.
+  These trials observe one matching portal Close through bus disconnect.
+  They leave repeated stop during shutdown, blocked reads and the seven GUI
+  obligations of a grant-bearing application open.
 
 ## Reference evidence
 
