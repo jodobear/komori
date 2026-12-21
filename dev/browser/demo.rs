@@ -468,7 +468,7 @@ impl Sibling {
 
 struct Demo {
     sibling: Option<Sibling>,
-    view: webkit::View,
+    view: Option<webkit::View>,
     sessions: Option<FixtureSessions>,
     root: gtk::ApplicationWindow,
     reload: gtk::Button,
@@ -480,7 +480,6 @@ struct Demo {
     decision: gtk::Label,
     refused: bool,
     history: gtk::Label,
-    stopping: bool,
 }
 
 fn identify(name: &gtk::Label, identity: &gtk::Label, publisher: &gtk::Label, build: &Build) {
@@ -739,7 +738,7 @@ impl SimpleComponent for Demo {
         });
         let model = Self {
             sibling: None,
-            view,
+            view: Some(view),
             root,
             reload,
             close,
@@ -750,7 +749,6 @@ impl SimpleComponent for Demo {
             decision,
             refused: false,
             history,
-            stopping: false,
             sessions: (Path::new("/lab/parser").is_file()).then(|| FixtureSessions {
                 admitted: Some(original),
                 ..FixtureSessions::default()
@@ -760,11 +758,14 @@ impl SimpleComponent for Demo {
     }
 
     fn update(&mut self, message: Action, sender: ComponentSender<Self>) {
-        if self.stopping && !matches!(message, Action::Stop(_)) {
+        let Some(view) = self.view.as_ref() else {
+            if let Action::Stop(reason) = message {
+                println!("stop {reason}");
+            }
             return;
-        }
+        };
         match message {
-            Action::Ready => self.view.report(),
+            Action::Ready => view.report(),
             Action::NavigationBlocked => {
                 self.decision
                     .set_label("Host navigation blocked. Only the local preview is allowed.");
@@ -798,7 +799,7 @@ impl SimpleComponent for Demo {
                 let prompt = Sibling::prompt(host, &port);
                 sibling.pending = Some((port, prompt));
                 eprintln!("KSIBLING bound");
-                self.view.evaluate(c"globalThis.holdFixture()");
+                view.evaluate(c"globalThis.holdFixture()");
             }
             Action::SiblingProgress => {
                 let sibling = self.sibling.as_mut().unwrap();
@@ -831,18 +832,14 @@ impl SimpleComponent for Demo {
                 if self.sessions.is_some() {
                     eprintln!("KSESSION admitted 1");
                 }
-                self.view.start(false);
+                view.start(false);
             }
             Action::Bound(number) => self
                 .sessions
                 .as_mut()
                 .expect("parser trial")
-                .bind(number, &self.view, sender),
-            Action::Expire => self
-                .sessions
-                .as_mut()
-                .expect("parser trial")
-                .expire(&self.view),
+                .bind(number, view, sender),
+            Action::Expire => self.sessions.as_mut().expect("parser trial").expire(view),
             Action::Reload => {
                 self.reload.set_sensitive(false);
                 self.status.set_label("Reloading fixture");
@@ -871,7 +868,7 @@ impl SimpleComponent for Demo {
                                 .set_label("No bound document    ·    No grant");
                             self.refused = true;
                             eprintln!("KSESSION rejected bytes");
-                            self.view.evaluate(c"globalThis.reloadFixture(true)");
+                            view.evaluate(c"globalThis.reloadFixture(true)");
                             return;
                         }
                     };
@@ -881,18 +878,18 @@ impl SimpleComponent for Demo {
                     if self.refused {
                         self.refused = false;
                         self.reload.set_label("Reload");
-                        self.view.evaluate(c"globalThis.retryFixture()");
+                        view.evaluate(c"globalThis.retryFixture()");
                         return;
                     }
                 }
-                self.view.evaluate(c"globalThis.reloadFixture()");
+                view.evaluate(c"globalThis.reloadFixture()");
             }
             Action::Retire => {
                 self.close.set_sensitive(false);
                 if let Some(session) = &mut self.sessions {
                     session.close(2);
                 }
-                self.view.evaluate(c"globalThis.retireFixture()");
+                view.evaluate(c"globalThis.retireFixture()");
             }
             Action::Title(title) => {
                 self.history
@@ -930,7 +927,7 @@ impl SimpleComponent for Demo {
                 };
                 self.status.set_label(status);
                 let window = self.root.clone();
-                let view = self.view.widget().clone();
+                let view = view.widget().clone();
                 let heading = !self.refused && !title.ends_with("\"refused-2\"]");
                 let started = std::time::Instant::now();
                 // Negative control before each live capture, including refusals.
@@ -987,19 +984,19 @@ impl SimpleComponent for Demo {
                     sibling.view.evaluate(c"globalThis.confirmFixture(1)");
                     return;
                 }
-                if !self.stopping {
-                    self.stopping = true;
-                    if let Some(session) = &mut self.sessions {
-                        assert!(session.host.is_empty());
-                        session.host.stop();
-                        eprintln!("KSESSION stopped");
-                    }
-                    self.view.stop();
-                    self.root.set_child(gtk::Widget::NONE);
-                    glib::timeout_add_local_once(Duration::from_millis(250), || {
-                        relm4::main_application().quit();
-                    });
+                if let Some(session) = &mut self.sessions {
+                    assert!(session.host.is_empty());
+                    session.host.stop();
+                    eprintln!("KSESSION stopped");
                 }
+                view.stop();
+                self.root.set_child(gtk::Widget::NONE);
+                // Drop the model's last view reference while WebKit can
+                // still report main-frame disposal through the live loop.
+                self.view.take();
+                glib::timeout_add_local_once(Duration::from_millis(250), || {
+                    relm4::main_application().quit();
+                });
                 println!("stop {reason}");
             }
             Action::Invalid => {
