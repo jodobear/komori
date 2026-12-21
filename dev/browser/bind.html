@@ -20,9 +20,12 @@ async function until(done) {
 
 // Observe actual host calls independently of the retirement path.
 const labels = new WeakMap();
+const closed = new WeakSet();
 const close = MessagePort.prototype.close;
 MessagePort.prototype.close = function () {
+    if (closed.has(this)) events.push('double close');
     close.call(this);
+    closed.add(this);
     events.push(labels.get(this) ?? 'reject-close');
 };
 
@@ -34,29 +37,28 @@ function retire(slot, rejected = []) {
     if (!sessions.delete(slot)) throw new Error('repeated retirement');
     events.push('invalidate-' + slot.id);
     reject(rejected);
+    if (slot.pending) {
+        slot.pending.close();
+        slot.pending = null;
+    }
     if (slot.port) {
         slot.port.onmessage = null;
         slot.port.onmessageerror = null;
         slot.port.close();
+        slot.port = null;
     }
     slot.frame.onload = null;
     slot.frame.remove();
     if (!slot.frame.isConnected) events.push('remove-' + slot.id);
 }
 
-function bind(slot, event) {
+function bind(slot) {
     if (!sessions.has(slot)) {
         events.push('stale');
-        reject(event.ports);
         return;
     }
-    if (slot.port || event.origin !== 'null' || event.data?.type !== 'napplet.hello'
-            || Object.keys(event.data).length !== 1 || event.ports.length !== 1) {
-        events.push(slot.port ? 'duplicate' : 'malformed');
-        retire(slot, event.ports);
-        return;
-    }
-    slot.port = event.ports[0];
+    slot.port = slot.pending;
+    slot.pending = null;
     labels.set(slot.port, 'close-' + slot.id);
     slot.port.onmessage = slot.port.onmessageerror = () => {
         events.push('unexpected traffic');
@@ -70,23 +72,42 @@ function receive(event) {
     if (!slot) {
         events.push('foreign');
         reject(event.ports);
-    } else if (slot.hold) {
-        slot.hold = false;
-        held = () => bind(slot, event);
-        events.push('hold');
+    } else if (slot.received) {
+        events.push('duplicate');
+        retire(slot, event.ports);
+        if (held === slot) held = null;
+    } else if (event.data?.type !== 'napplet.hello') {
+        events.push('wrong-type');
+        retire(slot, event.ports);
+    } else if (event.origin !== 'null' || Object.keys(event.data).length !== 1
+               || event.ports.length !== 1) {
+        events.push('malformed');
+        retire(slot, event.ports);
     } else {
-        bind(slot, event);
+        slot.received = true;
+        slot.pending = event.ports[0];
+        if (slot.hold) {
+            held = slot;
+            events.push('hold');
+        } else {
+            bind(slot);
+        }
     }
 }
 
-// Only negative peers replace the entire input. They never run the signed script.
+// Synthetic peers replace the entire document for negative handoff controls.
+const synthetic = ['bind-duplicate', 'bind-held-duplicate', 'bind-malformed',
+    'bind-missing', 'bind-type', 'bind-shape'].includes(scenario);
+
 function peer(mode) {
     const send = count => {
         const ports = Array.from({length: count}, () => new MessageChannel().port2);
-        parent.postMessage({type: 'napplet.hello'}, '*', ports);
+        const message = {type: mode === 'bind-type' ? 'other' : 'napplet.hello'};
+        if (mode === 'bind-shape') message.extra = true;
+        parent.postMessage(message, '*', ports);
     };
-    if (mode === 'bind-malformed') send(2);
-    if (mode === 'bind-duplicate') { send(1); send(1); }
+    if (mode !== 'bind-missing') send(mode === 'bind-malformed' ? 2 : 1);
+    if (mode.endsWith('-duplicate')) send(1);
 }
 
 async function open(hold = false) {
@@ -99,7 +120,7 @@ async function open(hold = false) {
             retire(slot);
         }
     };
-    frame.srcdoc = ['bind-duplicate', 'bind-malformed', 'bind-missing'].includes(scenario)
+    frame.srcdoc = synthetic
         ? '<script>(' + peer + ')(' + JSON.stringify(scenario) + ')<\/script>'
         : prepared;
     document.body.append(frame);
@@ -113,10 +134,10 @@ async function open(hold = false) {
             events.push('timeout');
             retire(slot);
         }
-    } else if (scenario === 'bind-malformed' || scenario === 'bind-duplicate') {
+    } else if (synthetic) {
         await until(() => !sessions.has(slot));
     } else {
-        await until(() => slot.loads === 1 && (hold ? !slot.hold : slot.port));
+        await until(() => slot.loads === 1 && (hold ? held === slot : slot.port));
     }
     return slot;
 }
@@ -135,27 +156,42 @@ probe.remove();
 events.push('policy');
 
 addEventListener('message', receive);
+const first = await open(scenario === 'bind-stale' || scenario === 'bind-held-duplicate');
 if (scenario === 'bind-foreign') {
-    const channel = new MessageChannel();
-    window.postMessage({type: 'napplet.hello'}, '*', [channel.port2]);
+    const other = document.createElement('iframe');
+    other.sandbox = 'allow-scripts';
+    other.srcdoc = prepared;
+    document.body.append(other);
     await until(() => events.includes('foreign'));
-    close.call(channel.port1);
+    other.remove();
 }
-const first = await open(scenario === 'bind-stale');
 if (scenario === 'bind-death' || scenario === 'bind-suspend') {
     events.push('pending');
 } else {
     const sibling = scenario === 'bind-sibling' ? await open(true) : null;
-    const release = () => events.push(sessions.has(first) ? 'delivered' : 'late-discard');
+    // Hold the same local completion across replacement. No NAP effect.
+    const delivery = slot => {
+        const gate = Promise.withResolvers();
+        const done = gate.promise.then(() => {
+            events.push(sessions.has(slot) && slot.port ? 'fresh-delivery' : 'late-discard');
+        });
+        return () => { gate.resolve(); return done; };
+    };
+    const release = scenario === 'bind-reload' ? delivery(first) : null;
     if (sessions.has(first)) retire(first);
-    if (sibling || scenario === 'bind-stale' || scenario === 'bind-reload') {
+    if (sibling || scenario === 'bind-stale' || release) {
         const next = await open();
-        if (held) held();
-        else release();
+        if (held) {
+            bind(held);
+            held = null;
+        } else {
+            await release();
+            await delivery(next)();
+        }
         retire(next);
         if (sibling) retire(sibling);
     }
-    if (sessions.size) throw new Error('live binding');
+    if (sessions.size || held) throw new Error('live binding');
     removeEventListener('message', receive);
 }
 document.title = JSON.stringify(events);

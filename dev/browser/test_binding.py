@@ -28,7 +28,7 @@ TRIALS = {
         "policy open-1 bind-1 foreign reject-close invalidate-1 close-1 remove-1",
         HOST + FIRST + ONE + SECOND + RELEASE + END),
     "bind-stale": (
-        "policy open-1 hold invalidate-1 remove-1 open-2 bind-2 stale reject-close "
+        "policy open-1 hold invalidate-1 reject-close remove-1 open-2 bind-2 stale "
         "invalidate-2 close-2 remove-2",
         HOST + FIRST + ONE + RELEASE + SECOND + END),
     "bind-reload": (

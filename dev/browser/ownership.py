@@ -27,7 +27,8 @@ def check(case, record):
         raise ValueError("wrong owner PID")
     times = record["timeline"]
     stop = times["stop"]
-    if not stop < owner["exited"] <= stop + 5_000_000_000:
+    if not (stop < owner["exited"] <= stop + 5_000_000_000
+            and stop < times["disconnect"] <= stop + 5_000_000_000):
         raise ValueError("owner exceeded original deadline")
     if suspended and not (times["pending"] < owner["frozen"] <= stop - 500_000_000
                           and stop < owner["resumed"] < owner["exited"]):

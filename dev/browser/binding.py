@@ -15,8 +15,8 @@ _TRIALS = {
     "bind-malformed": _OPEN + ["malformed", "invalidate-1", "reject-close", "reject-close", "remove-1"],
     "bind-duplicate": _BOUND + ["duplicate", "invalidate-1", "reject-close", "close-1", "remove-1"],
     "bind-foreign": _BOUND + ["foreign", "reject-close"] + _RETIRE,
-    "bind-stale": _OPEN + ["hold", "invalidate-1", "remove-1"] + _FRESH
-                  + ["stale", "reject-close"] + _FINISH,
+    "bind-stale": _OPEN + ["hold", "invalidate-1", "reject-close", "remove-1"] + _FRESH
+                  + ["stale"] + _FINISH,
     "bind-reload": _BOUND + _RETIRE + _FRESH + ["late-discard", "fresh-delivery"] + _FINISH,
     "bind-death": _PENDING,
     "bind-suspend": _PENDING,
