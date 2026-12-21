@@ -267,6 +267,9 @@ def check_restart(lines, out):
     replies = [line.split()[1] for line in lines if line.startswith(b'RESPONSE ')]
     require(len(requests) == len(set(requests)) == 6 and requests[3] == path and requests[5] == current,
             'wrong request sequence')
+    for request, owner in zip(requests, [old] * 4 + [fresh] * 2):
+        require(owner.startswith(b':') and request.split(b'/')[-2] == owner[1:].replace(b'.', b'_'),
+                'wrong request owner')
     require(replies == requests[:3] + [requests[4], stale, current], 'wrong response sequence')
     states = {}
     sequence = []
@@ -654,6 +657,7 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         guard()
         bus.send_message(result)
         bus.flush()
+        return result.get_destination(), result.get_path()
 
     def reply(stage, index):
         respond(request(stage), [] if index is None else [paths[index].as_uri()])
@@ -687,8 +691,8 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         new = request('new B HTML')
         require(new[0] != retired[0] and new[1] != retired[1], 'reused request')
         # Even a reply directed to the fresh connection must match the new path.
-        respond((new[0], retired[1]), [paths[1].as_uri()])
-        print('LATE', new[0], retired[1], new[1], flush=True)
+        destination, path = respond((new[0], retired[1]), [paths[1].as_uri()])
+        print('LATE', destination, path, new[1], flush=True)
         check('late A reply', verdict='Choosing files…')
         respond(new, [paths[3].as_uri()])
         check('verified B', FILES[2], [3, 4])

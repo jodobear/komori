@@ -31,17 +31,17 @@ class ChooserTest(unittest.TestCase):
         out = dict(pid=20, kwin=5, case='restart-close')
         first = dict(pid=10, status=0, focus=[[[10, True]]], exit_seconds=0.1)
         lines = [
-            b'STATE idle [[], []]', b'ACTION open', b'REQUEST manifest /a',
-            b'STATE A manifest [[], []]', b'RESPONSE /a', b'REQUEST HTML /b',
-            b'STATE A HTML [[], []]', b'RESPONSE /b', b'STATE verified A [[1, 2], []]',
-            b'ACTION open', b'REQUEST manifest /c', b'STATE choose manifest [[], []]',
-            b'RESPONSE /c', b'REQUEST HTML /old', b'STATE pending HTML [[], []]',
-            b'STOP close :1.5 /old', b'CLOSE :1.5 /old', b'DISCONNECTED :1.5 1 2 3',
+            b'STATE idle [[], []]', b'ACTION open', b'REQUEST manifest /1_5/a',
+            b'STATE A manifest [[], []]', b'RESPONSE /1_5/a', b'REQUEST HTML /1_5/b',
+            b'STATE A HTML [[], []]', b'RESPONSE /1_5/b', b'STATE verified A [[1, 2], []]',
+            b'ACTION open', b'REQUEST manifest /1_5/c', b'STATE choose manifest [[], []]',
+            b'RESPONSE /1_5/c', b'REQUEST HTML /1_5/old', b'STATE pending HTML [[], []]',
+            b'STOP close :1.5 /1_5/old', b'CLOSE :1.5 /1_5/old', b'DISCONNECTED :1.5 1 2 3',
             b'REAPED ' + json.dumps(first).encode(), b'STATE fresh [[], []]', b'DISABLED reload',
-            b'ACTION open', b'REQUEST manifest /d', b'STATE new B manifest [[], []]',
-            b'RESPONSE /d', b'REQUEST HTML /new', b'STATE new B HTML [[], []]',
-            b'RESPONSE /old', b'LATE :1.8 /old /new', b'STATE late A reply [[], []]',
-            b'RESPONSE /new', b'STATE verified B [[3, 4], []]', b'ACTION quit',
+            b'ACTION open', b'REQUEST manifest /1_8/d', b'STATE new B manifest [[], []]',
+            b'RESPONSE /1_8/d', b'REQUEST HTML /1_8/new', b'STATE new B HTML [[], []]',
+            b'RESPONSE /1_5/old', b'LATE :1.8 /1_5/old /1_8/new', b'STATE late A reply [[], []]',
+            b'RESPONSE /1_8/new', b'STATE verified B [[3, 4], []]', b'ACTION quit',
         ]
         check_restart(lines, out)
         for i in range(len(lines)):
@@ -51,9 +51,9 @@ class ChooserTest(unittest.TestCase):
             (b'STOP', b'close', b'quit'), (b'CLOSE', b':1.5', b':1.8'),
             (b'DISCONNECTED', b'1 2 3', b'2 1 3'), (b'DISCONNECTED', b'1 2 3', b'1 2 100000002'),
             (b'REAPED', b'10', b'20'), (b'REAPED', b'0.1', b'5.1'),
-            (b'DISABLED', b'reload', b'open'), (b'LATE', b':1.8', b':1.5'),
-            (b'LATE', b'/new', b'/old'), (b'REQUEST HTML /old', b'/old', b'/b'),
-            (b'RESPONSE /old', b'/old', b'/new'), (b'STATE fresh', b'[], []', b'[], ["old"]'),
+            (b'DISABLED', b'reload', b'open'), (b'LATE', b':1.8', b':1.9'), (b'LATE', b':1.8', b':1.5'),
+            (b'LATE', b'/1_8/new', b'/1_5/old'), (b'REQUEST HTML /1_5/old', b'/1_5/old', b'/1_5/b'),
+            (b'RESPONSE /1_5/old', b'/1_5/old', b'/1_8/new'), (b'STATE fresh', b'[], []', b'[], ["old"]'),
             (b'STATE late A', b'[], []', b'[3, 2], []'), (b'STATE verified B', b'3, 4', b'1, 2'),
         ]:
             with self.subTest(prefix=prefix, after=after), self.assertRaises(RuntimeError):
