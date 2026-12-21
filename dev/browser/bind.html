@@ -260,6 +260,10 @@ if (scenario === 'bind-demo') {
         };
     });
     removeEventListener('message', receive);
+} else if (scenario === 'bind-repeat') {
+    retire(first);
+    for (let i = 1; i < 8; ++i) retire(await open());
+    removeEventListener('message', receive);
 } else if (checkpoint) {
     if (sessions.has(first)) {
         events.push('load-1');
@@ -279,6 +283,7 @@ if (scenario === 'bind-demo') {
     }
     if (recovery) {
         const next = await open();
+        if (first.deferred) first.deferred();
         deliver(next);
         retire(next);
     }

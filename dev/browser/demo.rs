@@ -233,9 +233,9 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
         for (expected, action) in [
             ("go", Action::Go),
             ("reload", Action::ClickReload),
-            ("retire", Action::Retire),
-            ("quit", Action::ClickClose),
-            ("quit", Action::ClickClose),
+            ("retire", Action::ClickClose),
+            ("quit", Action::Stop("quit")),
+            ("quit", Action::Stop("quit")),
         ] {
             if !matches!(lines.next(), Some(Ok(line)) if line == expected) {
                 let _ = input.send(Action::Invalid);
@@ -254,7 +254,7 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
     });
     let click = sender.clone();
     reload.connect_clicked(move |_| click.input(Action::Reload));
-    close.connect_clicked(move |_| sender.input(Action::Stop("quit")));
+    close.connect_clicked(move |_| sender.input(Action::Retire));
 }
 
 fn capture(root: &gtk::ApplicationWindow, path: &str) -> Result<(), glib::BoolError> {
@@ -386,7 +386,10 @@ impl SimpleComponent for Demo {
                 self.status.set_label("Reloading fixture");
                 self.view.evaluate(c"globalThis.reloadFixture()");
             }
-            Action::Retire => self.view.evaluate(c"globalThis.retireFixture()"),
+            Action::Retire => {
+                self.close.set_sensitive(false);
+                self.view.evaluate(c"globalThis.retireFixture()");
+            }
             Action::Title(title) => {
                 if title.len() > 256 || title.chars().any(char::is_control) {
                     std::process::exit(1);
