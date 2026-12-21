@@ -16,10 +16,12 @@ def build(root):
     project.mkdir(exist_ok=True)
     desktop = root / "desktop"
     template = (desktop / "Cargo.toml").read_text()
+    source = str(Path(__file__).with_suffix(".rs"))
     manifest = template.replace('path = ".."', 'path = ' + json.dumps(str(root)))
     manifest = manifest.replace('name = "koodu"', 'name = "demo"')
-    manifest = manifest.replace('path = "src/main.rs"', 'path = ' + json.dumps(str(Path(__file__).with_suffix(".rs"))))
-    if tomllib.loads(manifest)["bin"] != [{"name": "demo", "path": str(Path(__file__).with_suffix(".rs"))}]:
+    manifest = manifest.replace('path = "src/main.rs"', 'path = ' + json.dumps(source))
+    graph = tomllib.loads(manifest)
+    if graph["bin"] != [{"name": "demo", "path": source}] or graph["dependencies"]["koodu"] != {"path": str(root)}:
         raise ValueError("unexpected desktop target")
     (project / "Cargo.toml").write_text(manifest)
     (project / "Cargo.lock").write_bytes((desktop / "Cargo.lock").read_bytes())
@@ -33,6 +35,16 @@ def build(root):
     if not binary.resolve().is_relative_to(target.resolve()):
         raise ValueError("unexpected lab binary")
     return binary.read_bytes()
+
+
+def resources(record):
+    samples = record.get("gtk_samples")
+    if not isinstance(samples, list) or len(samples) != 2:
+        raise ValueError("expected two GTK samples")
+    for row in samples:
+        if (not isinstance(row, list) or len(row) != 3 or row[0] != record["client"]
+                or any(type(n) is not int or n <= 0 for n in row)):
+            raise ValueError("invalid GTK sample")
 
 
 def verify(directory, keep):

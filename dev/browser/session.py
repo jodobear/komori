@@ -113,10 +113,15 @@ require(engine[3:] == [True, False, False], engine)
 verify(client)
 write("go")
 if case == "bind-demo":
+    samples = []
     for number, action in enumerate(("reload", "retire"), start=1):
         line = read()
         require(line.startswith("title "), "missing demo frame")
         verify(client)
+        status = Path(f"/proc/{client}/status").read_text().splitlines()
+        rss, = [line.split() for line in status if line.startswith("VmRSS:")]
+        require(rss[2] == "kB", "unexpected RSS unit")
+        samples.append([client, int(rss[1]), len(list(Path(f"/proc/{client}/fd").iterdir()))])
         print("STATE", line[6:])
         image = Path(f"/tmp/demo-{number}.png").read_bytes()
         require(0 < len(image) < 2 << 20, "invalid capture size")
@@ -221,6 +226,7 @@ print(
         {
             "engine": engine,
             "client": client,
+            **({"gtk_samples": samples} if case == "bind-demo" else {}),
             "renderer": pid,
             "status": exit_code,
             "adopted": reaped,

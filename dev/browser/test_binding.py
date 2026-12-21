@@ -1,6 +1,8 @@
 """Offline controls for the fixed binding trials."""
 import unittest
 
+import demo
+
 from binding import CASES, check
 
 
@@ -139,6 +141,14 @@ class BindingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check("bind-reload", events.split(), HOST + FIRST + ONE + SECOND + RELEASE + END)
 
+    def test_demo_samples(self):
+        row = [11, 40000, 21]
+        demo.resources(dict(client=11, gtk_samples=[row, row]))
+        for bad in (None, [], [row], [row, row, row], [row, [12, 40000, 21]],
+                    [row, [11, False, 21]], [row, [11, 40000, 0]]):
+            with self.assertRaises(ValueError):
+                demo.resources(dict(client=11, gtk_samples=bad))
+
     def test_child_revocation(self):
         clean, single = TRIALS["bind-clean-release"]
         for phase in ("hello", "load", "port", "release"):
@@ -172,6 +182,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")

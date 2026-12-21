@@ -221,6 +221,8 @@ def launch(case, disable, saved=None):
             "Counterexample: child context created. Containment open."
         )
 
+    return directory
+
 
 def check(case, record):
     if record["display"] != "koodu-test" or not exact(record["network"], [[1, "lo"]]):
@@ -247,6 +249,7 @@ def check(case, record):
     action = case.removeprefix("bind-") if bound else case
     samples = {"death": 3, "suspend": 5}.get(action, 4)
     if case == "bind-demo":
+        demo.resources(record)
         samples += 2
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
         raise ValueError("window ownership")
@@ -428,8 +431,18 @@ if __name__ == "__main__":
     parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--verify", type=Path)
+    parser.add_argument("--replay", action="store_true",
+                        help="verify the saved evidence immediately after each launch")
     options = parser.parse_args()
     if options.verify and (options.case in selection or options.disable_observer):
         parser.error("verify one enabled case at a time")
-    for name in selection.get(options.case, [options.case]):
-        launch(name, options.disable_observer, options.verify)
+    if options.replay and (options.verify or options.disable_observer):
+        parser.error("replay needs a fresh launch with observers")
+    cases = selection.get(options.case, [options.case])
+    if not cases or len(set(cases)) != len(cases):
+        parser.error("empty or duplicate selection")
+    for name in cases:
+        directory = launch(name, options.disable_observer, options.verify)
+        if options.replay:
+            launch(name, False, directory)
+            print(f"Replayed {name} in {directory}", flush=True)
