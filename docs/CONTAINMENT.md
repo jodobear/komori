@@ -204,3 +204,56 @@ One unaccounted path or missing observation blocks execution. Independent
 lifecycle work can continue on fixed fixtures. Only a positive review of
 all rows permits proposing no-domain integration. Third-party comparison,
 optional shell and relay support retain [separate gates](HANDOFF.md#u5-independent-compatibility).
+
+## C6 decision
+
+**Withhold integration.** The reviewed contracts do not establish a
+mandatory pre-creation check for every descendant or a trusted way to hold
+author execution until installation succeeds in that document. No new
+failure of Kehto's default guards follows from this finding. Keep the
+inspector separate from the fixed lab. Pursue the [embedding questions](UPSTREAM.md#webkitgtk-embedding)
+before changing engines or considering a fork.
+
+### Scope of the evidence
+
+All rows below refer to Debian amd64 `libwebkitgtk-6.0-4` version
+`2.54.3-1~deb13u1`, ephemeral network session, WebRTC and media stream
+disabled, permission requests denied, private KWin Wayland and loopback only.
+The [launcher](../dev/browser/trial.py) binds the library hash, settings,
+fixture, preparation, observer and revision to each run. Check the matching
+WebKitGTK 6 introspection files when repeating this review.
+
+| C1 obligation | C6 evidence and disposition |
+|---|---|
+| Original bytes and eligibility | Rust checks signature and bytes before preparation. Kehto inserts its head before the independent fixture's attributed html tag. The authored module remains intact. Module execution and unchanged third-party behavior remain unobserved |
+| Host policy | Parent observes a blocked frame load before assignment. Server sees the permitted control and no forbidden GET. This cannot attest all policy installation failures |
+| Initial markup | Kehto scans before insertion. The fixed static refusal remains covered. Parser equivalence remains open |
+| Dynamic creation | C5 pairs still apply. A parent sample can miss a transient child. No mandatory veto established for all creation paths across realms |
+| Installation before first script | Document-start injection specifies placement. No trusted result holds execution on failed installation. C5 markers and C6 handoff cannot discharge the Lean assumption |
+| Binding | [Thirteen controls](../dev/browser/README.md#binding-and-process-ownership) cover real window transfers, rejected ports and generation order. Native observation counts ports. Host instrumentation supplies identity, close and removal evidence. No independent proof of payload validity, author execution or port lifetime |
+| Storage, I/O and devices | The loopback witness sees requests and cookies. Permission settings and the original storage trial cover selected operations. No full filesystem, device, persistent storage or native effect observation. The outer namespace also restricts I/O |
+| Navigation and extra windows | Policy decisions can reject requested new-page and new-window actions. Coverage of all document replacements and allocation remains unestablished |
+| Replacement | The test host invalidates old slots before closing ports. Held transfers and local Promise completions distinguish stale, fresh and sibling progress. No Rust domain dispatch or implementation equivalence |
+| Loss and suspension | Rust test timer expires while the renderer is stopped. Separate termination run requires GTK loss notification. Both begin with a bound frame and pending host request. No port-level retirement observation after loss or proof of indefinite suspension cleanup |
+| Lifetime | Rust test owner waits for GTK and adopted helpers. The outer supervisor must adopt none. No application integration, leak bound, listener census or proof of resource stability under repeated use |
+
+### Contract review and next decision
+
+In `WebKit-6.0.gir`, review `PolicyDecisionType` and `WebView::decide-policy`
+for navigation decisions, `UserScriptInjectionTime` and
+`UserContentManager.add_script` for insertion. In
+`WebKitWebProcessExtension-6.0.gir`, compare `WebPage::send-request` with
+[window-object-cleared](https://webkitgtk.org/reference/webkitgtk-web-process-extension/stable/signal.ScriptWorld.window-object-cleared.html).
+A request cancellation and a notification about an existing JavaScript window
+cover different operations. Neither documents a universal allocation guard.
+[Kehto also bounds its enumeration](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/docs/policies/NIP-5D-CONFORMANCE.md#L250-L268).
+
+The original binding experiment read `contentWindow` immediately after
+insertion. The observer recorded two window initializations for one frame
+ID. Resolve the sender at message arrival instead. Preserve duplicate
+rejection. Two initializations alone cannot establish a second child.
+
+For reconsideration, first identify a supported enforcement point with
+explicit scope and failure semantics. Map it back to each open row, require
+positive and denied controls and challenge the observer independently.
+Do not infer permission to run from the number of passing fixtures.

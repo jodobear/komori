@@ -1,6 +1,6 @@
 # Koodu orchestrator handoff
 
-**C5 complete. C6 planned.** The [inspector](../desktop/) verifies builds without running them. The Rust host and browser lab run separately. [Current evidence](VERIFICATION.md) leaves U3 containment, parts of U4, U5 execution and U7 product qualification open. U6 uses isolated loopback only. Keep public relays and publication out of scope.
+**C6 review complete. Execution blocked.** See the [decision and remaining evidence](CONTAINMENT.md#c6-decision). The [inspector](../desktop/) verifies builds without running them. The Rust host and browser lab run separately. [Current evidence](VERIFICATION.md) leaves U3 containment, parts of U4, U5 execution and U7 product qualification open. U6 uses isolated loopback only. Keep public relays and publication out of scope.
 
 ## Assignment
 
@@ -66,8 +66,8 @@ Bind an opaque host generation to the verified build, document and port. Recheck
 
 ## U3. Real WebKitGTK execution
 
-Use the [C6 plan](CONTAINMENT.md#c6-plan) to decide whether the selected
-engine can satisfy the launch contract. Keep the [Kehto comparison](KEHTO.md)
+Start with the [C6 findings](CONTAINMENT.md#c6-decision). Require a supported
+prevention mechanism and trusted installation evidence before integration. Keep the [Kehto comparison](KEHTO.md)
 and [upstream opportunities](UPSTREAM.md) tied to reproducible controls.
 Reproduce the reference admission cases. Keep no-domain transport separate
 from optional shell, and collect independent evidence for both before claiming
