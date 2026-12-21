@@ -115,7 +115,7 @@ def check_bounds(window, rows, expected):
     def fits(box, outer):
         x, y, w, h = box
         left, top, width, height = outer
-        return (w > 0 and h > 0 and x >= left and y >= top
+        return (all(type(n) is int for n in box) and w > 0 and h > 0 and x >= left and y >= top
                 and x + w <= left + width and y + h <= top + height)
 
     require(window == [0, 0, 760, 640], 'unexpected inspector bounds')
@@ -129,7 +129,31 @@ def check_bounds(window, rows, expected):
         require(all(fits(rect, box) for _, rect in samples), 'character outside label')
 
 
-def report_bounds(nodes, expected):
+def check_reports(lines, stages):
+    reports = {'pair', 'verified A', 'required', 'optional', 'required again', 'restored A',
+               'verified B', 'bad B', 'good B', 'reloaded optional'}
+    waiting = None
+    seen = []
+    for line in lines:
+        if line.startswith(b'STATE '):
+            require(waiting is None, 'missing report bounds')
+            stage, record = line[6:].split(b' [', 1)
+            if stage.decode() in reports:
+                _, labels = json.loads(b'[' + record)
+                text = current_labels(labels)
+                start, = [i for i, label in enumerate(text)
+                          if label in ('Verified build', 'Missing required domains', 'Build refused')]
+                waiting = (stage.decode(), [label for label in text[start:] if label])
+        elif line.startswith(b'BOUNDS '):
+            stage, window, rows = json.loads(line[7:])
+            require(waiting and waiting[0] == stage, 'unexpected report bounds')
+            check_bounds(window, rows, waiting[1])
+            seen.append(stage)
+            waiting = None
+    require(waiting is None and seen == [s for s in stages if s in reports], 'missing report bounds')
+
+
+def report_bounds(stage, nodes, expected):
     import dbus
 
     def bounds(node):
@@ -151,7 +175,7 @@ def report_bounds(nodes, expected):
         rows.append((text, bounds(node), samples))
     size = bounds(window)
     check_bounds(size, rows, expected)
-    print('BOUNDS', json.dumps([size, rows]), flush=True)
+    print('BOUNDS', json.dumps([stage, size, rows]), flush=True)
 
 
 def check_prompt(stage, title):
@@ -395,7 +419,7 @@ def observe():
             elif verdict == 'Missing required domains':
                 identity = 'Launch refused. This build requires unavailable domains.'
             guard()
-            report_bounds(nodes, [wanted, policy, identity, *declarations])
+            report_bounds(stage, nodes, [wanted, policy, identity, *declarations])
             guard()
 
     if installed:
@@ -725,6 +749,7 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
     elif mode.startswith('pending-'):
         expected = ['idle', 'choose manifest', 'pending HTML']
     require(stages == expected, ('incomplete run', stages))
+    check_reports(result.stdout.splitlines(), expected)
     if mode in KEYBOARD_CASES:
         verify_keyboard(result.stderr.decode(), scale, args.kde_chooser, mode == 'pending-f12')
     if args.cpu_load:

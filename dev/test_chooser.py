@@ -1,7 +1,8 @@
 """Challenge picker observations without a display or tracer."""
+import json
 import unittest
 from chooser import verify
-from picker import check_bounds, check_prompt, check_shutdown, current_labels, sample_offsets
+from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
 INTERVALS = [(10**9, 2 * 10**9, [7, 8]), (3 * 10**9, 4 * 10**9, [7, 9])]
@@ -25,6 +26,19 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_report_observer(self):
+        text = 'Verified build'
+        labels = [('label', text), ('label', 'Recent decisions · newest first'), ('label', text)]
+        state = b'STATE pair ' + json.dumps([[], labels]).encode()
+        row = [text, [0, 0, 100, 20], [[0, [0, 0, 8, 16]], [13, [90, 0, 8, 16]]]]
+        bounds = b'BOUNDS ' + json.dumps(['pair', [0, 0, 760, 640], [row]]).encode()
+        check_reports([state, bounds], ['pair'])
+        for lines in ([state], [bounds, state], [state, bounds, bounds],
+                      [state, bounds.replace(b'pair', b'bad B')],
+                      [state, bounds.replace(b'Verified build', b'Build refused')]):
+            with self.assertRaises(RuntimeError):
+                check_reports(lines, ['pair'])
+
     def test_report_bounds(self):
         window = [0, 0, 760, 640]
         expected = ['OK', 'ID  abc']
@@ -94,6 +108,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')
