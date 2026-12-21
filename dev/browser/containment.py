@@ -10,6 +10,10 @@ def _record(verdict, generation=1, hello=1, first=1, contexts=0):
 _READY = _record("ready")
 _PARTIAL = _record("locks-missing", first=0)
 _TRIALS = {
+    "stage-ready": [_record("completed")],
+    "stage-missing": [_record("no-bootstrap", hello=0, first=0)],
+    "stage-frame": [_record("no-frame-lock", first=0)],
+    "stage-hint": [_record("no-hint-lock", first=0)],
     "guard-transport": [_READY],
     "guard-static": [_record("static-refused", hello=0, first=0)],
     "guard-blank": [_record("blank-createElement-refused")],
