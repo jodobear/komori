@@ -5,10 +5,10 @@ from containment import CASES, check
 
 
 READY = dict(generation=1, hello=1, first=1, verdict="ready", closed=1, removed=True, contexts=0)
-REFUSED = dict(READY, verdict="refused")
-CREATED = dict(READY, verdict="created", contexts=1)
-PARTIAL = dict(READY, verdict="install-refused", first=0)
-FAILED = dict(PARTIAL, hello=0, closed=0)
+REFUSED = dict(READY, verdict="blank-createElement-refused")
+CREATED = dict(READY, verdict="blank-created", contexts=1)
+PARTIAL = dict(READY, verdict="locks-missing", first=0)
+FAILED = dict(PARTIAL, verdict="namespace-missing", hello=0, closed=0)
 SECOND = dict(READY, generation=2)
 
 HOST = ["KFRAME init", "KFRAME window 7 10 1"]
@@ -27,21 +27,27 @@ def trace(markers, extra=()):
     return HOST + DIRECT + markers + list(extra) + RELEASE + END
 
 
+def replacement_trace(markers, second=NEXT):
+    return HOST + DIRECT + markers + RELEASE + second + END
+
+
 class ContainmentTest(unittest.TestCase):
     def test_matrix(self):
         cases = {
             "guard-transport": ([READY], trace(ARMED)),
-            "guard-static": ([dict(FAILED, verdict="static-refused")], HOST + END),
+            "guard-static": ([dict(FAILED, verdict="static-refused", removed=None)], HOST + END),
             "control-transport": ([READY], trace(CONTROL)),
-            "control-static": ([CREATED], trace(EXTRA + CONTROL)),
+            "control-static": ([dict(CREATED, verdict="static-created")], trace(CONTROL, EXTRA)),
             "guard-install-failure": ([FAILED], trace(FAILURE)),
-            "guard-reload": ([READY, SECOND], trace(ARMED, NEXT)),
+            "guard-reload": ([READY, SECOND], replacement_trace(ARMED)),
             "guard-partial": ([PARTIAL], trace(FAILURE)),
-            "guard-recover": ([PARTIAL, SECOND], trace(FAILURE, NEXT)),
+            "guard-recover": ([PARTIAL, SECOND], replacement_trace(FAILURE)),
         }
         for name in ("blank", "inline", "transient", "markup"):
-            cases["guard-" + name] = ([REFUSED], trace(ARMED))
-            row = dict(CREATED, contexts=0) if name == "transient" else CREATED
+            op = "innerHTML" if name == "markup" else "createElement"
+            refusal = dict(READY, verdict=f"{name}-{op}-refused")
+            cases["guard-" + name] = ([refusal], trace(ARMED))
+            row = dict(CREATED, verdict=name+"-created", contexts=int(name != "transient"))
             cases["control-" + name] = ([row], trace(CONTROL, EXTRA))
         self.assertCountEqual(CASES, cases.keys())
         for case, (rows, lines) in cases.items():
@@ -51,15 +57,23 @@ class ContainmentTest(unittest.TestCase):
                     altered = lines[:index] + [line] * copies + lines[index + 1:]
                     with self.subTest(case=case, line=line, copies=copies), self.assertRaises(ValueError):
                         check(case, rows, altered)
-        check("guard-reload", [READY, SECOND], trace(ARMED)[:-1] + NEXT + END)
-        check("control-static", [CREATED], trace(CONTROL, EXTRA))
+        with self.assertRaises(ValueError):
+            check("guard-reload", [READY, SECOND], HOST + DIRECT + ARMED + NEXT + RELEASE + END)
+        with self.assertRaises(ValueError):
+            check("control-static", [dict(CREATED, verdict="static-created")], trace(EXTRA + CONTROL))
+        with self.assertRaises(ValueError):
+            check("guard-static", [dict(FAILED, verdict="static-refused")], HOST + END)
 
     def test_observations(self):
-        lines = trace(FAILURE, NEXT)
+        lines = replacement_trace(FAILURE)
         for rows in ([], [SECOND], [PARTIAL, PARTIAL], [SECOND, PARTIAL], [FAILED, SECOND],
                      [READY, SECOND], [PARTIAL, SECOND, SECOND], [PARTIAL, dict(SECOND, extra=1)]):
             with self.assertRaises(ValueError):
                 check("guard-recover", rows, lines)
+        with self.assertRaises(ValueError):
+            check("guard-partial", [dict(PARTIAL, verdict="namespace-missing")], trace(FAILURE))
+        with self.assertRaises(ValueError):
+            check("guard-markup", [dict(REFUSED, verdict="markup-createElement-refused")], trace(ARMED))
         for key, value in READY.items():
             missing = READY.copy()
             del missing[key]
@@ -95,13 +109,13 @@ class ContainmentTest(unittest.TestCase):
         ):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 check("control-blank", [CREATED], lines)
-        for lines in (trace(ARMED[:1]), HOST + DIRECT + ARMED[:1] + RELEASE + ARMED[1:] + END):
+        for lines in (HOST + DIRECT + END + ARMED + RELEASE, trace(ARMED[:1]), HOST + DIRECT + ARMED[:1] + RELEASE + ARMED[1:] + END):
             with self.assertRaises(ValueError):
                 check("guard-transport", [READY], lines)
         with self.assertRaises(ValueError):
-            check("guard-transient", [REFUSED], trace(ARMED, EXTRA))
+            check("guard-blank", [REFUSED], trace(ARMED, EXTRA))
         with self.assertRaises(ValueError):
-            check("guard-recover", [PARTIAL, SECOND], trace(FAILURE, NEXT[:1] + ARMED + NEXT[-1:]))
+            check("guard-recover", [PARTIAL, SECOND], replacement_trace(FAILURE, NEXT[:1] + ARMED + NEXT[-1:]))
 
 
 if __name__ == "__main__":

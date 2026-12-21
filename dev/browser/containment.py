@@ -4,27 +4,25 @@ import re
 
 def _record(verdict, generation=1, hello=1, first=1, contexts=0):
     return dict(generation=generation, hello=hello, first=first, verdict=verdict,
-                closed=hello, removed=True, contexts=contexts)
+                closed=hello, removed=None if verdict == "static-refused" else True, contexts=contexts)
 
 
 _READY = _record("ready")
-_REFUSED = _record("refused")
-_CREATED = _record("created", contexts=1)
-_PARTIAL = _record("install-refused", first=0)
+_PARTIAL = _record("locks-missing", first=0)
 _TRIALS = {
     "guard-transport": [_READY],
     "guard-static": [_record("static-refused", hello=0, first=0)],
-    "guard-blank": [_REFUSED],
-    "guard-inline": [_REFUSED],
-    "guard-transient": [_REFUSED],
-    "guard-markup": [_REFUSED],
+    "guard-blank": [_record("blank-createElement-refused")],
+    "guard-inline": [_record("inline-createElement-refused")],
+    "guard-transient": [_record("transient-createElement-refused")],
+    "guard-markup": [_record("markup-innerHTML-refused")],
     "control-transport": [_READY],
-    "control-static": [_CREATED],
-    "control-blank": [_CREATED],
-    "control-inline": [_CREATED],
-    "control-transient": [_record("created")],
-    "control-markup": [_CREATED],
-    "guard-install-failure": [_record("install-refused", hello=0, first=0)],
+    "control-static": [_record("static-created", contexts=1)],
+    "control-blank": [_record("blank-created", contexts=1)],
+    "control-inline": [_record("inline-created", contexts=1)],
+    "control-transient": [_record("transient-created")],
+    "control-markup": [_record("markup-created", contexts=1)],
+    "guard-install-failure": [_record("namespace-missing", hello=0, first=0)],
     "guard-reload": [_READY, _record("ready", generation=2)],
     "guard-partial": [_PARTIAL],
     "guard-recover": [_PARTIAL, _record("ready", generation=2)],
@@ -44,7 +42,7 @@ def check(case, observed, lines):
     if not isinstance(lines, (list, tuple)) or not lines or lines[0] != "KFRAME init":
         raise ValueError("missing native observer")
     # Window notifications have no parent ID. Infer roles only for these inputs.
-    created = expected[0]["verdict"] == "created"
+    created = expected[0]["verdict"].endswith("-created")
     count = 1 if case == "guard-static" else 1 + len(expected) + created
     page = direct = None
     windows = []
@@ -68,6 +66,8 @@ def check(case, observed, lines):
         if action == "release":
             if frame not in live or (main == "1") != (frame == windows[0]):
                 raise ValueError("unmatched native frame release")
+            if main == "1" and len(live) != 1:
+                raise ValueError("host released before child")
             live.remove(frame)
             continue
 
@@ -76,12 +76,14 @@ def check(case, observed, lines):
             raise ValueError("unexpected native window")
         if index and windows[0] not in live:
             raise ValueError("window after host release")
-        if pending and case != "control-static":
+        if pending:
             raise ValueError("window before expected markers")
         if index == 2 and created:
             if direct not in live:
                 raise ValueError("child after direct release")
         elif index:
+            if direct in live:
+                raise ValueError("previous generation still live")
             direct = frame
             if expected[index - 1]["first"]:
                 prefix = "control" if case.startswith("control-") else "armed"

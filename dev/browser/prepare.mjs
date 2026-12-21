@@ -19,14 +19,17 @@ function start(generation, control, mode, source) {
     return typeof desc?.value === 'function' && !desc.writable && !desc.configurable;
   };
   const csp = document.head.firstElementChild;
-  if (!window.napplet || Reflect.ownKeys(window.napplet).length || 'nostr' in window
-      || 'RTCPeerConnection' in window || csp.httpEquiv !== 'Content-Security-Policy'
-      || !csp.content.includes("connect-src 'none'")
-      || (!control && (!window.trustedTypes?.defaultPolicy || !pinned('createElement')
-          || !pinned('createElementNS') || !csp.content.includes("require-trusted-types-for 'script'")))) {
+  const refuse = reason => {
     mark('failed');
-    report('install-refused');
-    return;
+    report(reason);
+  };
+  if (!window.napplet) return refuse('namespace-missing');
+  if (Reflect.ownKeys(window.napplet).length || 'nostr' in window
+      || 'RTCPeerConnection' in window || csp.httpEquiv !== 'Content-Security-Policy'
+      || !csp.content.includes("connect-src 'none'")) return refuse('unexpected-environment');
+  if (!control && (!window.trustedTypes?.defaultPolicy || !pinned('createElement')
+      || !pinned('createElementNS') || !csp.content.includes("require-trusted-types-for 'script'"))) {
+    return refuse('locks-missing');
   }
   mark(control ? 'control' : 'armed');
   const script = document.createElement('script');
@@ -34,24 +37,28 @@ function start(generation, control, mode, source) {
   document.head.append(script);
 
   addEventListener('DOMContentLoaded', () => {
-    if (mode === 'static') return report(window.length === 1 ? 'created' : 'missing');
+    if (mode === 'static') return report(window.length === 1 ? 'static-created' : 'missing');
     if (mode === 'transport') return report('ready');
+    let operation;
     try {
       if (mode === 'markup') {
         const div = document.createElement('div');
         document.body.append(div);
+        operation = 'innerHTML';
         div.innerHTML = '<iframe></iframe>';
       } else {
+        operation = 'createElement';
         const frame = document.createElement('iframe');
+        operation = undefined;
         if (mode === 'inline') frame.srcdoc = '<p>test</p>';
         document.body.append(frame);
         if (mode === 'transient') frame.remove();
       }
-      report('created');
+      report(mode + '-created');
     } catch (error) {
-      if (!(error instanceof TypeError) ||
+      if (!operation || !(error instanceof TypeError) ||
           error.message !== 'kehto: napplets may not create nested browsing contexts') throw error;
-      report('refused');
+      report(mode + '-' + operation + '-refused');
     }
   }, { once: true });
 }

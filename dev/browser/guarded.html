@@ -17,13 +17,14 @@ addEventListener('message', event => {
         return;
     }
     const {row} = current;
-    if (event.data?.type === 'napplet.hello' && event.ports.length === 1 && !current.port) {
+    if (event.data?.type === 'napplet.hello' && Object.keys(event.data).length === 1
+        && event.ports.length === 1 && !current.port && !row.first && !row.verdict) {
         row.hello++;
         current.port = event.ports[0];
         const close = current.port.close.bind(current.port);
         current.port.close = () => { close(); row.closed++; };
         current.port.onmessage = () => { row.verdict = 'unexpected traffic'; };
-    } else if (event.data === 'KOODU_FIRST' && !event.ports.length) {
+    } else if (event.data === 'KOODU_FIRST' && !event.ports.length && current.port && !row.verdict) {
         row.first++;
     } else if (event.data?.generation === row.generation && !event.ports.length && !row.verdict) {
         row.verdict = event.data.verdict;
@@ -51,7 +52,7 @@ for (const [index, plan] of plans.entries()) {
     results.push(row);
     if (plan === null) {
         row.verdict = 'static-refused';
-        row.removed = true;
+        row.removed = null;
         continue;
     }
     const frame = document.createElement('iframe');
