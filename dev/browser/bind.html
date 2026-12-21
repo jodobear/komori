@@ -273,6 +273,7 @@ if (scenario === 'bind-foreign') {
     other.remove();
 }
 if (scenario === 'bind-demo' || author) {
+    if (!sessions.has(first)) throw Error('initial launch refused');
     if (author) events.push('released-1');
     const stale = defer(first);
     let active = first;

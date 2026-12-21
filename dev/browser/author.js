@@ -6,14 +6,17 @@
         const verdict = check();
         if (verdict !== 'ready') return verdict;
         if (document.readyState !== 'complete') return 'early';
-        for (const read of [() => localStorage, () => sessionStorage, () => document.cookie]) {
+        for (const name of ["localStorage", "sessionStorage"]) {
             try {
-                read();
-                return 'storage-accessible';
+                window[name].setItem("fixture", "unexpected");
+                return name + '-accessible';
             } catch (error) {
                 if (error.name !== 'SecurityError') return 'unknown-storage';
             }
         }
+        if (document.cookie !== '') return 'inherited-cookie';
+        document.cookie = 'author=unexpected; Path=/';
+        if (document.cookie !== '') return 'writable-cookie';
         const script = document.createElement('script');
         script.type = __TYPE__;
         script.textContent = __MODULE__;
