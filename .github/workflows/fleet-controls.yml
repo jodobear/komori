@@ -9,12 +9,17 @@ on:
         type: choice
         options: [fleet-poi, fleet-sam]
       revision:
-        description: Reviewed full commit SHA on master
+        description: Reviewed full commit SHA
         required: true
+        type: string
+      pr:
+        description: Open PR number for a reviewed branch (omit on master)
+        required: false
         type: string
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: fleet-controls
@@ -27,7 +32,7 @@ jobs:
       github.event.repository.private &&
       github.actor == 'jodobear' &&
       github.triggering_actor == 'jodobear' &&
-      github.ref == 'refs/heads/master' &&
+      github.ref_type == 'branch' &&
       github.sha == inputs.revision &&
       (inputs.target == 'fleet-poi' || inputs.target == 'fleet-sam')
     runs-on: ${{ inputs.target == 'fleet-poi' && 'fleet-poi' || 'fleet-sam' }}
@@ -42,6 +47,37 @@ jobs:
           set -euo pipefail
           [[ "$RUNNER_NAME" == "${TARGET#fleet-}-koodu" ]]
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$REVISION" ]]
+      - name: Require the reviewed master or current same-repository PR head
+        shell: bash
+        env:
+          PR: ${{ inputs.pr }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.request
+
+          branch = os.environ["GITHUB_REF_NAME"]
+          number = os.environ["PR"]
+          if branch == "master" and not number:
+              raise SystemExit(0)
+          if branch == "master" or not re.fullmatch("[1-9][0-9]*", number):
+              raise SystemExit("Select master alone or a PR branch with its number")
+          repo = "jodobear/koodu"
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/pulls/{number}",
+              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]},
+          )
+          with urllib.request.urlopen(request, timeout=15) as response:
+              pr = json.load(response)
+          head = pr["head"]
+          if (pr["state"] != "open" or pr["base"]["ref"] != "master"
+                  or head["repo"]["full_name"] != repo or head["ref"] != branch
+                  or head["sha"] != os.environ["GITHUB_SHA"]):
+              raise SystemExit("PR no longer matches the reviewed branch and commit")
+          PY
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           ref: ${{ github.sha }}
