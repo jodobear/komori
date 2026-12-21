@@ -98,7 +98,12 @@ def launch(case, disable, saved=None):
     if guarded or bound:
         page = "bind.html" if bound else "guarded.html"
         generator = HERE / ("bind.mjs" if bound else "prepare.mjs")
-        if author:
+        if author and case in binding.PARSER:
+            prepared = json.loads(sp.check_output(["node", generator], timeout=30))
+            plans = json.dumps([prepared, prepared]).encode()
+            gate = (HERE / "author.js").read_text().replace("__PARSER__", "true")
+            gate = gate.replace("__MODULE__", "null").replace("__TYPE__", "null")
+        elif author:
             generator = HERE / "stage.mjs"
             def prepare(mode):
                 return json.loads(sp.check_output(["node", generator, "stage-" + mode], timeout=30))
@@ -110,10 +115,12 @@ def launch(case, disable, saved=None):
             plans = json.dumps([first["inert"], second["inert"]]).encode()
             gate = (HERE / "author.js").read_text().replace("__MODULE__", json.dumps(first["moduleText"]))
             gate = gate.replace("__TYPE__", json.dumps("text/plain" if mode == "inert" else "module"))
+            gate = gate.replace("__PARSER__", "false")
+        if author:
             for name in ("first.js", "second.js"):
-                keep(name, program(gate, name == "second.js" and mode == "partial"))
+                keep(name, program(gate, name == "second.js" and case == "author-partial"))
             if not disable:
-                keep("witness.js", (HERE / "witness.js").read_bytes())
+                keep("witness.js", program("(" + (HERE / "witness.js").read_text() + ")", False))
         elif staged:
             generator = HERE / "stage.mjs"
         if not author:
@@ -129,6 +136,11 @@ def launch(case, disable, saved=None):
         keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]
     files.append(directory / "input.html")
+    if case == "author-retry":
+        # Only the native verifier receives the damaged copy. Neither
+        # prepared document may contain bytes from a refused build.
+        keep("changed.html", body[:-1] + bytes([body[-1] ^ 1]))
+        files.append(directory / "changed.html")
     # Debian runtime libraries can be present without their matching GIR packages.
     gir = Path(
         os.environ.get("GI_TYPELIB_PATH", "/usr/lib/x86_64-linux-gnu/girepository-1.0")
@@ -140,6 +152,9 @@ def launch(case, disable, saved=None):
         files.append(directory / "plans.json")
     if author:
         files.extend([directory / "first.js", directory / "second.js"])
+        if case in binding.PARSER:
+            keep("parser", b"author-parser")
+            files.append(directory / "parser")
         if not disable:
             files.append(directory / "witness.js")
     if staged:
@@ -239,6 +254,11 @@ def launch(case, disable, saved=None):
     if guarded or bound:
         lines = (directory / "log").read_text().splitlines()
         if author:
+            if case in binding.INTERRUPTED:
+                lines = binding.sibling(case, lines)
+            if case in binding.PARSER:
+                binding.sessions(case, lines)
+            binding.timing(case, lines)
             navigation = frames.records(lines, "KNAV")
             if navigation != ["KNAV start", "KNAV srcdoc", "KNAV refused", "KNAV srcdoc"]:
                 raise ValueError("navigation policy observation mismatch")
@@ -269,6 +289,8 @@ def check(case, record):
     if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != 3:
         raise ValueError("ambiguous process")
     hits = [["/start", None], ["/control", "control=1"]]
+    if case in binding.INTERRUPTED:
+        hits += [["/sibling", None], ["/control", "control=2"]]
     if case in ("bind-child-load", "bind-child-hello"):
         hits.extend([["/barrier", None], ["/resume", "control=1"]])
     times = record["port_times"]
@@ -282,11 +304,11 @@ def check(case, record):
         check_lab(case, record, hits, times)
     if record["hits"] != hits + [["/pending", "control=1"]]:
         raise ValueError("unexpected network or cookie observations")
-    action = case.removeprefix("bind-") if bound else case
+    action = case.removeprefix("author-").removeprefix("bind-") if bound else case
     samples = {"death": 3, "suspend": 5}.get(action, 4)
     if case == "bind-demo" or case in binding.AUTHOR:
         demo.resources(record)
-        samples += 2
+        samples += 3 if case == "author-retry" else 2
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
         raise ValueError("window ownership")
     if record["case"] != case or record["action"] != (
@@ -298,7 +320,11 @@ def check(case, record):
     timeline = record["timeline"]
     fields = {"pending", "stop", "disconnect"}
     if case in binding.AUTHOR:
-        fields.add("close")
+        control = record["control"]
+        if type(control) is not int or not 0 < control < 65536 or not exact(record["accepted"], [control]):
+            raise ValueError("unexpected TCP contact or missing positive control")
+        if case not in binding.INTERRUPTED:
+            fields.add("close")
         demo.resources(record, "renderer", "web_samples")
     if (
         set(timeline) != fields

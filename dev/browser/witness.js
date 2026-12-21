@@ -4,6 +4,12 @@
 (report => {
     // Without a bootstrap there is no Proxy. Also catch author entry before
     // installation. The prelude itself reads this property as a classic script.
+    const check = installation(2);
+    for (const name of ['DOMContentLoaded', 'load']) {
+        addEventListener(name, event => {
+            if (event.isTrusted && event.target === document) report('phase ' + name);
+        }, {once: true});
+    }
     let probing = true;
     Object.defineProperty(window, 'napplet', {
         configurable: true,
@@ -27,6 +33,7 @@
                     report('namespace');
                     return value;
                 }
+                report('phase read ' + document.readyState + ' ' + check());
                 const caller = new Error().stack.split('\n').at(-1);
                 report(key === 'storage' && value === undefined ? caller : 'unexpected-read');
                 return value;

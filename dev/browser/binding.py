@@ -25,6 +25,9 @@ _TRIALS = {
     "bind-suspend": _PENDING,
     "bind-sibling": _BOUND + ["open-2", "hold"] + _RETIRE
                     + ["open-3", "bind-3", "bind-2", "invalidate-3", "close-3", "remove-3"] + _FINISH,
+    "bind-progress": _BOUND + _FRESH + _RETIRE
+                     + ["open-3", "bind-3", "late-discard", "hold-envelope", "invalidate-3",
+                        "close-3", "remove-3", "fresh-delivery", "already-released"] + _FINISH,
     "bind-held-duplicate": _OPEN + ["hold", "duplicate", "invalidate-1", "reject-close",
                                     "reject-close", "remove-1"],
     "bind-shape": _OPEN + ["malformed", "invalidate-1", "reject-close", "remove-1"],
@@ -50,7 +53,9 @@ _REFUSALS = {
     "author-hint": "no-hint-lock",
     "author-partial": "incomplete-frame-lock",
 }
-AUTHOR = ("author-ready", "author-inert", *_REFUSALS)
+INTERRUPTED = ("author-death", "author-suspend")
+PARSER = ("author-parser", "author-retry", *INTERRUPTED)
+AUTHOR = (*PARSER, "author-ready", "author-inert", *_REFUSALS)
 CASES = BINDING + AUTHOR
 _MODULE = "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034"
 
@@ -58,31 +63,173 @@ _MODULE = "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034"
 def snapshots(case):
     if case == "bind-demo":
         return _BOUND, _BOUND + _RETIRE + _FRESH
-    first = _BOUND + ["released-1"]
+    action = "observed" if case in PARSER else "released"
+    first = _BOUND + [action + "-1"]
     second = first + _RETIRE + ["open-2"]
     if case == "author-missing":
         second += ["timeout", "invalidate-2", "remove-2"]
     elif case in _REFUSALS:
         second += ["bind-2", _REFUSALS[case]] + _FINISH
     else:
-        return first, second + ["bind-2", "late-discard", "fresh-delivery", "already-released", "released-2"]
+        return first, second + ["bind-2", "late-discard", "fresh-delivery", "already-released", action + "-2"]
     return first, second + ["late-discard", "refused-2"]
 
 
 for case in AUTHOR:
-    _TRIALS[case] = snapshots(case)[1] + (["closed"] if case in _REFUSALS else _FINISH)
+    end = ["closed"] if case in _REFUSALS else _FINISH
+    _TRIALS[case] = snapshots(case)[1] + (["pending"] if case in INTERRUPTED else end)
 
 
-def _author(case, windows, release):
+def sibling(case, lines):
+    """Verify the overlap before passing the primary trace to the original checks."""
+    markers = ("KFRAME", "KPHASE", "KNAV", "KSESSION", "KSIBLING", "KFAULT")
+    trace = [line for line in lines if any(marker in line for marker in markers)]
+    start = trace.index("KSIBLING launch")
+    primary = trace[:start]
+    if not primary or primary[-1] != "KSESSION stale rejected":
+        raise ValueError("sibling outside second binding")
+    windows = [line for line in trace if line.startswith("KFRAME window ")]
+    if len(windows) != 5:
+        raise ValueError("expected two pages and three documents")
+    matches = [re.fullmatch(r"KFRAME window ([1-9][0-9]*) ([1-9][0-9]*) ([01])", row)
+               for row in windows]
+    if not all(matches):
+        raise ValueError("malformed window identity")
+    main, child = windows[-2:]
+    page, parent, role = matches[-2].groups()
+    source, frame, subrole = matches[-1].groups()
+    if ((role, subrole) != ("1", "0") or source != page or page == matches[0][1]
+            or len({row[2] for row in matches}) != 5):
+        raise ValueError("ambiguous sibling identity")
+
+    closed = 'KSIBLING closed ["policy","open-1","bind-1","invalidate-1","close-1","remove-1"]'
+    end = trace.index(closed) + 1
+    overlap = trace[start:end]
+    # The hello may arrive on either side of module entry, but before the gate.
+    hello = overlap.index("KFRAME message 1")
+    if not overlap.index(f"KFRAME namespace {frame}") < hello < overlap.index(f"KFRAME gate {frame} observed"):
+        raise ValueError("misplaced sibling hello")
+    overlap.pop(hello)
+    death = case == "author-death"
+    expected = [
+        "KSIBLING launch", "KFRAME init", "KNAV sibling", main, "KNAV srcdoc", child,
+        f"KFRAME watch {frame}", f"KFRAME namespace {frame}",
+        f"KPHASE {frame} read interactive ready",
+        f"KFRAME read {frame} module code@about:srcdoc:2375:19 {_MODULE}",
+        f"KPHASE {frame} DOMContentLoaded", f"KPHASE {frame} load",
+        f"KFRAME gate {frame} observed", "KSIBLING bound",
+        "KFAULT terminate" if death else "KFAULT frozen",
+        "KSESSION pending at stop", "KSESSION disconnect 2",
+        "KSIBLING release death" if death else "KSIBLING release quit",
+        "KSIBLING refused", "KSIBLING resolved", "KSIBLING pending at stop",
+        "KSIBLING disconnect", "KSESSION empty",
+        f"KFRAME release {page} {frame} 0", closed,
+    ]
+    if overlap != expected:
+        raise ValueError("missing or unordered sibling progress")
+    # The two renderers can dispose their parent wrappers in either order.
+    tail = trace[end:]
+    tail.remove(f"KFRAME release {page} {parent} 1")
+    if tail[:1] != ["KSESSION stopped"]:
+        raise ValueError("missing final stop")
+    if not death:
+        if tail[:2] != ["KSESSION stopped", "KFAULT resume"]:
+            raise ValueError("sibling did not finish during suspension")
+        tail.pop(1)
+    primary += [line for line in overlap if line.startswith("KSESSION ")] + tail
+    if any("KSIBLING" in line or "KFAULT" in line for line in primary):
+        raise ValueError("unexpected sibling event")
+    return primary
+
+
+def sessions(case, lines):
+    # The native checker verifies frame identity. Preserve the relative order
+    # of its gates and child releases with Rust events in the same log.
+    trace = []
+    for line in lines:
+        if not isinstance(line, str):
+            raise ValueError("invalid session event")
+        if "KSESSION" in line:
+            trace.append(line)
+        elif line in ("KNAV start", "KNAV srcdoc"):
+            trace.append(line)
+        elif line.startswith("KFRAME window ") and line.endswith(" 0"):
+            trace.append("window")
+        elif re.fullmatch(r"KFRAME read [1-9][0-9]* \S+(?: \S+)*", line):
+            trace.append("read")
+        elif re.fullmatch(r"KFRAME gate [1-9][0-9]* observed", line):
+            trace.append("gate")
+        elif line.startswith("KFRAME release ") and line.endswith(" 0"):
+            trace.append("release")
+    launch = ["KNAV srcdoc", "window", "read", "gate"]
+    expected = ["KSESSION admitted 1", "KNAV start"] + launch
+    expected += ["KSESSION open 1", "KSESSION expired", "KSESSION disconnect 1"]
+    if case == "author-retry":
+        expected += ["KSESSION rejected bytes", "release", "KSESSION refusal captured",
+                     "KSESSION admitted 2"]
+    else:
+        expected += ["KSESSION admitted 2", "release"]
+    expected += launch + ["KSESSION open 2", "KSESSION stale rejected"]
+    if case in INTERRUPTED:
+        expected.append("KSESSION pending at stop")
+    expected += ["KSESSION disconnect 2", "KSESSION empty"]
+    if case not in INTERRUPTED:
+        expected.append("release")
+    expected.append("KSESSION stopped")
+    if case == "author-suspend":
+        expected.append("release")
+    if trace != expected:
+        raise ValueError("Rust session lifecycle mismatch")
+
+
+def timing(case, lines):
+    if not all(isinstance(line, str) for line in lines):
+        raise ValueError("invalid timing event")
+    ids = [line.split()[3] for line in lines if line.startswith("KFRAME window ")][1:]
+    if len(ids) != 2:
+        raise ValueError("missing timing windows")
+    trace = []
+    for line in lines:
+        if "KPHASE" in line:
+            trace.append(line)
+        elif line.startswith(("KFRAME read ", "KFRAME gate ")):
+            trace.append(" ".join(line.split()[:3]))
+    expected = []
+    for index, frame in enumerate(ids):
+        load = [f"KPHASE {frame} DOMContentLoaded", f"KPHASE {frame} load"]
+        gate = [f"KFRAME gate {frame}"]
+        if case in PARSER:
+            expected += [f"KPHASE {frame} read interactive ready", f"KFRAME read {frame}"] + load + gate
+        else:
+            expected += load
+            if not index or case != "author-missing":
+                expected += gate
+            if case != "author-inert" and (index == 0 or case not in _REFUSALS):
+                expected += [f"KPHASE {frame} read complete ready", f"KFRAME read {frame}"]
+    if trace != expected:
+        raise ValueError("module timing or installation mismatch")
+
+
+def _author(case, windows, release, lines):
     trace = ["KFRAME init", windows[0]]
     for index in (1, 2):
         frame = windows[index].split()[3]
         trace.extend([windows[index], f"KFRAME watch {frame}"])
-        if index == 1 or case != "author-missing":
+        if case in PARSER:
+            trace.append(f"KFRAME namespace {frame}")
+            read = f"KFRAME read {frame} module code@about:srcdoc:2375:19 {_MODULE}"
+            # Parent message delivery may occur on either side of module entry.
+            pair = [read, "KFRAME message 1"]
+            if lines[len(trace):len(trace)+1] == pair[1:]:
+                pair.reverse()
+            trace.extend(pair + [f"KFRAME gate {frame} observed"])
+        elif index == 1 or case != "author-missing":
             verdict = "released" if index == 1 else _REFUSALS.get(case, "released")
             trace.extend([f"KFRAME namespace {frame}", "KFRAME message 1", f"KFRAME gate {frame} {verdict}"])
             if verdict == "released" and case != "author-inert":
                 trace.append(f"KFRAME read {frame} module code@about:srcdoc:5:19 {_MODULE}")
+        if case == "author-death" and index == 2:
+            return trace
         trace.append(release[index])
     return trace + [release[0]]
 
@@ -94,7 +241,7 @@ def _native(case, lines):
     # Assign frame roles by creation order only for these single-page inputs.
     nested = case.startswith("bind-child-")
     count = 9 if case == "bind-repeat" else 2
-    if nested or case == "bind-sibling":
+    if nested or case in ("bind-sibling", "bind-progress"):
         count = 4
     elif case == "bind-foreign" or case in _REPLACEMENT or case in AUTHOR:
         count = 3
@@ -117,7 +264,7 @@ def _native(case, lines):
 
     release = [line.replace("window", "release") for line in windows]
     if case in AUTHOR:
-        return _author(case, windows, release)
+        return _author(case, windows, release, lines)
     one = ["KFRAME message 1"]
     if case == "bind-repeat":
         expected = ["KFRAME init", windows[0]]
@@ -136,7 +283,7 @@ def _native(case, lines):
         expected += [windows[2]] + one + [release[2]]
     if case == "bind-death":
         return expected
-    if case == "bind-sibling":
+    if case in ("bind-sibling", "bind-progress"):
         return (expected + [windows[2]] + one + [release[1], windows[3]] + one
                 + [release[3], release[2], release[0]])
     expected.append(release[1])

@@ -40,8 +40,8 @@ def build(root):
 
 def resources(record, process="client", field="gtk_samples"):
     samples = record.get(field)
-    if not isinstance(samples, list) or len(samples) != 2:
-        raise ValueError("expected two process samples")
+    if not isinstance(samples, list) or len(samples) != (3 if record.get("case") == "author-retry" else 2):
+        raise ValueError("wrong number of process samples")
     for row in samples:
         if (not isinstance(row, list) or len(row) != 3 or row[0] != record[process]
                 or any(type(n) is not int or n <= 0 for n in row)):
@@ -52,9 +52,12 @@ def verify(directory, keep, case):
     first, second = binding.snapshots(case)
     lines = (directory / "output").read_text().splitlines()
     frames = [line for line in lines if line.startswith(("STATE ", "PNG "))]
-    if len(frames) != 4:
+    expected_frames = [(1, first), (2, second)]
+    if case == "author-retry":
+        expected_frames.insert(1, (None, first + ["invalidate-1", "close-1", "remove-1"]))
+    if len(frames) != 2 * len(expected_frames):
         raise ValueError("missing or repeated captured frame")
-    for index, expected in enumerate((first, second), start=1):
+    for index, (generation, expected) in enumerate(expected_frames, start=1):
         state, png = frames[2 * index - 2:2 * index]
         if not state.startswith("STATE ") or json.loads(state[6:]) != expected or not png.startswith("PNG "):
             raise ValueError("incorrect demo sequence")
@@ -62,10 +65,24 @@ def verify(directory, keep, case):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
-        check_labels(text, index, second)
+        check_labels(text, generation, second)
+        if case in binding.PARSER:
+            if "Navigation blocked in frame 1" not in text or "Only the local preview is allowed" not in text:
+                raise ValueError(f"missing host navigation refusal in {text!r}")
+            if generation and ("Publisher" not in text or "No grant" not in text):
+                raise ValueError(f"missing publisher or authority in {text!r}")
 
 
 def check_labels(text, index, second):
+    if index is None:
+        if any(label in text for label in ("Verified fixture", "SHA-256", "napplet-web", "Publisher",
+                                           "4163", "Conformant napplet fixture")):
+            raise ValueError("stale build after failed reload")
+        for label in ("Reload refused", "HTML differs from the signed hash", "No bound document",
+                      "No grant", "Frame 1 retired", "Retry", "Close"):
+            if label not in text:
+                raise ValueError(f"missing refusal label {label!r} in {text!r}")
+        return
     labels = ["napplet-web", "Verified fixture", "SHA-256", "4163", "No domains",
               "Close", "Fixture timeline"]
     if index == 2 and second[-1] == "refused-2":

@@ -78,7 +78,16 @@ fn main() -> io::Result<()> {
     }
     writeln!(input, "go")?;
     if demo {
-        for expected in ["reload", "retire"] {
+        let interrupted = matches!(
+            std::env::var("CASE").as_deref(),
+            Ok("author-death" | "author-suspend")
+        );
+        let retry = std::env::var("CASE").as_deref() == Ok("author-retry");
+        for expected in ["reload"]
+            .into_iter()
+            .chain(retry.then_some("retry"))
+            .chain([if interrupted { "hold" } else { "retire" }])
+        {
             if command()? != format!("{expected}\n") {
                 return Err(io::Error::other("unexpected demo command"));
             }

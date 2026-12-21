@@ -1,5 +1,7 @@
 //! Single-fixture WebKit client. Only session.py and owner.rs drive this lab.
 use gtk::{glib, prelude::*};
+use koodu::admission::{Build, Refusal};
+use koodu::sessions::{Port, Prompt, Sessions};
 use relm4::prelude::*;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -18,6 +20,10 @@ fn main() -> io::Result<()> {
             env::var("CASE").as_deref(),
             Ok("bind-demo"
                 | "author-ready"
+                | "author-parser"
+                | "author-retry"
+                | "author-death"
+                | "author-suspend"
                 | "author-inert"
                 | "author-missing"
                 | "author-frame"
@@ -93,11 +99,11 @@ mod webkit {
     pub(super) struct View(gtk::Widget);
 
     impl View {
-        pub(super) fn new(sender: ComponentSender<Demo>) -> Self {
+        pub(super) fn new(sender: ComponentSender<Demo>, sibling: bool) -> Self {
             // SAFETY: GTK main thread. Session constructor transfers ownership.
             // Set the extension directory before constructing the first WebView.
             let (session, ty): (glib::Object, glib::Type) = unsafe {
-                if Path::new("/lab/frames.so").is_file() {
+                if !sibling && Path::new("/lab/frames.so").is_file() {
                     webkit_web_context_set_web_process_extensions_directory(
                         webkit_web_context_get_default(),
                         c"/lab".as_ptr(),
@@ -117,6 +123,14 @@ mod webkit {
             let settings = result.settings();
             settings.set_property("enable-webrtc", false);
             settings.set_property("enable-media-stream", false);
+            assert!(
+                result
+                    .0
+                    .property::<glib::Object>("network-session")
+                    .property::<bool>("is-ephemeral")
+            );
+            assert!(!settings.property::<bool>("enable-webrtc"));
+            assert!(!settings.property::<bool>("enable-media-stream"));
             result.0.connect_local("permission-request", false, |args| {
                 let request = args[1]
                     .get::<glib::Object>()
@@ -126,13 +140,32 @@ mod webkit {
                 Some(true.to_value())
             });
             if env::var("CASE").as_deref() != Ok("bind-demo") {
-                result.restrict_navigation();
+                result.restrict_navigation(sender.clone(), sibling);
+            }
+            if Path::new("/lab/parser").is_file() {
+                let binding = sender.clone();
+                result
+                    .0
+                    .connect_local("user-message-received", false, move |args| {
+                        let message = args[1].get::<glib::Object>().expect("WebKitUserMessage");
+                        binding.input(match message.property::<String>("name").as_str() {
+                            "fixture-first" if sibling => Action::SiblingBound,
+                            "fixture-first" => Action::Bound(1),
+                            "fixture-second" if !sibling => Action::Bound(2),
+                            _ => Action::Invalid,
+                        });
+                        Some(true.to_value())
+                    });
             }
             let input = sender.clone();
             result
                 .0
                 .connect_local("web-process-terminated", false, move |_| {
-                    input.input(Action::Stop("death"));
+                    input.input(if sibling {
+                        Action::Invalid
+                    } else {
+                        Action::Stop("death")
+                    });
                     None
                 });
             result
@@ -142,16 +175,24 @@ mod webkit {
                         .property::<Option<String>>("title")
                         .filter(|t| !t.is_empty())
                     {
-                        sender.input(Action::Title(title));
+                        if title.len() > 384 || title.chars().any(char::is_control) {
+                            std::process::exit(1);
+                        }
+                        sender.input(if sibling {
+                            Action::SiblingClosed(title)
+                        } else {
+                            Action::Title(title)
+                        });
                     }
                 });
             result
         }
 
-        fn restrict_navigation(&self) {
+        fn restrict_navigation(&self, sender: ComponentSender<Demo>, sibling: bool) {
             let step = std::cell::Cell::new(0);
             self.0.connect_local("decide-policy", false, move |args| {
                 let decision = args[1].get::<glib::Object>().expect("WebKitPolicyDecision");
+                let mut blocked_probe = false;
                 // SAFETY: decide-policy supplies a WebKitPolicyDecisionType.
                 // Only NAVIGATION_ACTION (0) exposes the request used here.
                 // WebKit lends all pointers for the duration of the signal.
@@ -166,7 +207,12 @@ mod webkit {
                             let uri = webkit_uri_request_get_uri(request);
                             assert!(!uri.is_null(), "missing navigation URI");
                             match std::ffi::CStr::from_ptr(uri).to_bytes() {
-                                b"http://127.0.0.1:38765/start" if step.get() == 0 => {
+                                b"http://127.0.0.1:38765/sibling" if sibling && step.get() == 0 => {
+                                    step.set(1);
+                                    eprintln!("KNAV sibling");
+                                    true
+                                }
+                                b"http://127.0.0.1:38765/start" if !sibling && step.get() == 0 => {
                                     step.set(1);
                                     eprintln!("KNAV start");
                                     true
@@ -180,7 +226,7 @@ mod webkit {
                                     if step.get() == 2 =>
                                 {
                                     step.set(3);
-                                    eprintln!("KNAV refused");
+                                    blocked_probe = true;
                                     false
                                 }
                                 _ => {
@@ -198,6 +244,15 @@ mod webkit {
                 if !allow {
                     // SAFETY: the decision belongs to this signal invocation.
                     unsafe { webkit_policy_decision_ignore(decision.as_ptr().cast()) };
+                    if blocked_probe {
+                        if sibling {
+                            eprintln!("KSIBLING refused");
+                            sender.input(Action::SiblingProgress);
+                        } else {
+                            eprintln!("KNAV refused");
+                            sender.input(Action::NavigationBlocked);
+                        }
+                    }
                 }
                 Some((!allow).to_value())
             });
@@ -231,12 +286,17 @@ mod webkit {
             );
         }
 
-        pub(super) fn start(&self) {
+        pub(super) fn start(&self, sibling: bool) {
             // SAFETY: live WebView and static URI.
             unsafe {
                 webkit_web_view_load_uri(
                     self.0.as_ptr().cast(),
-                    c"http://127.0.0.1:38765/start".as_ptr(),
+                    if sibling {
+                        c"http://127.0.0.1:38765/sibling"
+                    } else {
+                        c"http://127.0.0.1:38765/start"
+                    }
+                    .as_ptr(),
                 )
             }
         }
@@ -271,21 +331,170 @@ enum Action {
     Go,
     ClickReload,
     ClickClose,
+    Hold,
+    SiblingBound,
+    SiblingProgress,
+    SiblingClosed(String),
+    NavigationBlocked,
     Title(String),
+    Bound(u8),
+    Expire,
     Reload,
     Retire,
     Stop(&'static str),
     Invalid,
 }
 
-struct Demo {
+// Only native WebKit messages from the fixed extension can open a session.
+// Exercise unanswered host decisions without approving or dispatching a read.
+#[derive(Default)]
+struct FixtureSessions {
+    host: Sessions,
+    admitted: Option<Build>,
+    generation: u8,
+    live: Option<Port>,
+    held: Option<Prompt>,
+    disconnected: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl FixtureSessions {
+    fn pending(&mut self, ttl: Duration) -> Prompt {
+        let port = self.live.as_ref().expect("live fixture");
+        let prompt = self
+            .host
+            .prompt(port, "ws://127.0.0.1:38765/", &"ab".repeat(32), ttl)
+            .expect("local unanswered prompt");
+        let (build, _) = self.host.inspect(&prompt).expect("pending decision");
+        assert_eq!(build.hash(), DIGEST);
+        prompt
+    }
+
+    fn bind(&mut self, generation: u8, view: &webkit::View, sender: ComponentSender<Demo>) {
+        assert!(self.live.is_none() && self.host.is_empty());
+        assert_eq!(generation, self.generation + 1);
+        self.generation = generation;
+        let build = self.admitted.take().expect("verified before assignment");
+        let ended = self.disconnected.clone();
+        self.live = Some(
+            self.host
+                .open(build, move || {
+                    eprintln!("KSESSION disconnect {generation}");
+                    assert!(!ended.replace(true));
+                })
+                .expect("fresh document"),
+        );
+        eprintln!("KSESSION open {generation}");
+        if generation == 1 {
+            self.held = Some(self.pending(Duration::from_millis(150)));
+            glib::timeout_add_local_once(Duration::from_millis(175), move || {
+                sender.input(Action::Expire);
+            });
+        } else {
+            let fresh = self.pending(Duration::from_secs(20));
+            let old = self.held.take().expect("held across reload");
+            assert_eq!(self.host.reject(old), Err(koodu::Error::Revoked));
+            self.host.inspect(&fresh).expect("fresh decision survived");
+            eprintln!("KSESSION stale rejected");
+            self.held = Some(fresh);
+            view.evaluate(c"globalThis.confirmFixture(2)");
+        }
+    }
+
+    fn verify(path: &str) -> Result<Build, Refusal> {
+        let build = Build::verify(
+            include_bytes!("../admission/independent.json"),
+            &fs::read(path).expect("fixed artifact"),
+        )?;
+        assert_eq!(build.hash(), DIGEST);
+        assert!(build.optional().is_empty());
+        Ok(build)
+    }
+
+    fn original() -> Build {
+        Self::verify("/lab/input.html").expect("verified fixture")
+    }
+
+    fn expire(&mut self, view: &webkit::View) {
+        assert_eq!(self.generation, 1);
+        self.host.tick().expect("monotonic clock");
+        let expired = self.held.take().expect("pending deadline");
+        assert_eq!(self.host.reject(expired), Err(koodu::Error::Revoked));
+        eprintln!("KSESSION expired");
+        self.held = Some(self.pending(Duration::from_secs(20)));
+        view.evaluate(c"globalThis.confirmFixture(1)");
+    }
+
+    fn close(&mut self, generation: u8) {
+        assert_eq!(self.generation, generation);
+        let port = self.live.take().expect("bound generation");
+        self.host
+            .inspect(self.held.as_ref().expect("pending prompt"))
+            .expect("still live");
+        self.host.close(&port).expect("close once");
+        assert!(self.host.is_empty() && self.disconnected.replace(false));
+        if generation == 2 {
+            assert_eq!(
+                self.host.reject(self.held.take().unwrap()),
+                Err(koodu::Error::Revoked)
+            );
+            eprintln!("KSESSION empty");
+        }
+    }
+}
+
+// A second ephemeral view in the same host. Only the fixed lab parent
+// waits on confirmation. No authority or clock comes from either renderer.
+struct Sibling {
     view: webkit::View,
+    admitted: Option<Build>,
+    pending: Option<(Port, Prompt)>,
+    reason: Option<&'static str>,
+}
+
+impl Sibling {
+    fn prompt(host: &mut Sessions, port: &Port) -> Prompt {
+        let prompt = host
+            .prompt(
+                port,
+                "ws://127.0.0.1:38765/",
+                &"cd".repeat(32),
+                Duration::from_secs(20),
+            )
+            .unwrap();
+        host.inspect(&prompt).expect("live sibling");
+        prompt
+    }
+}
+
+struct Demo {
+    sibling: Option<Sibling>,
+    view: webkit::View,
+    sessions: Option<FixtureSessions>,
     root: gtk::ApplicationWindow,
     reload: gtk::Button,
     close: gtk::Button,
     status: gtk::Label,
+    name: gtk::Label,
+    identity: gtk::Label,
+    publisher: gtk::Label,
+    decision: gtk::Label,
+    refused: bool,
     history: gtk::Label,
     stopping: bool,
+}
+
+fn identify(name: &gtk::Label, identity: &gtk::Label, publisher: &gtk::Label, build: &Build) {
+    name.set_label(build.identifier());
+    let hash = build.hash();
+    identity.set_label(&format!(
+        "Verified fixture   ·   SHA-256  {}…{}",
+        &hash[..12],
+        &hash[60..]
+    ));
+    publisher.set_label(&format!(
+        "Publisher   {}    ·    No grant",
+        build.publisher()
+    ));
 }
 
 fn label(text: &str, class: &str) -> gtk::Label {
@@ -301,13 +510,19 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
     // Keep blocking pipe reads off GTK's main thread. Accept one fixed sequence.
     std::thread::spawn(move || {
         let mut lines = io::stdin().lines();
-        for (expected, action) in [
-            ("go", Action::Go),
-            ("reload", Action::ClickReload),
-            ("retire", Action::ClickClose),
-            ("quit", Action::Stop("quit")),
-            ("quit", Action::Stop("quit")),
-        ] {
+        let retry = env::var("CASE").as_deref() == Ok("author-retry");
+        let commands = [("go", Action::Go), ("reload", Action::ClickReload)]
+            .into_iter()
+            .chain(retry.then_some(("retry", Action::ClickReload)))
+            .chain([
+                match env::var("CASE").as_deref() {
+                    Ok("author-death" | "author-suspend") => ("hold", Action::Hold),
+                    _ => ("retire", Action::ClickClose),
+                },
+                ("quit", Action::Stop("quit")),
+                ("quit", Action::Stop("quit")),
+            ]);
+        for (expected, action) in commands {
             if !matches!(lines.next(), Some(Ok(line)) if line == expected) {
                 let _ = input.send(Action::Invalid);
                 return;
@@ -361,18 +576,19 @@ fn toolbar_cannot_satisfy_preview() {
 }
 
 fn capture(
+    snapshot: gtk::Snapshot,
     root: &gtk::ApplicationWindow,
     view: &gtk::Widget,
     heading: bool,
     path: &str,
 ) -> Result<bool, glib::BoolError> {
-    let snapshot = gtk::Snapshot::new();
+    // GTK can have a mapped window but no paint node yet. Even a refusal
+    // needs a real toolbar and a blank preview in the same frame.
+    let Some(node) = snapshot.to_node() else {
+        return Ok(false);
+    };
     let width = root.width();
     let height = root.height();
-    gtk::WidgetPaintable::new(Some(root)).snapshot(&snapshot, width.into(), height.into());
-    let node = snapshot
-        .to_node()
-        .ok_or_else(|| glib::bool_error!("empty window"))?;
     let renderer = root
         .renderer()
         .ok_or_else(|| glib::bool_error!("unmapped window"))?;
@@ -427,7 +643,7 @@ impl SimpleComponent for Demo {
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         bar.add_css_class("bar");
         bar.append(&label("Koodu   /   WebKit lab", "brand"));
-        let name = label("napplet-web", "name");
+        let name = label("", "name");
         name.set_hexpand(true);
         bar.append(&name);
         let reload = gtk::Button::with_label("Reload");
@@ -444,22 +660,23 @@ impl SimpleComponent for Demo {
         let status = label("Waiting for supervisor", "state");
         status.set_hexpand(true);
         info.append(&status);
-        info.append(&label(
-            &format!(
-                "Verified fixture   ·   SHA-256  {}…{}",
-                &DIGEST[..12],
-                &DIGEST[60..]
-            ),
-            "meta",
-        ));
+        let identity = label("", "meta");
+        info.append(&identity);
         info.append(&label("No domains", "section"));
         body.append(&info);
+        let publisher = label("", "meta");
+        body.append(&publisher);
+        let original = FixtureSessions::original();
+        identify(&name, &identity, &publisher, &original);
 
-        let view = webkit::View::new(sender.clone());
+        let view = webkit::View::new(sender.clone(), false);
         let preview = gtk::Frame::new(None);
         preview.set_vexpand(true);
         preview.set_child(Some(view.widget()));
         body.append(&preview);
+        let decision = label("", "state");
+        decision.set_visible(false);
+        body.append(&decision);
         body.append(&label("Fixture timeline", "section"));
         let history = label("", "events");
         history.set_wrap(true);
@@ -482,66 +699,214 @@ impl SimpleComponent for Demo {
             glib::Propagation::Stop
         });
         let model = Self {
+            sibling: None,
             view,
             root,
             reload,
             close,
             status,
+            name,
+            identity,
+            publisher,
+            decision,
+            refused: false,
             history,
             stopping: false,
+            sessions: (Path::new("/lab/parser").is_file()).then(|| FixtureSessions {
+                admitted: Some(original),
+                ..FixtureSessions::default()
+            }),
         };
         ComponentParts { model, widgets: () }
     }
 
-    fn update(&mut self, message: Action, _: ComponentSender<Self>) {
+    fn update(&mut self, message: Action, sender: ComponentSender<Self>) {
+        if self.stopping && !matches!(message, Action::Stop(_)) {
+            return;
+        }
         match message {
             Action::Ready => self.view.report(),
+            Action::NavigationBlocked => {
+                self.decision
+                    .set_label("Navigation blocked in frame 1. Only the local preview is allowed.");
+                self.decision.set_visible(true);
+            }
             Action::ClickReload if self.reload.is_sensitive() => self.reload.emit_clicked(),
             Action::ClickReload => std::process::exit(1),
             Action::ClickClose => self.close.emit_clicked(),
-            Action::Go => self.view.start(),
+            Action::Hold => {
+                assert!(self.sibling.is_none());
+                eprintln!("KSIBLING launch");
+                let admitted = FixtureSessions::original();
+                let view = webkit::View::new(sender, true);
+                view.start(true);
+                self.sibling = Some(Sibling {
+                    view,
+                    admitted: Some(admitted),
+                    pending: None,
+                    reason: None,
+                });
+            }
+            Action::SiblingBound => {
+                let sibling = self.sibling.as_mut().unwrap();
+                let host = &mut self.sessions.as_mut().unwrap().host;
+                assert!(sibling.pending.is_none() && host.len() == 1);
+                let port = host
+                    .open(sibling.admitted.take().expect("verified sibling"), || {
+                        eprintln!("KSIBLING disconnect")
+                    })
+                    .unwrap();
+                let prompt = Sibling::prompt(host, &port);
+                sibling.pending = Some((port, prompt));
+                eprintln!("KSIBLING bound");
+                self.view.evaluate(c"globalThis.holdFixture()");
+            }
+            Action::SiblingProgress => {
+                let sibling = self.sibling.as_mut().unwrap();
+                assert!(sibling.reason.is_some());
+                let host = &mut self.sessions.as_mut().unwrap().host;
+                let (port, prompt) = sibling.pending.take().unwrap();
+                let (build, scope) = host
+                    .inspect(&prompt)
+                    .expect("original sibling prompt survived");
+                assert_eq!(build.hash(), DIGEST);
+                assert_eq!(scope.author(), "cd".repeat(32));
+                host.reject(prompt).unwrap();
+                eprintln!("KSIBLING resolved");
+                let unanswered = Sibling::prompt(host, &port);
+                eprintln!("KSIBLING pending at stop");
+                host.stop();
+                assert!(host.is_empty());
+                assert_eq!(host.reject(unanswered), Err(koodu::Error::Revoked));
+                eprintln!("KSESSION empty");
+                sibling.view.evaluate(c"globalThis.retireSibling()");
+            }
+            Action::SiblingClosed(title) => {
+                let sibling = self.sibling.take().unwrap();
+                assert!(sibling.pending.is_none());
+                eprintln!("KSIBLING closed {title}");
+                sibling.view.stop();
+                sender.input(Action::Stop(sibling.reason.unwrap()));
+            }
+            Action::Go => {
+                if self.sessions.is_some() {
+                    eprintln!("KSESSION admitted 1");
+                }
+                self.view.start(false);
+            }
+            Action::Bound(number) => self
+                .sessions
+                .as_mut()
+                .expect("parser trial")
+                .bind(number, &self.view, sender),
+            Action::Expire => self
+                .sessions
+                .as_mut()
+                .expect("parser trial")
+                .expire(&self.view),
             Action::Reload => {
                 self.reload.set_sensitive(false);
                 self.status.set_label("Reloading fixture");
+                if let Some(session) = &mut self.sessions {
+                    if !self.refused {
+                        session.close(1);
+                    }
+                    assert!(session.host.is_empty() && session.admitted.is_none());
+                    let path = if !self.refused && env::var("CASE").as_deref() == Ok("author-retry")
+                    {
+                        "/lab/changed.html"
+                    } else {
+                        "/lab/input.html"
+                    };
+                    let build = match FixtureSessions::verify(path) {
+                        Ok(build) => build,
+                        Err(reason) => {
+                            assert_eq!(reason, Refusal::Bytes);
+                            assert!(matches!(
+                                session.host.inspect(session.held.as_ref().unwrap()),
+                                Err(koodu::Error::Revoked)
+                            ));
+                            self.name.set_label("Reload refused");
+                            self.identity.set_label(&reason.to_string());
+                            self.publisher
+                                .set_label("No bound document    ·    No grant");
+                            self.refused = true;
+                            eprintln!("KSESSION rejected bytes");
+                            self.view.evaluate(c"globalThis.reloadFixture(true)");
+                            return;
+                        }
+                    };
+                    identify(&self.name, &self.identity, &self.publisher, &build);
+                    session.admitted = Some(build);
+                    eprintln!("KSESSION admitted 2");
+                    if self.refused {
+                        self.refused = false;
+                        self.reload.set_label("Reload");
+                        self.view.evaluate(c"globalThis.retryFixture()");
+                        return;
+                    }
+                }
                 self.view.evaluate(c"globalThis.reloadFixture()");
             }
             Action::Retire => {
                 self.close.set_sensitive(false);
+                if let Some(session) = &mut self.sessions {
+                    session.close(2);
+                }
                 self.view.evaluate(c"globalThis.retireFixture()");
             }
             Action::Title(title) => {
-                if title.len() > 384 || title.chars().any(char::is_control) {
-                    std::process::exit(1);
-                }
                 self.history
                     .set_label(&title.replace(['[', ']', '"'], "").replace(',', " · "));
-                let (status, path) =
-                    if title.ends_with("\"bind-1\"]") || title.ends_with("\"released-1\"]") {
-                        self.reload.set_sensitive(true);
-                        ("Frame 1 bound", "/tmp/demo-1.png")
-                    } else if title.ends_with("\"refused-2\"]") {
-                        ("Frame 2 refused", "/tmp/demo-2.png")
-                    } else if title.ends_with("\"bind-2\"]") || title.ends_with("\"released-2\"]") {
-                        ("Frame 2 bound", "/tmp/demo-2.png")
+                let (status, path) = if self.refused && title.ends_with("\"remove-1\"]") {
+                    self.reload.set_label("Retry");
+                    self.reload.set_sensitive(true);
+                    ("Frame 1 retired", "/tmp/refusal.png")
+                } else if title.ends_with("\"bind-1\"]")
+                    || title.ends_with("\"released-1\"]")
+                    || title.ends_with("\"observed-1\"]")
+                {
+                    self.reload.set_sensitive(true);
+                    ("Frame 1 bound", "/tmp/demo-1.png")
+                } else if title.ends_with("\"refused-2\"]") {
+                    ("Frame 2 refused", "/tmp/demo-2.png")
+                } else if title.ends_with("\"bind-2\"]")
+                    || title.ends_with("\"released-2\"]")
+                    || title.ends_with("\"observed-2\"]")
+                {
+                    ("Frame 2 bound", "/tmp/demo-2.png")
+                } else {
+                    if title.ends_with("\"pending\"]") {
+                        self.status.set_label("Frame 2 pending");
+                    } else if title.ends_with("\"remove-2\"]") {
+                        self.status.set_label("Frame 2 retired");
+                    } else if title.ends_with("\"refused-2\",\"closed\"]") {
+                        self.status.set_label("Closed after refusal");
                     } else {
-                        if title.ends_with("\"remove-2\"]") {
-                            self.status.set_label("Frame 2 retired");
-                        } else if title.ends_with("\"refused-2\",\"closed\"]") {
-                            self.status.set_label("Closed after refusal");
-                        } else {
-                            eprintln!("unexpected fixture report");
-                            std::process::exit(1);
-                        }
-                        println!("title {title}");
-                        return;
-                    };
+                        eprintln!("unexpected fixture report");
+                        std::process::exit(1);
+                    }
+                    println!("title {title}");
+                    return;
+                };
                 self.status.set_label(status);
                 let window = self.root.clone();
                 let view = self.view.widget().clone();
-                let heading = !title.ends_with("\"refused-2\"]");
+                let heading = !self.refused && !title.ends_with("\"refused-2\"]");
                 let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                // Negative control before each live capture, including refusals.
+                assert!(matches!(
+                    capture(gtk::Snapshot::new(), &window, &view, heading, path),
+                    Ok(false)
+                ));
                 glib::timeout_add_local(Duration::from_millis(100), move || {
-                    match capture(&window, &view, heading, path) {
+                    let snapshot = gtk::Snapshot::new();
+                    gtk::WidgetPaintable::new(Some(&window)).snapshot(
+                        &snapshot,
+                        window.width().into(),
+                        window.height().into(),
+                    );
+                    match capture(snapshot, &window, &view, heading, path) {
                         Ok(_) if std::time::Instant::now() >= deadline => {
                             eprintln!("preview paint deadline expired");
                             std::process::exit(1);
@@ -559,15 +924,36 @@ impl SimpleComponent for Demo {
                 });
             }
             Action::Stop(reason) => {
-                println!("stop {reason}");
+                if let Some(sibling) = &mut self.sibling {
+                    assert!(sibling.reason.replace(reason).is_none());
+                    let session = self.sessions.as_mut().unwrap();
+                    assert_eq!(session.generation, 2);
+                    assert_eq!(session.host.len(), 2);
+                    let held = session.held.take().unwrap();
+                    session.host.inspect(&held).expect("live at stop");
+                    eprintln!("KSESSION pending at stop");
+                    session.host.close(&session.live.take().unwrap()).unwrap();
+                    assert!(session.disconnected.replace(false));
+                    assert_eq!(session.host.reject(held), Err(koodu::Error::Revoked));
+                    assert_eq!(session.host.len(), 1);
+                    eprintln!("KSIBLING release {reason}");
+                    sibling.view.evaluate(c"globalThis.confirmFixture(1)");
+                    return;
+                }
                 if !self.stopping {
                     self.stopping = true;
+                    if let Some(session) = &mut self.sessions {
+                        assert!(session.host.is_empty());
+                        session.host.stop();
+                        eprintln!("KSESSION stopped");
+                    }
                     self.view.stop();
                     self.root.set_child(gtk::Widget::NONE);
                     glib::timeout_add_local_once(Duration::from_millis(250), || {
                         relm4::main_application().quit();
                     });
                 }
+                println!("stop {reason}");
             }
             Action::Invalid => {
                 eprintln!("invalid fixture control sequence");

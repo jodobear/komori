@@ -44,9 +44,25 @@ static void observe(WebKitFrame *frame)
     }
 }
 
-// Passive count on the trusted parent. Never read a payload or retain a port.
+// Parser trial has one fixed parent and at most one live document.
+static WebKitWebPage *fixture_page;
+static gboolean valid_hello;
+
+// No retained port or author-provided identity crosses into the UI process.
 static void message(JSCValue *event, gpointer unused)
 {
+    if (fixture_page) {
+        JSCContext *context = jsc_context_get_current();
+        g_autoptr(JSCValue) validate = jsc_context_evaluate(context,
+            "(e => e.isTrusted && e.origin === 'null' && document.querySelectorAll('iframe').length === 1"
+            " && e.source === document.querySelector('iframe').contentWindow && e.source.length === 0"
+            " && e.data?.type === 'napplet.hello' && Object.keys(e.data).length === 1"
+            " && e.ports.length === 1 && e.ports[0] instanceof MessagePort)", -1);
+        g_autoptr(JSCValue) accepted = jsc_value_function_call(validate, JSC_TYPE_VALUE, event, G_TYPE_NONE);
+        if (valid_hello || !jsc_value_is_boolean(accepted) || !jsc_value_to_boolean(accepted))
+            g_error("invalid fixture handoff");
+        valid_hello = TRUE;
+    }
     g_autoptr(JSCValue) ports = jsc_value_object_get_property(event, "ports");
     g_autoptr(JSCValue) length = jsc_value_object_get_property(ports, "length");
     g_printerr("KFRAME message %d\n", jsc_value_to_int32(length));
@@ -75,6 +91,10 @@ static guint generation;
 
 static void property_read(const char *caller, gpointer id)
 {
+    if (g_str_has_prefix(caller, "phase ")) {
+        g_printerr("KPHASE %s %s\n", (char *)id, caller + 6);
+        return;
+    }
     if (g_str_equal(caller, "watch") || g_str_equal(caller, "namespace")) {
         g_printerr("KFRAME %s %s\n", caller, (char *)id);
         return;
@@ -117,6 +137,13 @@ static char *release_fixture(gint number, gpointer unused)
         return verdict;
     }
     g_printerr("KFRAME gate %" G_GUINT64_FORMAT " %s\n", id, verdict);
+    if (g_str_equal(verdict, "observed")) {
+        if (!fixture_page || !valid_hello)
+            g_error("missing fixture handoff");
+        WebKitUserMessage *notice = webkit_user_message_new(
+            generation == 1 ? "fixture-first" : "fixture-second", NULL);
+        webkit_web_page_send_message_to_view(fixture_page, notice, NULL, NULL, NULL);
+    }
     return verdict;
 }
 
@@ -154,6 +181,16 @@ static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *
         webkit_web_page_get_id(page), webkit_frame_get_id(frame), webkit_frame_is_main_frame(frame));
     g_printerr("KFRAME window %s\n", ids);
     g_object_weak_ref(G_OBJECT(frame), disposed, ids);
+    if (g_file_test("/lab/parser", G_FILE_TEST_EXISTS)) {
+        if (webkit_frame_is_main_frame(frame)) {
+            if (fixture_page)
+                g_error("unexpected parent replacement");
+            fixture_page = page;
+            g_object_add_weak_pointer(G_OBJECT(page), (gpointer *)&fixture_page);
+        } else {
+            valid_hello = FALSE;
+        }
+    }
     if (g_file_test("/lab/first.js", G_FILE_TEST_EXISTS))
         stage_author(frame);
     gboolean binding = g_file_test("/lab/bind.html", G_FILE_TEST_EXISTS);

@@ -4,7 +4,7 @@ import unittest
 import demo
 import frames
 
-from binding import AUTHOR, BINDING, CASES, check
+from binding import AUTHOR, BINDING, CASES, check, sessions, sibling, timing
 
 
 HOST = ["KFRAME init", "KFRAME window 7 10 1"]
@@ -51,6 +51,13 @@ TRIALS = {
     "bind-sibling": (
         "policy open-1 bind-1 open-2 hold invalidate-1 close-1 remove-1 open-3 bind-3 "
         "bind-2 invalidate-3 close-3 remove-3 invalidate-2 close-2 remove-2",
+        HOST + FIRST + ONE + SECOND[:2] + RELEASE +
+        ["KFRAME window 7 13 0", "KFRAME message 1", "KFRAME release 7 13 0"] +
+        SECOND[2:] + END),
+    "bind-progress": (
+        "policy open-1 bind-1 open-2 bind-2 invalidate-1 close-1 remove-1 open-3 bind-3 "
+        "late-discard hold-envelope invalidate-3 close-3 remove-3 fresh-delivery "
+        "already-released invalidate-2 close-2 remove-2",
         HOST + FIRST + ONE + SECOND[:2] + RELEASE +
         ["KFRAME window 7 13 0", "KFRAME message 1", "KFRAME release 7 13 0"] +
         SECOND[2:] + END),
@@ -131,7 +138,7 @@ class BindingTest(unittest.TestCase):
             "author-hint": ("bind-2 no-hint-lock" + refused, "no-hint-lock"),
             "author-partial": ("bind-2 incomplete-frame-lock" + refused, "incomplete-frame-lock"),
         }
-        self.assertEqual(tuple(cases), AUTHOR)
+        self.assertEqual(("author-parser", "author-retry", "author-death", "author-suspend", *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
         for case, (tail, verdict) in cases.items():
@@ -162,6 +169,127 @@ class BindingTest(unittest.TestCase):
                 for replacement in ("KFRAME read 11 " + site, "KFRAME read 12 " + site[:-1]):
                     with self.assertRaises(ValueError):
                         check(case, events, trace[:-3] + [replacement] + trace[-2:])
+
+    def test_fixture_sessions(self):
+        first = ["KSESSION admitted 1", "KNAV start", "KNAV srcdoc", FIRST[0], "KFRAME read 11 module",
+                 "KFRAME gate 11 observed", "KSESSION open 1", "KSESSION expired", "KSESSION disconnect 1"]
+        second = ["KNAV srcdoc", SECOND[0], "KFRAME read 12 module", "KFRAME gate 12 observed",
+                  "KSESSION open 2", "KSESSION stale rejected"]
+        end = ["KSESSION disconnect 2", "KSESSION empty"]
+        release = "KFRAME release 7 12 0"
+        stopped = "KSESSION stopped"
+        for case, tail in [
+            ("author-parser", end + [release, stopped]),
+            ("author-retry", end + [release, stopped]),
+            ("author-death", ["KSESSION pending at stop"] + end + [stopped]),
+            ("author-suspend", ["KSESSION pending at stop"] + end + [stopped, release]),
+        ]:
+            middle = ["KSESSION admitted 2", *RELEASE]
+            if case == "author-retry":
+                middle = ["KSESSION rejected bytes", *RELEASE, "KSESSION refusal captured",
+                          "KSESSION admitted 2"]
+            expected = first + middle + second + tail
+            sessions(case, HOST + expected + END)
+            early = first[:5] + [first[6], first[5]] + first[7:] + middle + second + tail
+            late = first[:-1] + middle + first[-1:] + second + tail
+            for bad in (early, late, *mutations(expected)):
+                with self.assertRaises(ValueError):
+                    sessions(case, bad)
+
+    def test_sibling_progress(self):
+        prefix = HOST + FIRST + [SECOND[0], "KSESSION stale rejected"]
+        opened = [
+            "KSIBLING launch", "KFRAME init", "KNAV sibling", "KFRAME window 8 20 1",
+            "KNAV srcdoc", "KFRAME window 8 21 0", "KFRAME watch 21", "KFRAME namespace 21",
+            "KFRAME message 1", "KPHASE 21 read interactive ready",
+            "KFRAME read 21 module code@about:srcdoc:2375:19 "
+            "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034",
+            "KPHASE 21 DOMContentLoaded", "KPHASE 21 load", "KFRAME gate 21 observed",
+            "KSIBLING bound",
+        ]
+        stop = ["KSESSION pending at stop", "KSESSION disconnect 2"]
+        done = [
+            "KSIBLING refused", "KSIBLING resolved", "KSIBLING pending at stop",
+            "KSIBLING disconnect", "KSESSION empty",
+            "KFRAME release 8 21 0",
+            'KSIBLING closed ["policy","open-1","bind-1","invalidate-1","close-1","remove-1"]',
+            "KSESSION stopped", "KFRAME release 8 20 1",
+        ]
+        for case, fault, reason, tail in [
+            ("author-death", "terminate", "death", []),
+            ("author-suspend", "frozen", "quit", ["KFAULT resume", SECOND[2], *END]),
+        ]:
+            body = opened + ["KFAULT " + fault] + stop + ["KSIBLING release " + reason] + done
+            trace = prefix + body + tail
+            expected = prefix + stop + ["KSESSION empty", "KSESSION stopped"] + tail[1:]
+            self.assertEqual(sibling(case, trace), expected)
+            for index, event in enumerate(body + tail[:1], len(prefix)):
+                bad = trace.copy()
+                bad.pop(index)
+                with self.subTest(event=event), self.assertRaises(ValueError):
+                    sibling(case, bad)
+            for event, destination in [("KSIBLING refused", "KSESSION disconnect 2"),
+                                       ("KSIBLING bound", "KSIBLING resolved")]:
+                bad = trace.copy()
+                bad.remove(event)
+                bad.insert(bad.index(destination), event)
+                with self.assertRaises(ValueError):
+                    sibling(case, bad)
+            if tail:
+                with self.assertRaises(ValueError):
+                    sibling(case, prefix + opened + tail[:1] + body[len(opened):] + tail[1:])
+
+    def test_parser_timing(self):
+        events = ("policy open-1 bind-1 observed-1 invalidate-1 close-1 remove-1 open-2 "
+                  "bind-2 late-discard fresh-delivery already-released observed-2 "
+                  "invalidate-2 close-2 remove-2").split()
+        site = ("module code@about:srcdoc:2375:19 "
+                "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
+        lines = HOST.copy()
+        for frame in (11, 12):
+            lines += [f"KFRAME window 7 {frame} 0", f"KFRAME watch {frame}",
+                      f"KFRAME namespace {frame}", f"KFRAME read {frame} {site}",
+                      "KFRAME message 1", f"KFRAME gate {frame} observed",
+                      f"KFRAME release 7 {frame} 0"]
+        lines += END
+        check("author-parser", events, lines)
+        pending = events[:-3] + ["pending"]
+        check("author-death", pending, lines[:-2])
+        check("author-suspend", pending, lines)
+        for case, trace in (("author-death", lines), ("author-suspend", lines[:-2])):
+            with self.assertRaises(ValueError):
+                check(case, pending, trace)
+        for case in ("author-parser", "author-ready"):
+            trace = HOST.copy()
+            for frame in (11, 12):
+                trace.append(f"KFRAME window 7 {frame} 0")
+                load = [f"KPHASE {frame} DOMContentLoaded", f"KPHASE {frame} load"]
+                read = f"KFRAME read {frame} {site}"
+                if case == "author-parser":
+                    trace += [f"KPHASE {frame} read interactive ready", read, *load,
+                              f"KFRAME gate {frame} observed"]
+                else:
+                    trace += [*load, f"KFRAME gate {frame} released",
+                              f"KPHASE {frame} read complete ready", read]
+            timing(case, trace)
+            for other in {"author-ready", "author-parser"} - {case}:
+                with self.assertRaises(ValueError):
+                    timing(other, trace)
+            for index, item in enumerate(trace):
+                if item.startswith("KPHASE"):
+                    for change in ([], [item, item], [item + " "], [None]):
+                        with self.assertRaises(ValueError):
+                            timing(case, trace[:index] + change + trace[index+1:])
+                if item.startswith("KFRAME read") or item.endswith(" load"):
+                    reordered = trace.copy()
+                    reordered[index - 1], reordered[index] = item, trace[index - 1]
+                    with self.assertRaises(ValueError):
+                        timing(case, reordered)
+        for index, item in enumerate(lines):
+            if item.startswith("KFRAME read"):
+                for replacement in ([], [item, item], [item[:-1]], [item.replace(" 11 ", " 13 ").replace(" 12 ", " 13 ")]):
+                    with self.assertRaises(ValueError):
+                        check("author-parser", events, lines[:index] + replacement + lines[index+1:])
 
     def test_foreign_after_binding(self):
         events, lines = TRIALS["bind-foreign"]
@@ -205,6 +333,19 @@ class BindingTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     demo.check_labels(labels + wrong, 2, expected)
 
+    def test_rejected_reload(self):
+        fields = ["Reload refused", "HTML differs from the signed hash", "No bound document",
+                  "No grant", "Frame 1 retired", "Retry", "Close"]
+        message = " ".join(fields)
+        demo.check_labels(message, None, [])
+        for field in fields:
+            with self.assertRaises(ValueError):
+                demo.check_labels(message.replace(field, ""), None, [])
+        for stale in ("Verified fixture", "Publisher", "napplet-web", "SHA-256",
+                      "4163", "Conformant napplet fixture"):
+            with self.assertRaises(ValueError):
+                demo.check_labels(message + " " + stale, None, [])
+
     def test_child_revocation(self):
         clean, single = TRIALS["bind-clean-release"]
         for phase in ("hello", "load", "port", "release"):
@@ -240,6 +381,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 8 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 12 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")

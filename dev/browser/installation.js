@@ -1,6 +1,6 @@
 // Compare function identity as well as descriptor flags. A failed install
 // may leave a read-only original in place. Capture before Kehto runs.
-function installation() {
+function installation(scripts = 1) {
     const descriptor = Object.getOwnPropertyDescriptor;
     function watch(proto, key, field = 'value') {
         const original = descriptor(proto, key)?.[field];
@@ -33,7 +33,7 @@ function installation() {
         if (location.href !== 'about:srcdoc' || parent !== top) return 'wrong-window';
         if (!window.napplet) return 'no-bootstrap';
         const meta = document.head.firstElementChild;
-        if (document.scripts.length !== 1 || window.length || Reflect.ownKeys(window.napplet).length
+        if (document.scripts.length !== scripts || window.length || Reflect.ownKeys(window.napplet).length
             || 'nostr' in window || window.RTCPeerConnection !== undefined
             || meta.httpEquiv !== 'Content-Security-Policy' || !meta.content.includes("connect-src 'none'")
             || !meta.content.includes("require-trusted-types-for 'script'") || !window.trustedTypes?.defaultPolicy) {
