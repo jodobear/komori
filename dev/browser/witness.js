@@ -2,6 +2,15 @@
 // before any author code and forward the exact value of every property read.
 // No property or extra domain appears on the namespace.
 (report => {
+    // Without a bootstrap there is no Proxy. Also catch author entry before
+    // installation. The prelude itself reads this property as a classic script.
+    Object.defineProperty(window, 'napplet', {
+        configurable: true,
+        get() {
+            if (!document.currentScript) report('before-bootstrap');
+            return undefined;
+        }
+    });
     const original = Proxy;
     window.Proxy = new original(original, {
         construct(target, [namespace, handler]) {

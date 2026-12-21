@@ -17,6 +17,15 @@
         if (document.cookie !== '') return 'inherited-cookie';
         document.cookie = 'author=unexpected; Path=/';
         if (document.cookie !== '') return 'writable-cookie';
+        try {
+            document.createElement('iframe');
+            return 'factory-unlocked';
+        } catch (error) {
+            if (!(error instanceof TypeError) ||
+                error.message !== 'kehto: napplets may not create nested browsing contexts') {
+                return 'unknown-factory';
+            }
+        }
         const script = document.createElement('script');
         script.type = __TYPE__;
         script.textContent = __MODULE__;

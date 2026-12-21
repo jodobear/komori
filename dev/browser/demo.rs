@@ -53,7 +53,7 @@ fn main() -> io::Result<()> {
 
 mod webkit {
     use super::*;
-    use glib::translate::{from_glib, from_glib_full, from_glib_none};
+    use glib::translate::{ToGlibPtr, from_glib, from_glib_full, from_glib_none};
     use std::ffi::{c_char, c_void};
     use std::ptr::{null, null_mut};
 
@@ -71,6 +71,10 @@ mod webkit {
         fn webkit_network_session_new_ephemeral() -> *mut glib::gobject_ffi::GObject;
         fn webkit_web_view_get_type() -> glib::ffi::GType;
         fn webkit_web_view_get_settings(view: Ptr) -> *mut glib::gobject_ffi::GObject;
+        fn webkit_policy_decision_ignore(decision: Ptr);
+        fn webkit_navigation_policy_decision_get_navigation_action(decision: Ptr) -> Ptr;
+        fn webkit_navigation_action_get_request(action: Ptr) -> Ptr;
+        fn webkit_uri_request_get_uri(request: Ptr) -> *const c_char;
         fn webkit_permission_request_deny(request: Ptr);
         fn webkit_web_view_load_uri(view: Ptr, uri: *const c_char);
         fn webkit_web_view_stop_loading(view: Ptr);
@@ -121,6 +125,9 @@ mod webkit {
                 unsafe { webkit_permission_request_deny(request.as_ptr().cast()) };
                 Some(true.to_value())
             });
+            if env::var("CASE").as_deref() != Ok("bind-demo") {
+                result.restrict_navigation();
+            }
             let input = sender.clone();
             result
                 .0
@@ -139,6 +146,55 @@ mod webkit {
                     }
                 });
             result
+        }
+
+        fn restrict_navigation(&self) {
+            let started = std::cell::Cell::new(false);
+            self.0.connect_local("decide-policy", false, move |args| {
+                let decision = args[1].get::<glib::Object>().expect("WebKitPolicyDecision");
+                // SAFETY: decide-policy supplies a WebKitPolicyDecisionType.
+                // Only NAVIGATION_ACTION (0) exposes the request used here.
+                // WebKit lends all pointers for the duration of the signal.
+                let allow = unsafe {
+                    match glib::gobject_ffi::g_value_get_enum(args[2].to_glib_none().0) {
+                        2 => return Some(false.to_value()), // RESPONSE, default handling
+                        0 => {
+                            let action = webkit_navigation_policy_decision_get_navigation_action(
+                                decision.as_ptr().cast(),
+                            );
+                            let request = webkit_navigation_action_get_request(action);
+                            let uri = webkit_uri_request_get_uri(request);
+                            match std::ffi::CStr::from_ptr(uri).to_bytes() {
+                                b"http://127.0.0.1:38765/start" if !started.replace(true) => {
+                                    eprintln!("KNAV start");
+                                    true
+                                }
+                                b"about:srcdoc" if started.get() => {
+                                    eprintln!("KNAV srcdoc");
+                                    true
+                                }
+                                b"http://127.0.0.1:38765/forbidden-navigation" => {
+                                    eprintln!("KNAV refused");
+                                    false
+                                }
+                                _ => {
+                                    eprintln!("KNAV unexpected");
+                                    false
+                                }
+                            }
+                        }
+                        _ => {
+                            eprintln!("KNAV new-window");
+                            false
+                        }
+                    }
+                };
+                if !allow {
+                    // SAFETY: the decision belongs to this signal invocation.
+                    unsafe { webkit_policy_decision_ignore(decision.as_ptr().cast()) };
+                }
+                Some((!allow).to_value())
+            });
         }
 
         pub(super) fn widget(&self) -> &gtk::Widget {

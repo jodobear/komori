@@ -274,7 +274,10 @@ if (scenario === 'bind-foreign') {
 }
 if (scenario === 'bind-demo' || author) {
     if (!sessions.has(first)) throw Error('initial launch refused');
-    if (author) events.push('released-1');
+    if (author) {
+        events.push('released-1');
+        location.assign('/forbidden-navigation');
+    }
     const stale = defer(first);
     let active = first;
     document.title = JSON.stringify(events);
