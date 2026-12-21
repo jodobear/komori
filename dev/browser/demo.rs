@@ -341,7 +341,9 @@ fn has_ink(pixels: &[u8], stride: usize, bounds: &gtk::graphene::Rect) -> bool {
         .take(bottom)
         .skip(top)
         .any(|row| {
-            row.chunks_exact(4)
+            row.as_chunks::<4>()
+                .0
+                .iter()
                 .take(right)
                 .skip(left)
                 .any(|bgra| bgra[3] == 255 && bgra[..3].iter().all(|channel| *channel < 64))
