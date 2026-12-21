@@ -36,6 +36,16 @@ async function probe() {
     // Reopen after transaction completion. Never send the write argument as proof.
     const stored = await access();
     await fetch('/after/' + stored);
+
+    const cache = await caches.open('lab');
+    const earlier = await cache.match('/key');
+    const before = earlier ? await earlier.text() : 'absent';
+    const fresh = await fetch('/cache-before/' + before);
+    if (!fresh.ok) throw Error('missing cache marker');
+    await cache.put('/key', fresh);
+    const reopened = await caches.open('lab');
+    const recovered = await reopened.match('/key');
+    await fetch('/cache-after/' + await recovered.text());
 }
 
 probe().catch(() => fetch('/error')).finally(() => fetch('/pending'));
