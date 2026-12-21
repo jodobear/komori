@@ -215,7 +215,11 @@ signals through the fixed control pipe. Close retires the live binding before
 the two shutdown requests. The signed input goes through normal pinned
 preparation, separate from the staged diagnostic trials.
 
-Review both GTK snapshots. [The checker](demo.py) uses OCR for fixture,
+A fixed delay once captured the toolbar above an empty preview. The client
+now waits up to three seconds for dark pixels inside the WebKit widget, or
+their absence after refusal. This only selects a capture for the fixed
+black-on-white fixture. Review both GTK snapshots. [The checker](demo.py)
+uses OCR for fixture,
 status and control labels and checks the exact title sequences. The
 supervisor checks focus and records two samples of GTK PID, resident KiB and
 open descriptors. Those samples exclude helpers. Neither GTK snapshots nor

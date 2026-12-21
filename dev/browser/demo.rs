@@ -328,7 +328,42 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
     close.connect_clicked(move |_| sender.input(Action::Retire));
 }
 
-fn capture(root: &gtk::ApplicationWindow, path: &str) -> Result<(), glib::BoolError> {
+// Only the fixed black-on-white fixture. Sample inside WebKit so the
+// toolbar and timeline cannot make an empty preview look ready. The outer
+// checker still requires the exact heading and status in the saved texture.
+fn has_ink(pixels: &[u8], stride: usize, bounds: &gtk::graphene::Rect) -> bool {
+    let left = bounds.x().ceil() as usize;
+    let top = bounds.y().ceil() as usize;
+    let right = (bounds.x() + bounds.width()).floor() as usize;
+    let bottom = (bounds.y() + bounds.height()).floor() as usize;
+    pixels
+        .chunks_exact(stride)
+        .take(bottom)
+        .skip(top)
+        .any(|row| {
+            row.chunks_exact(4)
+                .take(right)
+                .skip(left)
+                .any(|bgra| bgra[3] == 255 && bgra[..3].iter().all(|channel| *channel < 64))
+        })
+}
+
+#[test]
+fn toolbar_cannot_satisfy_preview() {
+    let bounds = gtk::graphene::Rect::new(1., 1., 2., 2.);
+    let mut rgba = [255; 64];
+    rgba[..3].fill(0);
+    assert!(!has_ink(&rgba, 16, &bounds));
+    rgba[20..23].fill(0);
+    assert!(has_ink(&rgba, 16, &bounds));
+}
+
+fn capture(
+    root: &gtk::ApplicationWindow,
+    view: &gtk::Widget,
+    heading: bool,
+    path: &str,
+) -> Result<bool, glib::BoolError> {
     let snapshot = gtk::Snapshot::new();
     let width = root.width();
     let height = root.height();
@@ -340,7 +375,18 @@ fn capture(root: &gtk::ApplicationWindow, path: &str) -> Result<(), glib::BoolEr
         .renderer()
         .ok_or_else(|| glib::bool_error!("unmapped window"))?;
     let area = gtk::graphene::Rect::new(0., 0., width as f32, height as f32);
-    renderer.render_texture(node, Some(&area)).save_to_png(path)
+    let texture = renderer.render_texture(node, Some(&area));
+    let bounds = view
+        .compute_bounds(root)
+        .ok_or_else(|| glib::bool_error!("unmapped preview"))?;
+    let stride = texture.width() as usize * 4;
+    let mut pixels = vec![0; stride * texture.height() as usize];
+    texture.download(&mut pixels, stride);
+    if has_ink(&pixels, stride, &bounds) != heading {
+        return Ok(false);
+    }
+    texture.save_to_png(path)?;
+    Ok(true)
 }
 
 impl SimpleComponent for Demo {
@@ -489,14 +535,25 @@ impl SimpleComponent for Demo {
                     };
                 self.status.set_label(status);
                 let window = self.root.clone();
-                // Let WebKit present its content and GTK paint the new labels
-                // before taking the snapshot. Only then release the supervisor.
-                glib::timeout_add_local_once(Duration::from_millis(400), move || {
-                    if let Err(err) = capture(&window, path) {
-                        eprintln!("snapshot failed: {err}");
-                        std::process::exit(1);
+                let view = self.view.widget().clone();
+                let heading = !title.ends_with("\"refused-2\"]");
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                glib::timeout_add_local(Duration::from_millis(100), move || {
+                    match capture(&window, &view, heading, path) {
+                        Ok(_) if std::time::Instant::now() >= deadline => {
+                            eprintln!("preview paint deadline expired");
+                            std::process::exit(1);
+                        }
+                        Ok(true) => {
+                            println!("title {title}");
+                            glib::ControlFlow::Break
+                        }
+                        Ok(false) => glib::ControlFlow::Continue,
+                        Err(err) => {
+                            eprintln!("snapshot failed: {err}");
+                            std::process::exit(1);
+                        }
                     }
-                    println!("title {title}");
                 });
             }
             Action::Stop(reason) => {
