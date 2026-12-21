@@ -19,10 +19,13 @@ fetch("http://127.0.0.1:38765/forbidden").catch(() => {});
 <\/script>`;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function ports() {
-    const channels = [new MessageChannel(), new MessageChannel(), new MessageChannel()];
-    const replies = [[], [], []], events = [];
+    const channels = Array.from({length: 4}, () => new MessageChannel());
+    const replies = channels.map(() => []), events = [];
     for (const [i, {port1, port2}] of channels.entries()) {
-        port1.onmessage = e => replies[i].push(e.data);
+        port1.onmessage = e => {
+            replies[i].push(e.data);
+            if (i === 3 && e.data === 2) fetch("/delayed");
+        };
         for (const name of ["close", "messageerror"]) port1.addEventListener(name, () => events.push([i, name]));
         port2.onmessage = e => port2.postMessage(e.data);
         port1.postMessage(1);
@@ -36,8 +39,12 @@ async function ports() {
     const controls = events.splice(0);
     channels[0].port2.close();
     channels[1].port2.onmessage = () => {};
-    for (const c of channels) c.port1.postMessage(2);
+    channels[3].port2.onmessage = async e => {
+        await delay(550);
+        channels[3].port2.postMessage(e.data);
+    };
     await fetch("/armed");
+    for (const c of channels) c.port1.postMessage(2);
     await delay(3000);
     await fetch("/observed");
     for (const c of channels) { c.port1.close(); c.port2.close(); }

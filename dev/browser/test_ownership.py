@@ -23,7 +23,7 @@ class OwnerTest(unittest.TestCase):
         loss = copy.deepcopy(record)
         loss["owner"]["reaped"][0][1] = 143
         check("bind-death", loss)
-        for rows in ([[16, 0]], [[170, 0]]):
+        for rows in ([[16, 0]], [[170, 0]], [[14, 143], [15, 0]]):
             with self.assertRaises(ValueError):
                 check("bind-death", dict(loss, owner=dict(loss["owner"], reaped=rows)))
         wrong = copy.deepcopy(loss)

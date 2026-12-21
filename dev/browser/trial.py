@@ -227,7 +227,7 @@ def check(case, record):
     if (
         set(timeline) != {"pending", "stop", "disconnect"}
         or any(type(t) is not int for t in timeline.values())
-        or (times and times[1] >= timeline["pending"])
+        or (times and times[-1] >= timeline["pending"])
         or not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"]
     ):
         raise ValueError("work did not span first stop")
@@ -264,17 +264,19 @@ def check_lab(case, record, hits, times):
     ports = None
     if case == "ports":
         ports = {
-            "replies": [[1], [1], [1, 2]],
+            "replies": [[1], [1], [1, 2], [1, 2]],
             "events": [],
             "controls": [
-                [i, event] for i in range(3) for event in ("close", "messageerror")
+                [i, event] for i in range(4) for event in ("close", "messageerror")
             ],
         }
-        hits.extend([["/armed", "control=1"], ["/observed", "control=1"]])
+        hits.extend([[path, "control=1"] for path in ("/armed", "/delayed", "/observed")])
         if (
-            len(times) != 2
+            len(times) != 3
             or any(type(t) is not int or t <= 0 for t in times)
-            or times[1] - times[0] < 3_000_000_000
+            or times[1] - times[0] < 500_000_000
+            or times[1] >= times[2]
+            or times[2] - times[0] < 3_000_000_000
         ):
             raise ValueError("incomplete port observation interval")
     elif times != []:
@@ -354,10 +356,12 @@ def challenge(record):
             "timeline",
             dict(record["timeline"], disconnect=record["timeline"]["stop"] - 1),
         ),
-        ("port_times", [10, 80_000_010]),
+        ("port_times", [10, 500_000_010, 600_000_010]),
+        ("port_times", [10, 80_000_010, 3_000_000_010]),
+        ("port_times", [10, 4_000_000_010, 3_000_000_010]),
         (
             "port_times",
-            [record["timeline"]["disconnect"] + n for n in (1, 4_000_000_000)],
+            [record["timeline"]["disconnect"] + n for n in (1, 600_000_000, 4_000_000_000)],
         ),
         (
             "observed",
@@ -382,7 +386,7 @@ def challenge(record):
     else:
         raise AssertionError("missing listener controls")
     check("ports", record)
-    print("12 altered records rejected, intact port trial restored")
+    print("14 altered records rejected, intact port trial restored")
 
 
 if __name__ == "__main__":

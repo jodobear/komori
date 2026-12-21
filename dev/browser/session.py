@@ -46,7 +46,7 @@ disconnected = threading.Event()
 
 class Witness(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path in ("/armed", "/observed"):
+        if self.path in ("/armed", "/delayed", "/observed"):
             port_times.append(time.monotonic_ns())
         hits.append([self.path, self.headers.get("Cookie")])
         if self.path == "/pending":

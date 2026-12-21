@@ -34,9 +34,9 @@ def check(case, record):
                           and stop < owner["resumed"] < owner["exited"]):
         raise ValueError("deadline outside suspension")
 
-    seen = {pid, record["client"], record.get("kwin")}
+    seen = {pid, record["client"], record["renderer"], record.get("kwin")}
     parent = owner["parent"]
-    if parent in seen or parent == record["renderer"]:
+    if parent in seen:
         raise ValueError("unexpected renderer parent")
     if type(owner["reaped"]) is not list or not owner["reaped"]:
         raise ValueError("missing helper exits")
