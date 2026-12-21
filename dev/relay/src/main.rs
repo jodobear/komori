@@ -1,6 +1,9 @@
 //! Local SDK trial. The listener checks real NIP-01 traffic independently of the client report.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "gtk")]
+mod window;
+
 use applecider::{
     Event, Filter,
     client::{FetchEnd, fetch_into},
@@ -47,19 +50,23 @@ enum Case {
 
 async fn receive(ws: &mut Socket) -> Value {
     let msg = ws.next().await.unwrap().unwrap();
-    assert!(msg.is_text());
+    assert!(msg.is_text(), "expected NIP-01 text, got {msg:?}");
     let frame = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+    #[cfg(feature = "gtk")]
+    println!("wire {}", gtk::glib::monotonic_time());
     println!("peer observed {frame}");
     frame
 }
 
 async fn peer(
-    listener: TcpListener,
+    listener: &TcpListener,
     case: Case,
     ready: oneshot::Sender<()>,
     revoked: Option<&std::cell::Cell<bool>>,
 ) -> Socket {
     let (tcp, _) = listener.accept().await.unwrap();
+    #[cfg(feature = "gtk")]
+    println!("accept {}", gtk::glib::monotonic_time());
     let mut ws = accept_async(tcp).await.unwrap();
     let req = receive(&mut ws).await;
     let id = req[1].as_str().unwrap();
@@ -236,7 +243,7 @@ async fn finite(
     let (tx, _rx) = oneshot::channel();
     let approved = target(host, &op, addr).unwrap();
     let (ws, outcome) = tokio::join!(
-        peer(listener, case, tx, None),
+        peer(&listener, case, tx, None),
         read(pool, approved, case, pending())
     );
     match outcome {
@@ -291,7 +298,7 @@ async fn cancellation(
         .unwrap();
     let approved = target(host, &op, addr).unwrap();
     let (a, outcome, b) = tokio::join!(
-        peer(listener, Case::Cancel, ready, Some(&revoked)),
+        peer(&listener, Case::Cancel, ready, Some(&revoked)),
         read(pool, approved, Case::Cancel, async {
             cancelled.await.unwrap()
         }),
@@ -328,7 +335,11 @@ async fn disconnected(mut ws: Socket) {
     println!("peer observed TCP EOF");
 }
 
-#[tokio::main(flavor = "current_thread")]
+#[cfg_attr(not(feature = "gtk"), tokio::main(flavor = "current_thread"))]
+#[cfg_attr(
+    feature = "gtk",
+    tokio::main(flavor = "multi_thread", worker_threads = 1)
+)]
 async fn main() {
     let devices = std::fs::read_to_string("/proc/net/dev").unwrap();
     assert_eq!(
@@ -340,6 +351,10 @@ async fn main() {
         ["lo"],
         "isolated loopback required"
     );
+    #[cfg(feature = "gtk")]
+    if let Some(mode) = std::env::args().nth(1) {
+        return window::run(&mode).await;
+    }
     let denied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     denied.set_nonblocking(true).unwrap();
     let (pool, driver) = WebSocketPool::new(WebSocketRelayFactory, PoolConfig::default()).unwrap();

@@ -49,3 +49,33 @@ timeout and check the hook on both sides of denial. An early timeout
 also fires the hook and cannot count as explicit cancellation. Require
 the registered hook to cancel the SDK read and observe CLOSE. Require no
 retired profile, no surviving document and no ambient approval.
+
+## GTK grant trial
+
+Run `dev/relay/check --gtk` with cached GTK dependencies, GTK 4.12+,
+Bubblewrap, virtual KWin, D-Bus and system Python with dbus and PyGObject.
+Each run gets a private display, bus, home and loopback namespace.
+Separate processes check the exact REQ, matching CLOSE, TCP EOF and exit.
+The supervisor verifies window ownership and focus before sending input.
+
+- Expire A's one-second grant while GTK repeatedly verifies B's signed
+  response. Require cancellation inside the GLib timer, further successful
+  verification after A's CLOSE and delivery from B's original source.
+  Disable the timer once. The later scope check still cancels A but fails
+  the timer criterion.
+- Suspend a silent request through a GTK button signal. Inject a signed
+  callback locally before suspension. After fresh approval, reject the old
+  decision, operation, grant and callback. Require a new connection and
+  delivery from the same source.
+- Close that window with another read pending. Exercise scripted quit
+  and SIGINT in separate processes. Require cancellation before disconnect,
+  repeated stop, joined drivers and no remaining child.
+
+Immediate pool shutdown raced the queued NIP-01 CLOSE in the first trial.
+The SDK attempts CLOSE on drop without waiting for a flush. The supervisor
+therefore releases pool shutdown only after the peer observes CLOSE. This
+barrier belongs to the lab. Real relays need not acknowledge cancellation.
+
+This trusted test owner has no web input. It exercises a verification burst
+across expiry. It cannot date expiry inside one verification or establish
+production controls, physical input, OS sleep or crash recovery.
