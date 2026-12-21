@@ -202,6 +202,8 @@ def check(case, record):
     if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != 3:
         raise ValueError("ambiguous process")
     hits = [["/start", None], ["/control", "control=1"]]
+    if case in ("bind-child-load", "bind-child-hello"):
+        hits.extend([["/barrier", None], ["/resume", "control=1"]])
     times = record["port_times"]
     bound = case in binding.CASES
     if bound or case in containment.CASES:

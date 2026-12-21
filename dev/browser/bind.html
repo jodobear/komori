@@ -1,6 +1,10 @@
 <!doctype html>
 <head>
 <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'">
+<style>
+html, body { height: 100%; margin: 0 }
+iframe { display: block; width: 100%; height: 100%; border: 0 }
+</style>
 </head>
 <body>
 <script type="module">
@@ -52,15 +56,49 @@ function retire(slot, rejected = []) {
     if (!slot.frame.isConnected) events.push('remove-' + slot.id);
 }
 
+// Any ambiguous sample retires the slot. The test peer may deliberately
+// expose a real, persistent child. Sampling never proves prevention.
+function current(slot, phase, ports = []) {
+    if (!sessions.has(slot)) {
+        reject(ports);
+        return false;
+    }
+    try {
+        if (slot.frame.isConnected && slot.frame.contentWindow?.length === 0) return true;
+    } catch {
+        // An inaccessible window supplies no evidence of isolation.
+    }
+    events.push('child-' + phase);
+    retire(slot, ports);
+    if (held === slot) held = null;
+    return false;
+}
+
+function deliver(slot) {
+    events.push(current(slot, 'release') && slot.port ? 'fresh-delivery' : 'late-discard');
+}
+
 function bind(slot) {
     if (!sessions.has(slot)) {
         events.push('stale');
         return;
     }
+    if (!current(slot, 'bind')) return;
     slot.port = slot.pending;
     slot.pending = null;
     labels.set(slot.port, 'close-' + slot.id);
-    slot.port.onmessage = slot.port.onmessageerror = () => {
+    slot.port.onmessage = event => {
+        if (!current(slot, 'port', event.ports)) return;
+        if (slot.testPeer && event.data === 'defer' && !slot.deferred && !event.ports.length) {
+            slot.deferred = () => deliver(slot);
+            events.push('hold-envelope');
+            return;
+        }
+        reject(event.ports);
+        events.push('unexpected traffic');
+        retire(slot);
+    };
+    slot.port.onmessageerror = () => {
         events.push('unexpected traffic');
         retire(slot);
     };
@@ -72,6 +110,8 @@ function receive(event) {
     if (!slot) {
         events.push('foreign');
         reject(event.ports);
+    } else if (!current(slot, 'hello', event.ports)) {
+        return;
     } else if (slot.received) {
         events.push('duplicate');
         retire(slot, event.ports);
@@ -110,11 +150,33 @@ function peer(mode) {
     if (mode.endsWith('-duplicate')) send(1);
 }
 
+// The lab peer has no bootstrap or domain. The second document always
+// uses the original prepared fixture. No peer controls a host decision.
+const recovery = scenario.startsWith('bind-child-');
+const checkpoint = recovery || scenario === 'bind-clean-release';
+
+function testPeer(mode) {
+    const child = () => document.body.append(document.createElement('iframe'));
+    const channel = new MessageChannel();
+    if (mode === 'bind-child-hello') child();
+    channel.port1.onmessage = event => {
+        if (event.data === 'defer') channel.port1.postMessage('defer');
+        if (event.data === 'child') child();
+        if (event.data === 'port') {
+            child();
+            channel.port1.postMessage('sample');
+        }
+    };
+    parent.postMessage({type: 'napplet.hello'}, '*', [channel.port2]);
+}
+
 async function open(hold = false) {
     const frame = document.createElement('iframe');
     const slot = {id: ++generation, frame, hold, loads: 0};
+    slot.testPeer = checkpoint && slot.id === 1;
     frame.sandbox = 'allow-scripts';
     frame.onload = () => {
+        if (!current(slot, 'load')) return;
         if (++slot.loads > 1) {
             events.push('second load');
             retire(slot);
@@ -123,11 +185,27 @@ async function open(hold = false) {
     frame.srcdoc = synthetic
         ? '<script>(' + peer + ')(' + JSON.stringify(scenario) + ')<\/script>'
         : prepared;
+    if (slot.testPeer) {
+        // The fixed image blocks load until the host has sampled hello.
+        const barrier = ['bind-child-hello', 'bind-child-load'].includes(scenario)
+            ? '<img src="/barrier">' : '';
+        frame.srcdoc = '<body>' + barrier + '<script>(' + testPeer + ')('
+            + JSON.stringify(scenario) + ')<\/script>';
+    }
     document.body.append(frame);
     // Resolve the sender at handoff. Reading contentWindow here initializes a blank window.
     sessions.add(slot);
     events.push('open-' + slot.id);
-    if (scenario === 'bind-missing') {
+    if (slot.testPeer && scenario === 'bind-child-hello') {
+        await until(() => !sessions.has(slot));
+        await fetch('/resume');
+    } else if (slot.testPeer && scenario === 'bind-child-load') {
+        await until(() => slot.port);
+        slot.port.postMessage('child');
+        await until(() => frame.contentWindow.length === 1);
+        await fetch('/resume');
+        await until(() => !sessions.has(slot));
+    } else if (scenario === 'bind-missing') {
         await until(() => slot.loads === 1);
         await wait(300);
         if (!slot.port) {
@@ -165,7 +243,47 @@ if (scenario === 'bind-foreign') {
     await until(() => events.includes('foreign'));
     other.remove();
 }
-if (scenario === 'bind-death' || scenario === 'bind-suspend') {
+if (scenario === 'bind-demo') {
+    let active = first;
+    document.title = JSON.stringify(events);
+    await new Promise(resolve => {
+        globalThis.reloadFixture = async () => {
+            delete globalThis.reloadFixture;
+            retire(active);
+            active = await open();
+            document.title = JSON.stringify(events);
+            globalThis.retireFixture = () => {
+                delete globalThis.retireFixture;
+                retire(active);
+                resolve();
+            };
+        };
+    });
+    removeEventListener('message', receive);
+} else if (checkpoint) {
+    if (sessions.has(first)) {
+        events.push('load-1');
+        if (scenario === 'bind-child-port') {
+            first.port.postMessage('port');
+            await until(() => !sessions.has(first));
+        } else {
+            first.port.postMessage('defer');
+            await until(() => first.deferred);
+            if (recovery) {
+                first.port.postMessage('child');
+                await until(() => first.frame.contentWindow.length === 1);
+            }
+            first.deferred();
+            if (sessions.has(first)) retire(first);
+        }
+    }
+    if (recovery) {
+        const next = await open();
+        deliver(next);
+        retire(next);
+    }
+    removeEventListener('message', receive);
+} else if (scenario === 'bind-death' || scenario === 'bind-suspend') {
     events.push('pending');
 } else {
     const sibling = scenario === 'bind-sibling' ? await open(true) : null;
@@ -173,7 +291,7 @@ if (scenario === 'bind-death' || scenario === 'bind-suspend') {
     const delivery = slot => {
         const gate = Promise.withResolvers();
         const done = gate.promise.then(() => {
-            events.push(sessions.has(slot) && slot.port ? 'fresh-delivery' : 'late-discard');
+            deliver(slot);
         });
         return () => { gate.resolve(); return done; };
     };

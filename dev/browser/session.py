@@ -40,6 +40,7 @@ else:
     ).encode()
 hits, port_times = [], []
 timeline = {}
+barrier = threading.Event()
 pending = threading.Event()
 disconnected = threading.Event()
 
@@ -49,6 +50,11 @@ class Witness(http.server.BaseHTTPRequestHandler):
         if self.path in ("/armed", "/delayed", "/observed"):
             port_times.append(time.monotonic_ns())
         hits.append([self.path, self.headers.get("Cookie")])
+        if self.path == "/barrier":
+            if not barrier.wait(6):
+                raise ValueError("unreleased load barrier")
+        if self.path == "/resume":
+            barrier.set()
         if self.path == "/pending":
             timeline["pending"] = time.monotonic_ns()
             pending.set()
