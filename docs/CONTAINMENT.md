@@ -1,6 +1,6 @@
 # Offline launch assurance
 
-C0 through C7 cover controlled experiments only. Keep the [inspector](../desktop/)
+C0 through C8 cover controlled experiments only. Keep the [inspector](../desktop/)
 unable to run author code. The [launch requirements](PROTOCOL.md#first-launch-profile)
 apply even if the development host or author requests fewer checks.
 
@@ -291,3 +291,28 @@ navigation, external effects and bounded cleanup. Keep detecting observed
 children even where prevention should already apply. Refuse uncertain
 coverage. Any change to accepted artifacts or the no-child rule needs an
 explicit product decision.
+
+## C8 decision
+
+**Keep general execution disabled.** The [author trial](../dev/browser/README.md#offline-author-trial)
+combines the C7 controls on WebKitGTK 2.54.3 for one locally signed
+[napplet/web fixture](../dev/admission/). The lab inlined the independent
+module before signing. This cannot qualify a
+third-party release or change the allowed artifact contract.
+
+| C6 question | Observation and limit |
+|---|---|
+| Installation and binding | The verified input stays separate. Only Kehto's bootstrap parses as executable code. After load and one authenticated hello the fixed parent can consume the current frame's gate once. A missing bootstrap times out. Either missing lock group or a locked original method refuses even with a valid transfer. These checks cover selected methods in this document. |
+| Execution | JavaScriptCore reports the module caller at the conditional storage lookup. The extension checks the script text at that read. The inert control has the same heading and handoff with zero reads. The empty namespace short-circuits the fixture's only conditional. Dynamic insertion after load changes scheduling. This module has no timing dependency. No claim about other modules, completion after arbitrary instructions or an uninstrumented engine. |
+| Children and navigation | The installed factory throws before it returns an iframe. The parent keeps C7's live child checks. Another native window fails the run. GTK refuses a parent navigation and the server sees no corresponding request. The initial document and both srcdocs load. Neither decision signals nor window notifications establish a universal veto before allocation. Keep the transient counterexample. |
+| Storage and external effects | The parent starts with empty local and session storage and can write both. Child writes throw SecurityError. Child cookie reads stay empty after a write. A connect-src violation precedes release. The server sees only the allowed requests and original control cookie. The private network allows loopback only. This misses persistence across real profiles, other stores, non-HTTP traffic, filesystem, devices and native effects. |
+| Replacement and teardown | Invalidation, port close and removal precede a fresh frame. One held local callback fails after reload. Two attempts on fresh work deliver once. Failed reload leaves no live slot. GTK and renderer resource samples, native wrapper releases, disconnect and owner reaping cover a bounded run. No NAP calls, memory ceiling, full listener count or combined loss and suspension claim. |
+
+### Remaining acceptance
+
+Before widening execution, establish a supported pre-creation check for
+every allowed child path and prove it still holds during document replacement.
+Require trusted installation and execution evidence for the supported script
+semantics. Keep the [C1 inventory](#c1-coverage-inventory) open for all
+unobserved effects, resource bounds and cleanup during loss or suspension.
+Keep the inspector read-only until those checks pass.

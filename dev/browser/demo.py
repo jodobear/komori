@@ -1,4 +1,5 @@
 """Build and observe the isolated GTK demo. No desktop dependency changes."""
+import binding
 import base64
 import json
 import os
@@ -37,19 +38,18 @@ def build(root):
     return binary.read_bytes()
 
 
-def resources(record):
-    samples = record.get("gtk_samples")
+def resources(record, process="client", field="gtk_samples"):
+    samples = record.get(field)
     if not isinstance(samples, list) or len(samples) != 2:
-        raise ValueError("expected two GTK samples")
+        raise ValueError("expected two process samples")
     for row in samples:
-        if (not isinstance(row, list) or len(row) != 3 or row[0] != record["client"]
+        if (not isinstance(row, list) or len(row) != 3 or row[0] != record[process]
                 or any(type(n) is not int or n <= 0 for n in row)):
-            raise ValueError("invalid GTK sample")
+            raise ValueError("invalid process sample")
 
 
-def verify(directory, keep):
-    first = ["policy", "open-1", "bind-1"]
-    second = first + ["invalidate-1", "close-1", "remove-1", "open-2", "bind-2"]
+def verify(directory, keep, case):
+    first, second = binding.snapshots(case)
     lines = (directory / "output").read_text().splitlines()
     frames = [line for line in lines if line.startswith(("STATE ", "PNG "))]
     if len(frames) != 4:
@@ -62,10 +62,23 @@ def verify(directory, keep):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
-        labels = ["Conformant napplet fixture", "napplet-web", "No domains", f"Frame {index} bound",
-                  "Verified fixture", "SHA-256", "4163", "Close", "Fixture timeline", f"bind-{index}"]
-        if index == 1:
-            labels.append("Reload")
-        for label in labels:
-            if label not in text:
-                raise ValueError(f"missing demo label {label!r} in {text!r}")
+        check_labels(text, index, second)
+
+
+def check_labels(text, index, second):
+    labels = ["napplet-web", "Verified fixture", "SHA-256", "4163", "No domains",
+              "Close", "Fixture timeline"]
+    if index == 2 and second[-1] == "refused-2":
+        reason = second[second.index("invalidate-2") - 1]
+        # GTK can wrap at a hyphen in the timeline. Keep that hyphen.
+        text = text.replace("-\n", "-")
+        labels += ["Frame 2 refused", reason]
+        if "Conformant napplet fixture" in text:
+            raise ValueError("retained fixture after refusal")
+    else:
+        labels += ["Conformant napplet fixture", f"Frame {index} bound", f"bind-{index}"]
+    if index == 1:
+        labels.append("Reload")
+    for label in labels:
+        if label not in text:
+            raise ValueError(f"missing demo label {label!r} in {text!r}")

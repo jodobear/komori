@@ -14,7 +14,16 @@ fn main() -> io::Result<()> {
     if env::args_os().len() != 1
         || env::current_exe()? != Path::new("/lab/demo")
         || fs::read_link(format!("/proc/{parent}/exe"))? != Path::new("/lab/owner")
-        || env::var("CASE").as_deref() != Ok("bind-demo")
+        || !matches!(
+            env::var("CASE").as_deref(),
+            Ok("bind-demo"
+                | "author-ready"
+                | "author-inert"
+                | "author-missing"
+                | "author-frame"
+                | "author-hint"
+                | "author-partial")
+        )
         || env::var("WAYLAND_DISPLAY").as_deref() != Ok("koodu-test")
         || env::var("XDG_RUNTIME_DIR").as_deref() != Ok("/run/test")
         || env::var("GDK_BACKEND").as_deref() != Ok("wayland")
@@ -34,7 +43,7 @@ fn main() -> io::Result<()> {
         .as_deref()
             != Some(DIGEST)
     {
-        return Err(io::Error::other("expected isolated bind-demo supervisor"));
+        return Err(io::Error::other("expected isolated fixture supervisor"));
     }
     let app = RelmApp::new("org.koodu.Fixture");
     app.allow_multiple_instances(true);
@@ -44,7 +53,7 @@ fn main() -> io::Result<()> {
 
 mod webkit {
     use super::*;
-    use glib::translate::{from_glib, from_glib_full, from_glib_none};
+    use glib::translate::{ToGlibPtr, from_glib, from_glib_full, from_glib_none};
     use std::ffi::{c_char, c_void};
     use std::ptr::{null, null_mut};
 
@@ -62,6 +71,10 @@ mod webkit {
         fn webkit_network_session_new_ephemeral() -> *mut glib::gobject_ffi::GObject;
         fn webkit_web_view_get_type() -> glib::ffi::GType;
         fn webkit_web_view_get_settings(view: Ptr) -> *mut glib::gobject_ffi::GObject;
+        fn webkit_policy_decision_ignore(decision: Ptr);
+        fn webkit_navigation_policy_decision_get_navigation_action(decision: Ptr) -> Ptr;
+        fn webkit_navigation_action_get_request(action: Ptr) -> Ptr;
+        fn webkit_uri_request_get_uri(request: Ptr) -> *const c_char;
         fn webkit_permission_request_deny(request: Ptr);
         fn webkit_web_view_load_uri(view: Ptr, uri: *const c_char);
         fn webkit_web_view_stop_loading(view: Ptr);
@@ -112,6 +125,9 @@ mod webkit {
                 unsafe { webkit_permission_request_deny(request.as_ptr().cast()) };
                 Some(true.to_value())
             });
+            if env::var("CASE").as_deref() != Ok("bind-demo") {
+                result.restrict_navigation();
+            }
             let input = sender.clone();
             result
                 .0
@@ -130,6 +146,61 @@ mod webkit {
                     }
                 });
             result
+        }
+
+        fn restrict_navigation(&self) {
+            let step = std::cell::Cell::new(0);
+            self.0.connect_local("decide-policy", false, move |args| {
+                let decision = args[1].get::<glib::Object>().expect("WebKitPolicyDecision");
+                // SAFETY: decide-policy supplies a WebKitPolicyDecisionType.
+                // Only NAVIGATION_ACTION (0) exposes the request used here.
+                // WebKit lends all pointers for the duration of the signal.
+                let allow = unsafe {
+                    match glib::gobject_ffi::g_value_get_enum(args[2].to_glib_none().0) {
+                        2 => return Some(false.to_value()), // RESPONSE, default handling
+                        0 => {
+                            let action = webkit_navigation_policy_decision_get_navigation_action(
+                                decision.as_ptr().cast(),
+                            );
+                            let request = webkit_navigation_action_get_request(action);
+                            let uri = webkit_uri_request_get_uri(request);
+                            assert!(!uri.is_null(), "missing navigation URI");
+                            match std::ffi::CStr::from_ptr(uri).to_bytes() {
+                                b"http://127.0.0.1:38765/start" if step.get() == 0 => {
+                                    step.set(1);
+                                    eprintln!("KNAV start");
+                                    true
+                                }
+                                b"about:srcdoc" if matches!(step.get(), 1 | 3) => {
+                                    step.set(step.get() + 1);
+                                    eprintln!("KNAV srcdoc");
+                                    true
+                                }
+                                b"http://127.0.0.1:38765/forbidden-navigation"
+                                    if step.get() == 2 =>
+                                {
+                                    step.set(3);
+                                    eprintln!("KNAV refused");
+                                    false
+                                }
+                                _ => {
+                                    eprintln!("KNAV unexpected");
+                                    false
+                                }
+                            }
+                        }
+                        _ => {
+                            eprintln!("KNAV new-window");
+                            false
+                        }
+                    }
+                };
+                if !allow {
+                    // SAFETY: the decision belongs to this signal invocation.
+                    unsafe { webkit_policy_decision_ignore(decision.as_ptr().cast()) };
+                }
+                Some((!allow).to_value())
+            });
         }
 
         pub(super) fn widget(&self) -> &gtk::Widget {
@@ -257,7 +328,44 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
     close.connect_clicked(move |_| sender.input(Action::Retire));
 }
 
-fn capture(root: &gtk::ApplicationWindow, path: &str) -> Result<(), glib::BoolError> {
+// Only the fixed black-on-white fixture. Sample inside WebKit so the
+// toolbar and timeline cannot make an empty preview look ready. The outer
+// checker still requires the exact heading and status in the saved texture.
+fn has_ink(pixels: &[u8], stride: usize, bounds: &gtk::graphene::Rect) -> bool {
+    let left = bounds.x().ceil() as usize;
+    let top = bounds.y().ceil() as usize;
+    let right = (bounds.x() + bounds.width()).floor() as usize;
+    let bottom = (bounds.y() + bounds.height()).floor() as usize;
+    pixels
+        .chunks_exact(stride)
+        .take(bottom)
+        .skip(top)
+        .any(|row| {
+            row.as_chunks::<4>()
+                .0
+                .iter()
+                .take(right)
+                .skip(left)
+                .any(|bgra| bgra[3] == 255 && bgra[..3].iter().all(|channel| *channel < 64))
+        })
+}
+
+#[test]
+fn toolbar_cannot_satisfy_preview() {
+    let bounds = gtk::graphene::Rect::new(1., 1., 2., 2.);
+    let mut rgba = [255; 64];
+    rgba[..3].fill(0);
+    assert!(!has_ink(&rgba, 16, &bounds));
+    rgba[20..23].fill(0);
+    assert!(has_ink(&rgba, 16, &bounds));
+}
+
+fn capture(
+    root: &gtk::ApplicationWindow,
+    view: &gtk::Widget,
+    heading: bool,
+    path: &str,
+) -> Result<bool, glib::BoolError> {
     let snapshot = gtk::Snapshot::new();
     let width = root.width();
     let height = root.height();
@@ -269,7 +377,18 @@ fn capture(root: &gtk::ApplicationWindow, path: &str) -> Result<(), glib::BoolEr
         .renderer()
         .ok_or_else(|| glib::bool_error!("unmapped window"))?;
     let area = gtk::graphene::Rect::new(0., 0., width as f32, height as f32);
-    renderer.render_texture(node, Some(&area)).save_to_png(path)
+    let texture = renderer.render_texture(node, Some(&area));
+    let bounds = view
+        .compute_bounds(root)
+        .ok_or_else(|| glib::bool_error!("unmapped preview"))?;
+    let stride = texture.width() as usize * 4;
+    let mut pixels = vec![0; stride * texture.height() as usize];
+    texture.download(&mut pixels, stride);
+    if has_ink(&pixels, stride, &bounds) != heading {
+        return Ok(false);
+    }
+    texture.save_to_png(path)?;
+    Ok(true)
 }
 
 impl SimpleComponent for Demo {
@@ -391,35 +510,52 @@ impl SimpleComponent for Demo {
                 self.view.evaluate(c"globalThis.retireFixture()");
             }
             Action::Title(title) => {
-                if title.len() > 256 || title.chars().any(char::is_control) {
+                if title.len() > 384 || title.chars().any(char::is_control) {
                     std::process::exit(1);
                 }
                 self.history
                     .set_label(&title.replace(['[', ']', '"'], "").replace(',', " · "));
-                let (status, path) = if title.ends_with("\"bind-1\"]") {
-                    self.reload.set_sensitive(true);
-                    ("Frame 1 bound", "/tmp/demo-1.png")
-                } else if title.ends_with("\"bind-2\"]") {
-                    ("Frame 2 bound", "/tmp/demo-2.png")
-                } else {
-                    self.status.set_label(if title.ends_with("\"remove-2\"]") {
-                        "Frame 2 retired"
+                let (status, path) =
+                    if title.ends_with("\"bind-1\"]") || title.ends_with("\"released-1\"]") {
+                        self.reload.set_sensitive(true);
+                        ("Frame 1 bound", "/tmp/demo-1.png")
+                    } else if title.ends_with("\"refused-2\"]") {
+                        ("Frame 2 refused", "/tmp/demo-2.png")
+                    } else if title.ends_with("\"bind-2\"]") || title.ends_with("\"released-2\"]") {
+                        ("Frame 2 bound", "/tmp/demo-2.png")
                     } else {
-                        "Unexpected fixture report"
-                    });
-                    println!("title {title}");
-                    return;
-                };
+                        if title.ends_with("\"remove-2\"]") {
+                            self.status.set_label("Frame 2 retired");
+                        } else if title.ends_with("\"refused-2\",\"closed\"]") {
+                            self.status.set_label("Closed after refusal");
+                        } else {
+                            eprintln!("unexpected fixture report");
+                            std::process::exit(1);
+                        }
+                        println!("title {title}");
+                        return;
+                    };
                 self.status.set_label(status);
                 let window = self.root.clone();
-                // Let WebKit present its content and GTK paint the new labels
-                // before taking the snapshot. Only then release the supervisor.
-                glib::timeout_add_local_once(Duration::from_millis(400), move || {
-                    if let Err(err) = capture(&window, path) {
-                        eprintln!("snapshot failed: {err}");
-                        std::process::exit(1);
+                let view = self.view.widget().clone();
+                let heading = !title.ends_with("\"refused-2\"]");
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                glib::timeout_add_local(Duration::from_millis(100), move || {
+                    match capture(&window, &view, heading, path) {
+                        Ok(_) if std::time::Instant::now() >= deadline => {
+                            eprintln!("preview paint deadline expired");
+                            std::process::exit(1);
+                        }
+                        Ok(true) => {
+                            println!("title {title}");
+                            glib::ControlFlow::Break
+                        }
+                        Ok(false) => glib::ControlFlow::Continue,
+                        Err(err) => {
+                            eprintln!("snapshot failed: {err}");
+                            std::process::exit(1);
+                        }
                     }
-                    println!("title {title}");
                 });
             }
             Action::Stop(reason) => {
@@ -434,7 +570,7 @@ impl SimpleComponent for Demo {
                 }
             }
             Action::Invalid => {
-                eprintln!("invalid bind-demo control sequence");
+                eprintln!("invalid fixture control sequence");
                 std::process::exit(1)
             }
         }

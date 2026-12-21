@@ -89,6 +89,25 @@ def require(value, message):
         raise ValueError(message)
 
 
+def renderer():
+    renderers = []
+    for path in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if path.read_bytes().split(b"\0")[0].endswith(b"/WebKitWebProcess"):
+                renderers.append(int(path.parent.name))
+        except FileNotFoundError:
+            pass
+    require(len(renderers) == 1, renderers)
+    return renderers[0]
+
+
+def sample(pid):
+    status = Path(f"/proc/{pid}/status").read_text().splitlines()
+    rss, = [line.split() for line in status if line.startswith("VmRSS:")]
+    require(rss[2] == "kB", "unexpected RSS unit")
+    return [pid, int(rss[1]), len(list(Path(f"/proc/{pid}/fd").iterdir()))]
+
+
 # Linux subreaper. After direct child exit ECHILD must hold, including helper orphans.
 require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -112,35 +131,29 @@ engine = json.loads(read())
 require(engine[3:] == [True, False, False], engine)
 verify(client)
 write("go")
-if case == "bind-demo":
+if Path("demo").is_file():
     samples = []
+    web_samples = []
     for number, action in enumerate(("reload", "retire"), start=1):
         line = read()
         require(line.startswith("title "), "missing demo frame")
         verify(client)
-        status = Path(f"/proc/{client}/status").read_text().splitlines()
-        rss, = [line.split() for line in status if line.startswith("VmRSS:")]
-        require(rss[2] == "kB", "unexpected RSS unit")
-        samples.append([client, int(rss[1]), len(list(Path(f"/proc/{client}/fd").iterdir()))])
+        samples.append(sample(client))
+        if case.startswith("author-"):
+            web_samples.append(sample(renderer()))
         print("STATE", line[6:])
         image = Path(f"/tmp/demo-{number}.png").read_bytes()
         require(0 < len(image) < 2 << 20, "invalid capture size")
         print("PNG", base64.b64encode(image).decode("ascii"))
+        if action == "retire" and case.startswith("author-"):
+            timeline["close"] = time.monotonic_ns()
         write(action)
 require(pending.wait(18), ("pending request absent", hits))
 verify(client)
 title = read()
 require(title.startswith("title "), title)
 observation = json.loads(title[6:])
-renderers = []
-for path in Path("/proc").glob("[0-9]*/cmdline"):
-    try:
-        if path.read_bytes().split(b"\0")[0].endswith(b"/WebKitWebProcess"):
-            renderers.append(int(path.parent.name))
-    except FileNotFoundError:
-        pass
-require(len(renderers) == 1, renderers)
-pid = renderers[0]
+pid = renderer()
 fd = os.pidfd_open(pid)
 stat = Path(f"/proc/{pid}/status")
 if bound:
@@ -226,7 +239,8 @@ print(
         {
             "engine": engine,
             "client": client,
-            **({"gtk_samples": samples} if case == "bind-demo" else {}),
+            **({"gtk_samples": samples} if Path("demo").is_file() else {}),
+            **({"web_samples": web_samples} if case.startswith("author-") else {}),
             "renderer": pid,
             "status": exit_code,
             "adopted": reaped,

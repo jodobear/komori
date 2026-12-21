@@ -68,12 +68,94 @@ static void disposed(gpointer data, GObject *object)
     g_free(data);
 }
 
+// One page and at most one live sandboxed frame in the author trial.
+// A second window before disposal invalidates this experiment immediately.
+static WebKitFrame *active;
+static guint generation;
+
+static void property_read(const char *caller, gpointer id)
+{
+    if (g_str_equal(caller, "watch") || g_str_equal(caller, "namespace")) {
+        g_printerr("KFRAME %s %s\n", caller, (char *)id);
+        return;
+    }
+    JSCContext *context = jsc_context_get_current();
+    g_autoptr(JSCValue) value = jsc_context_evaluate(context,
+        "document.scripts.length === 2 && document.scripts[1].type === 'module'"
+        " && document.scripts[1].textContent", -1);
+    g_autofree char *text = jsc_value_to_string(value);
+    g_autofree char *hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, text, -1);
+    g_printerr("KFRAME read %s %s %s\n", (char *)id, caller, hash);
+}
+
+static JSCValue *evaluate_file(JSCContext *context, const char *path)
+{
+    g_autofree char *source = NULL;
+    gsize length;
+    if (!g_file_get_contents(path, &source, &length, NULL))
+        g_error("missing lab program");
+    JSCValue *result = jsc_context_evaluate(context, source, length);
+    if (jsc_context_get_exception(context) || !jsc_value_is_function(result))
+        g_error("invalid lab program");
+    return result;
+}
+
+static char *release_fixture(gint number, gpointer unused)
+{
+    if (!active || generation != number)
+        g_error("wrong fixture generation");
+    g_autoptr(JSCValue) gate = g_object_steal_data(G_OBJECT(active), "gate");
+    if (!gate)
+        g_error("missing or consumed gate");
+    guint64 id = webkit_frame_get_id(active);
+    g_autoptr(JSCValue) result = jsc_value_function_call(gate, G_TYPE_NONE);
+    if (!jsc_value_is_string(result))
+        g_error("no installation verdict");
+    char *verdict = jsc_value_to_string(result);
+    if (g_str_equal(verdict, "checking-policy")) {
+        g_object_set_data_full(G_OBJECT(active), "gate", g_steal_pointer(&gate), g_object_unref);
+        return verdict;
+    }
+    g_printerr("KFRAME gate %" G_GUINT64_FORMAT " %s\n", id, verdict);
+    return verdict;
+}
+
+static void stage_author(WebKitFrame *frame)
+{
+    g_autoptr(JSCContext) context = webkit_frame_get_js_context(frame);
+    if (webkit_frame_is_main_frame(frame)) {
+        // Only the fixed parent can consume the gate. No script arguments,
+        // file access, or native command interface in the sandboxed document.
+        g_autoptr(JSCValue) release = jsc_value_new_function(context, NULL,
+            G_CALLBACK(release_fixture), NULL, NULL, G_TYPE_STRING, 1, G_TYPE_INT);
+        jsc_context_set_value(context, "releaseFixture", release);
+        return;
+    }
+    if (active || ++generation > 2)
+        g_error("unexpected author window");
+    active = frame;
+    g_object_add_weak_pointer(G_OBJECT(frame), (gpointer *)&active);
+    if (g_file_test("/lab/witness.js", G_FILE_TEST_EXISTS)) {
+        g_autoptr(JSCValue) watch = evaluate_file(context, "/lab/witness.js");
+        char *id = g_strdup_printf("%" G_GUINT64_FORMAT, webkit_frame_get_id(frame));
+        g_autoptr(JSCValue) read = jsc_value_new_function(context, NULL,
+            G_CALLBACK(property_read), id, g_free, G_TYPE_NONE, 1, G_TYPE_STRING);
+        g_autoptr(JSCValue) result = jsc_value_function_call(watch, JSC_TYPE_VALUE, read, G_TYPE_NONE);
+        if (jsc_context_get_exception(context))
+            g_error("read observer failed");
+    }
+    JSCValue *gate = evaluate_file(context, generation == 1 ? "/lab/first.js" : "/lab/second.js");
+    g_object_set_data_full(G_OBJECT(frame), "gate", gate, g_object_unref);
+}
+
 static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame, gpointer unused)
 {
     char *ids = g_strdup_printf("%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT " %d",
         webkit_web_page_get_id(page), webkit_frame_get_id(frame), webkit_frame_is_main_frame(frame));
     g_printerr("KFRAME window %s\n", ids);
     g_object_weak_ref(G_OBJECT(frame), disposed, ids);
+    if (g_file_test("/lab/first.js", G_FILE_TEST_EXISTS))
+        stage_author(frame);
     gboolean binding = g_file_test("/lab/bind.html", G_FILE_TEST_EXISTS);
     if (webkit_frame_is_main_frame(frame) && binding)
         observe_parent(frame);

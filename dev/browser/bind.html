@@ -11,6 +11,7 @@ iframe { display: block; width: 100%; height: 100%; border: 0 }
 // Fixed test host. All telemetry stays in the parent. No domain traffic.
 const prepared = __PLANS__;
 const scenario = __CASE__;
+const author = scenario.startsWith('author-');
 const events = [];
 const sessions = new Set();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -78,6 +79,18 @@ function deliver(slot) {
     events.push(current(slot, 'release') && slot.port ? 'fresh-delivery' : 'late-discard');
 }
 
+function defer(slot) {
+    let released = false;
+    return () => {
+        if (sessions.has(slot) && released) {
+            events.push('already-released');
+            return;
+        }
+        released = true;
+        deliver(slot);
+    };
+}
+
 function bind(slot) {
     if (!sessions.has(slot)) {
         events.push('stale');
@@ -90,15 +103,7 @@ function bind(slot) {
     slot.port.onmessage = event => {
         if (!current(slot, 'port', event.ports)) return;
         if (slot.testPeer && event.data === 'defer' && !slot.deferred && !event.ports.length) {
-            let released = false;
-            slot.deferred = () => {
-                if (sessions.has(slot) && released) {
-                    events.push('already-released');
-                    return;
-                }
-                released = true;
-                deliver(slot);
-            };
+            slot.deferred = defer(slot);
             events.push('hold-envelope');
             return;
         }
@@ -192,7 +197,7 @@ async function open(hold = false) {
     };
     frame.srcdoc = synthetic
         ? '<script>(' + peer + ')(' + JSON.stringify(scenario) + ')<\/script>'
-        : prepared;
+        : author ? prepared[slot.id - 1] : prepared;
     if (slot.testPeer) {
         // The fixed image blocks load until the host has sampled hello.
         const barrier = ['bind-child-hello', 'bind-child-load'].includes(scenario)
@@ -213,6 +218,20 @@ async function open(hold = false) {
         await until(() => frame.contentWindow.length === 1);
         await fetch('/resume');
         await until(() => !sessions.has(slot));
+    } else if (author) {
+        await until(() => slot.loads === 1 || !sessions.has(slot));
+        if (!slot.port) await wait(300);
+        let result = 'timeout';
+        for (let attempt = 0; attempt < 50 && slot.port; ++attempt) {
+            if (!current(slot, 'release')) throw Error('retired before release');
+            result = releaseFixture(slot.id);
+            if (result !== 'checking-policy') break;
+            await wait(20);
+        }
+        if (result !== 'released') {
+            events.push(result);
+            retire(slot);
+        }
     } else if (scenario === 'bind-missing') {
         await until(() => slot.loads === 1);
         await wait(300);
@@ -228,6 +247,13 @@ async function open(hold = false) {
     return slot;
 }
 
+if (author) {
+    for (const store of [localStorage, sessionStorage]) {
+        if (store.length) throw Error('reused storage');
+        store.setItem('control', 'present');
+        if (store.getItem('control') !== 'present') throw Error('storage control');
+    }
+}
 await fetch('/control');
 const probe = document.createElement('iframe');
 probe.sandbox = 'allow-scripts';
@@ -251,7 +277,13 @@ if (scenario === 'bind-foreign') {
     await until(() => events.includes('foreign'));
     other.remove();
 }
-if (scenario === 'bind-demo') {
+if (scenario === 'bind-demo' || author) {
+    if (!sessions.has(first)) throw Error('initial launch refused');
+    if (author) {
+        events.push('released-1');
+        location.assign('/forbidden-navigation');
+    }
+    const stale = defer(first);
     let active = first;
     document.title = JSON.stringify(events);
     await new Promise(resolve => {
@@ -259,10 +291,22 @@ if (scenario === 'bind-demo') {
             delete globalThis.reloadFixture;
             retire(active);
             active = await open();
+            if (author) {
+                stale();
+                if (sessions.has(active)) {
+                    const fresh = defer(active);
+                    fresh();
+                    fresh();
+                    events.push('released-2');
+                } else {
+                    events.push('refused-2');
+                }
+            }
             document.title = JSON.stringify(events);
             globalThis.retireFixture = () => {
                 delete globalThis.retireFixture;
-                retire(active);
+                if (sessions.has(active)) retire(active);
+                else events.push('closed');
                 resolve();
             };
         };

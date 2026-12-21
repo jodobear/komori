@@ -42,7 +42,51 @@ _TRIALS = {
     ],
     "bind-demo": _BOUND + _RETIRE + _FRESH + _FINISH,
 }
-CASES = tuple(_TRIALS)
+
+BINDING = tuple(_TRIALS)
+_REFUSALS = {
+    "author-missing": "timeout",
+    "author-frame": "no-frame-lock",
+    "author-hint": "no-hint-lock",
+    "author-partial": "incomplete-frame-lock",
+}
+AUTHOR = ("author-ready", "author-inert", *_REFUSALS)
+CASES = BINDING + AUTHOR
+_MODULE = "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034"
+
+
+def snapshots(case):
+    if case == "bind-demo":
+        return _BOUND, _BOUND + _RETIRE + _FRESH
+    first = _BOUND + ["released-1"]
+    second = first + _RETIRE + ["open-2"]
+    if case == "author-missing":
+        second += ["timeout", "invalidate-2", "remove-2"]
+    elif case in _REFUSALS:
+        second += ["bind-2", _REFUSALS[case]] + _FINISH
+    else:
+        return first, second + ["bind-2", "late-discard", "fresh-delivery", "already-released", "released-2"]
+    return first, second + ["late-discard", "refused-2"]
+
+
+for case in AUTHOR:
+    _TRIALS[case] = snapshots(case)[1] + (["closed"] if case in _REFUSALS else _FINISH)
+
+
+def _author(case, windows, release):
+    trace = ["KFRAME init", windows[0]]
+    for index in (1, 2):
+        frame = windows[index].split()[3]
+        trace.extend([windows[index], f"KFRAME watch {frame}"])
+        if index == 1 or case != "author-missing":
+            verdict = "released" if index == 1 else _REFUSALS.get(case, "released")
+            trace.extend([f"KFRAME namespace {frame}", "KFRAME message 1", f"KFRAME gate {frame} {verdict}"])
+            if verdict == "released" and case != "author-inert":
+                trace.append(f"KFRAME read {frame} module code@about:srcdoc:5:19 {_MODULE}")
+        trace.append(release[index])
+    return trace + [release[0]]
+
+
 _REPLACEMENT = ("bind-stale", "bind-reload", "bind-demo")
 
 
@@ -52,7 +96,7 @@ def _native(case, lines):
     count = 9 if case == "bind-repeat" else 2
     if nested or case == "bind-sibling":
         count = 4
-    elif case == "bind-foreign" or case in _REPLACEMENT:
+    elif case == "bind-foreign" or case in _REPLACEMENT or case in AUTHOR:
         count = 3
     windows = []
     frames = set()
@@ -72,6 +116,8 @@ def _native(case, lines):
         raise ValueError("unexpected native window count")
 
     release = [line.replace("window", "release") for line in windows]
+    if case in AUTHOR:
+        return _author(case, windows, release)
     one = ["KFRAME message 1"]
     if case == "bind-repeat":
         expected = ["KFRAME init", windows[0]]

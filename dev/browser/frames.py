@@ -22,6 +22,12 @@ def build():
         return binary.read_bytes()
 
 
+def records(lines, marker="KFRAME"):
+    # KWin and the extension share stderr. Keep mixed lines intact so a
+    # prefix cannot hide an extra read or navigation from the checker.
+    return [line for line in lines if marker in line]
+
+
 def check(case, lines):
     # With this fixed input there is one process, one page and one navigation.
     # The extension observes window creation and wrapper release, not parent IDs.

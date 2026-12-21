@@ -57,7 +57,7 @@ fn main() -> io::Result<()> {
     if unsafe { prctl(PR_SET_CHILD_SUBREAPER, 1_usize, 0_usize, 0_usize, 0_usize) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    let demo = std::env::var("CASE").as_deref() == Ok("bind-demo");
+    let demo = std::path::Path::new("/lab/demo").is_file();
     let mut client = if demo {
         Command::new("/lab/demo")
     } else {

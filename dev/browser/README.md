@@ -17,8 +17,8 @@ python3 -B dev/browser/trial.py valid --disable-observer
 ```
 
 Add `--replay` to any enabled case or group to rebuild and check each receipt
-immediately. Separate selections cover 13 original, 21 containment and 20
-binding trials. A skipped group leaves that evidence open.
+immediately. Separate selections cover 13 original, 21 containment, 20 binding
+and six [author trials](#offline-author-trial). A skipped group leaves that evidence open.
 
 The last command must fail with `first script or execution witness missing or unexpected`.
 A setup error gives no credit. Substitute any case below for `all`.
@@ -208,26 +208,73 @@ python3 -B dev/browser/trial.py bind-demo --replay
 
 The printed evidence directory contains `demo-1.png` and `demo-2.png`.
 The [lab client](demo.rs) uses the locked desktop dependencies in a separate
-build under CARGO_TARGET_DIR. It accepts only the fixed run under the Rust
+build under CARGO_TARGET_DIR. It accepts only the fixed cases under the Rust
 owner. Never start this binary directly. The test window appears on the
 private virtual compositor. The supervisor activates GTK Reload and Close
 signals through the fixed control pipe. Close retires the live binding before
 the two shutdown requests. The signed input goes through normal pinned
 preparation, separate from the staged diagnostic trials.
 
-Review both GTK snapshots. [The checker](demo.py) uses OCR for fixture,
+A fixed delay once captured the toolbar above an empty preview. The client
+now waits up to three seconds for dark pixels inside the WebKit widget, or
+their absence after refusal. This only selects a capture for the fixed
+black-on-white fixture. Review both GTK snapshots. [The checker](demo.py)
+uses OCR for fixture,
 status and control labels and checks the exact title sequences. The
 supervisor checks focus and records two samples of GTK PID, resident KiB and
 open descriptors. Those samples exclude helpers. Neither GTK snapshots nor
 signal activation establish compositor paint, physical input or resource
 stability. The test leaves the installed inspector unchanged.
 
+## Offline author trial
+
+Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
+toolchains and private setup. Run the six cases separately from the other
+three groups. The first command runs and replays all six.
+
+```sh
+python3 -B dev/browser/trial.py author --replay
+python3 -B dev/browser/trial.py author-ready --verify DIRECTORY
+python3 -B dev/browser/trial.py author-ready --disable-observer
+```
+
+Use the original printed directory for replay. The last command must fail
+with `native binding trace mismatch` after a working launch. Disabling the
+read observer leaves the installation gate and frame counts intact.
+
+| Case | Expected result |
+|---|---|
+| author-ready | One module read in each of two fresh windows. Reject a held completion after reload. Deliver a fresh local completion once across two attempts. Close the second port and remove the frame. |
+| author-inert | Keep the same script text, heading, binding and reload. Set the script type to plain text. Require zero module reads. |
+| author-missing | Run the first module. Omit the bootstrap on reload. Require a timeout, removal and no second read. |
+| author-frame, author-hint, author-partial | Run the first module. Omit one lock group or leave one original method locked on reload. Even with a valid hello, show the specific refusal, retire the transfer and leave no live document. |
+
+The [parent](bind.html) uses the original authenticated handoff. After load
+and binding it asks the [extension](frames.c) to check the one live window.
+The [gate](author.js) waits for a blocked loopback fetch, checks [installation](installation.js),
+storage and the frame factory, then inserts the exact ES module once. No
+diagnostic statement or extra window message enters the signed module.
+
+The [read observer](witness.js) watches for early access and intercepts the
+bootstrap's construction of its namespace Proxy. It restores the constructor
+and forwards reads unchanged. A private symbol tests the trap independently
+of the module. The [checker](binding.py) requires the JavaScriptCore stack
+location of the actual storage lookup, the live script hash and the native
+frame ID. A different engine, bootstrap, stack format or fixture needs review.
+No domain service runs. The GTK title sequence and images alone cannot
+distinguish the inert control.
+
+Review both GTK images. The supervisor samples GTK and renderer RSS and
+descriptor counts at capture. It times Close through disconnection and
+owner exit against a five-second lab budget. The [C8 decision](../../docs/CONTAINMENT.md#c8-decision)
+lists unobserved effects and remaining product requirements.
+
 ## Limits
 
 Only [frozen fixtures](../admission/) and fixed lab controls run. The test wrapper admits bytes
-before loading a sandboxed srcdoc. It uses frame messages and title telemetry
-to count a known script, with no native command handler. These signals would
-be forgeable by arbitrary content. No production bootstrap, domain operations,
+before loading a sandboxed srcdoc. The original script controls use messages and
+title telemetry that arbitrary content could forge. The author trial uses
+a private read observer and a fixed release function in the parent. No production bootstrap, domain operations,
 storage persistence trial, global I/O monitor or proof of child reaping by the
 application itself. The original trials allow the supervisor to adopt helpers
 after GTK exits. Binding trials require the separate test owner to do so.
