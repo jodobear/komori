@@ -19,6 +19,7 @@ session = WebKit.NetworkSession.new_ephemeral()
 if os.path.isfile("/lab/frames.so"):
     WebKit.WebContext.get_default().set_web_process_extensions_directory("/lab")
 view = WebKit.WebView(network_session=session)
+live_view = view.weak_ref()
 settings = view.get_settings()
 settings.set_enable_webrtc(False)
 settings.set_enable_media_stream(False)
@@ -53,12 +54,15 @@ stopping = False
 
 
 def stop(reason):
-    global stopping
+    global stopping, view
     print("stop", reason, flush=True)
     if not stopping:
         stopping = True
         view.stop_loading()
         win.set_child(None)
+        # Let WebKit tear down the page while GTK can still dispatch events.
+        # Unparenting alone leaves the module's WebView alive until exit.
+        view = None
         GLib.timeout_add(250, loop.quit)
     return True
 
@@ -86,4 +90,6 @@ GLib.io_add_watch(sys.stdin, GLib.PRIORITY_DEFAULT, GLib.IO_IN, command)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, stop, "interrupt")
 GLib.timeout_add(100, ready)
 loop.run()
+if live_view() is not None:
+    sys.exit("WebView still alive at GTK loop exit")
 win.destroy()

@@ -44,7 +44,8 @@ compositor-reported window owner and focus before load, reading observations
 and dispatching shutdown. Unknown windows fail. Software rendering only.
 The HTTP observer requires an initially empty cookie, its return on allowed
 requests, no forbidden GET and disconnection during teardown. The sandboxed
-control reports a localStorage exception and a CSP violation. The supervisor
+control reports a localStorage exception and a CSP violation. The Python probe drops its WebView while the GTK loop is still running.
+A native weak reference must clear before interpreter shutdown. The supervisor
 waits for client exit, reaps adopted helpers and requires ECHILD and renderer
 disappearance. Helper status 143 is allowed only during deliberate renderer death.
 
