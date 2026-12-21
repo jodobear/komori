@@ -326,7 +326,11 @@ impl SimpleComponent for Demo {
         status.set_hexpand(true);
         info.append(&status);
         info.append(&label(
-            "Verified fixture   ·   SHA-256  13fc55bcceac…4163",
+            &format!(
+                "Verified fixture   ·   SHA-256  {}…{}",
+                &DIGEST[..12],
+                &DIGEST[60..]
+            ),
             "meta",
         ));
         info.append(&label("No domains", "section"));

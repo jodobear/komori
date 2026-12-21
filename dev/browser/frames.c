@@ -3,6 +3,17 @@
 
 static void marker(gpointer record)
 {
+    if (g_str_has_suffix(record, " first-1") && g_file_test("/lab/stage.js", G_FILE_TEST_EXISTS)) {
+        // Check the actual module at entry, independently of the generator.
+        JSCContext *context = jsc_context_get_current();
+        g_autoptr(JSCValue) value = jsc_context_evaluate(context,
+            "document.scripts.length === 2 && document.scripts[1].type === 'module'"
+            " && document.scripts[1].textContent", -1);
+        g_autofree char *source = jsc_value_to_string(value);
+        g_autofree char *hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, source, -1);
+        g_printerr("KFRAME marker %s %s\n", (char *)record, hash);
+        return;
+    }
     g_printerr("KFRAME marker %s\n", (char *)record);
 }
 

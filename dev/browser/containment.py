@@ -93,6 +93,9 @@ def check(case, observed, lines):
             if expected[index - 1]["first"]:
                 prefix = "control" if case.startswith("control-") else "armed"
                 pending = [f"{prefix}-{index}", f"first-{index}"]
+                if case == "stage-ready":
+                    # Exact module with entry and completion probes.
+                    pending[1] += " dcaebb08f25d8670430d0936954657363925ae87004d66045dfdebb865b9f601"
             else:
                 pending = [f"failed-{index}"]
         windows.append(frame)

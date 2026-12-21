@@ -50,6 +50,10 @@ def verify(directory, keep):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
-        for label in ("Conformant napplet fixture", "napplet-web", "No domains", f"Frame {index} bound"):
+        labels = ["Conformant napplet fixture", "napplet-web", "No domains", f"Frame {index} bound",
+                  "Verified fixture", "SHA-256", "4163", "Close", "Fixture timeline", f"bind-{index}"]
+        if index == 1:
+            labels.append("Reload")
+        for label in labels:
             if label not in text:
                 raise ValueError(f"missing demo label {label!r} in {text!r}")
