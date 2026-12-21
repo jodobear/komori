@@ -393,9 +393,27 @@ separate fresh response with `Cache.put`, then reopens the named cache
 and reports the matched response body. Require all eight IndexedDB and
 Cache Storage markers to differ. Both ephemeral clients must start empty.
 The fourth client must recover the first client's disk-backed values.
-HTTP cache reuse and service workers remain untested. The server observes
-requests from this fixture. It cannot attest database or cache calls by
-arbitrary scripts.
+
+For ordinary HTTP caching the fixture fetches `/resource` twice per
+launch. Each network request gets a distinct random body. The page
+reports each body on a separate uncached path. Require one network
+request in the first persistent client, two in each ephemeral client
+and none in the final persistent client. Both persistent clients must
+report the original body twice. An ephemeral client must report the
+two bodies served to it in order. The server checks every request,
+including cookies and the final pending request.
+
+Repeat with `--no-store` to send `Cache-Control: no-store` on the
+resource. Require two network requests per launch and a failure with
+`unexpected HTTP resource requests`. Inspect the saved output to
+confirm each report matches the corresponding fresh body.
+
+The observer waits two seconds after the pending request arrives
+before stopping each client. An immediate shutdown trial fetched
+the resource again on the last launch. The interval sets the test
+conditions. It does not establish a cache flush deadline. Service
+workers remain untested. The server observes this fixed fixture and
+cannot attest database or cache calls by arbitrary scripts.
 
 Each client acknowledges two quit requests. The first
 starts while an HTTP request is pending. Require disconnect, helper reaping and
