@@ -1,5 +1,6 @@
 """Run from Koodu root. Private KWin and AT-SPI, real GTK client, scripted portal."""
 import argparse
+from contextlib import contextmanager
 import ctypes
 import hashlib
 import json
@@ -35,6 +36,51 @@ def wait_for(predicate, label):
         time.sleep(.01)
 
 
+def keyboard(owner):
+    # Bind only the disposable compositor already authenticated by kwin.verify.
+    import socket
+    peer = socket.socket(socket.AF_UNIX)
+    peer.settimeout(2)
+    peer.connect('/run/test/koodu-test')
+    require(struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0] == owner,
+            'wrong keyboard peer')
+    def words(*values):
+        return struct.pack(f'={len(values)}I', *values)
+    def string(text):
+        buf = text.encode() + b'\0'
+        return words(len(buf)) + buf + bytes(-len(buf) % 4)
+    def send(obj, op, args):
+        peer.sendall(words(obj, (8 + len(args)) << 16 | op) + args)
+    def events():
+        send(1, 0, words(3))  # wl_display.sync
+        while True:
+            obj, header = struct.unpack('=II', peer.recv(8, socket.MSG_WAITALL))
+            size, op = header >> 16, header & 65535
+            require(8 <= size <= 4096, 'bad Wayland event size')
+            payload = peer.recv(size - 8, socket.MSG_WAITALL) if size > 8 else b''
+            require(len(payload) == size - 8 and (obj, op) != (1, 0), 'failed Wayland request')
+            if (obj, op) == (3, 0):
+                return
+            yield obj, op, payload
+    send(1, 1, words(2))  # wl_display.get_registry
+    interface = 'org_kde_kwin_fake_input'
+    [name] = [struct.unpack_from('=I', data)[0] for obj, op, data in events()
+              if (obj, op) == (2, 0) and data[4:-4] == string(interface)
+              and struct.unpack('=I', data[-4:])[0] >= 4]
+    send(2, 0, words(name) + string(interface) + words(4, 4))
+    send(4, 0, string('Koodu picker test') + string('Check inspector keyboard shortcuts'))
+    def press(name):
+        keys = {'open': (29, 24), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16)}[name]
+        started = time.monotonic_ns()
+        for code in keys:
+            send(4, 10, words(code, 1))
+        for code in reversed(keys):
+            send(4, 10, words(code, 0))
+        print('KEY', name, flush=True)
+        return started
+    return press
+
+
 def observe():
     sys.path.insert(0, '/lab')
     from kwin import bus, focus, owner, verify
@@ -68,11 +114,13 @@ def observe():
     pid_for = dbus.Interface(bus.get_object(interface, '/org/freedesktop/DBus'), interface).GetConnectionUnixProcessID
     require(pid_for('org.a11y.atspi.Registry') == registry.pid, 'wrong accessibility registry')
     pending, closed, requests = [], [], {}
+    close_times = []
 
     class Request(dbus.service.Object):
         @dbus.service.method('org.freedesktop.portal.Request', in_signature='', out_signature='',
                              path_keyword='path', sender_keyword='sender')
         def Close(self, path, sender):
+            close_times.append(time.monotonic_ns())
             closed.append((sender, path))
             print('CLOSE', sender, path, flush=True)
 
@@ -99,6 +147,10 @@ def observe():
     else:
         require(SERVICE not in bus.list_names(), 'unexpected portal')
     start = set(bus.list_names())
+    if mode in ('keyboard', 'keyboard-2x'):
+        os.environ['WAYLAND_DEBUG'] = 'client'
+    if 'CPU_LOAD' in os.environ:
+        os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     app = subprocess.Popen(['./koodu', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
 
     def mapped():
@@ -131,6 +183,8 @@ def observe():
 
     quit_at = None
 
+    press = keyboard(owner) if mode in ('keyboard', 'keyboard-2x') else None
+
     def send(name, expect_disabled=False):
         nonlocal quit_at
         guard()
@@ -144,6 +198,9 @@ def observe():
         if name == 'quit':
             require(quit_at is None, 'duplicate quit')
             quit_at = time.monotonic()
+        if press:
+            guard()
+            return press(name)
         actions.Activate(name, dbus.Array([], signature='v'), dbus.Dictionary({}, signature='sv'), timeout=2)
         print('ACTION', name, flush=True)
 
@@ -241,7 +298,7 @@ def observe():
         send('quit')
     else:
         check('idle', verdict='Inspect a local napplet')
-        exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_for)
+        exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for)
 
     require(quit_at is not None, 'missing quit')
     status = app.wait(max(0, quit_at + 5 - time.monotonic()))
@@ -260,7 +317,40 @@ def observe():
                                    focus=focus, pid=app.pid, kwin=int(owner), exit_seconds=elapsed)), flush=True)
 
 
-def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_for):
+@contextmanager
+def competition(app):
+    if 'CPU_LOAD' not in os.environ:
+        yield None
+        return
+    # Both inherit the observer's single CPU. Keep the compositor independent.
+    cpu = os.sched_getaffinity(0)
+    program = """import time
+deadline = time.monotonic() + 15
+print('ready', flush=True)
+while time.monotonic() < deadline:
+    pass
+"""
+    with subprocess.Popen(['/usr/bin/python3', '-IBc', program], stdout=subprocess.PIPE) as worker:
+        def runtime():
+            require(worker.poll() is None, 'CPU worker exited early')
+            require(len(cpu) == 1 and os.sched_getaffinity(app.pid) == cpu
+                    and os.sched_getaffinity(worker.pid) == cpu, 'missing shared CPU')
+            return int(Path(f'/proc/{worker.pid}/schedstat').read_text().split()[0])
+
+        try:
+            require(worker.stdout.readline() == b'ready\n', 'missing CPU worker')
+            initial = runtime()
+            time.sleep(.1)
+            held = runtime() - initial
+            require(held >= 10_000_000, 'no CPU work with chooser held')
+            yield runtime
+        finally:
+            worker.terminate()
+            worker.wait(2)
+    print('LOAD', min(cpu), held, flush=True)
+
+
+def exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for):
     import dbus.service
 
     def request(stage):
@@ -320,10 +410,21 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
     send('open')
     reply('staged A', 0)
     retired = request('held A HTML')
-    send('cancel')
-    wait_for(lambda: closed, 'expected Request.Close after cancellation')
-    require(closed == [retired], ('wrong request closed', closed))
-    check('cancelled from host', verdict='Open cancelled')
+    with competition(app) as runtime:
+        require(not closed, 'premature Request.Close')
+        start = send('cancel')
+        if runtime:
+            before = runtime()
+        wait_for(lambda: closed, 'expected Request.Close after cancellation')
+        require(closed == [retired], ('wrong request closed', closed))
+        observed, = close_times
+        if start is not None:
+            require(observed > start, 'Request.Close preceded Escape')
+        check('cancelled from host', verdict='Open cancelled')
+        if runtime:
+            during = runtime() - before
+            require(during >= 10_000_000, 'no CPU work during cancellation')
+            print('CANCEL', observed - start, during, flush=True)
     send('open')
     fresh = request('new B manifest')
     respond(retired, [paths[1].as_uri()])
@@ -349,13 +450,39 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
     require(closed == [retired, final], ('wrong shutdown Close', closed))
 
 
+def verify_keyboard(trace, scale):
+    import re
+    # Compare actual events at the GTK client with the fixed picker workflow.
+    expected = []
+    for key in [24] * 4 + [19] * 4 + [24, 24, 1, 24, 19, 19, 24, 16]:
+        if key == 1:
+            expected.extend([(1, 1), (1, 0)])
+        else:
+            expected.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
+    keys = re.findall(r'wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)', trace)
+    require([(int(code), int(state)) for code, state in keys] == expected, 'wrong GTK key sequence')
+    require('org_kde_kwin_fake_input' not in trace, 'input protocol visible to inspector')
+    require(re.findall(r'wl_output#\d+\.scale\((\d+)\)', trace) == [str(scale)], 'wrong output scale')
+    require(re.findall(r'wp_fractional_scale_v1#\d+\.preferred_scale\((\d+)\)', trace)
+            == [str(scale * 120)], 'wrong surface scale')
+    require('set_window_geometry(0, 0, 760, 640)' in trace, 'wrong logical window')
+    dimensions = f'0, {760 * scale}, {640 * scale}, {3040 * scale}, 0)'
+    require(re.search(r'create_buffer\(new id wl_buffer#\d+, ' + re.escape(dimensions), trace),
+            'missing scaled GTK buffer')
+    require(re.search(r'wp_presentation_feedback#\d+\.presented\(', trace), 'missing presentation feedback')
+
+
 def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ('pair', 'empty-cancel', 'no-portal', 'lost-portal'):
+    for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
+    parser.add_argument('--cpu-load', action='store_true',
+                        help='compete for one CPU during keyboard cancellation')
     args = parser.parse_args()
+    if args.cpu_load and args.mode not in ('keyboard', 'keyboard-2x'):
+        parser.error('--cpu-load requires --keyboard or --keyboard-2x')
     mode = args.mode or 'open'
     binary = args.binary.resolve(strict=True)
     require(binary.name == 'koodu', 'expected inspector binary')
@@ -370,6 +497,33 @@ def launch():
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
              *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
     cmd = command(dest, keep, paths, mode)
+    if mode in ('keyboard', 'keyboard-2x'):
+        scale = 2 if mode == 'keyboard-2x' else 1
+        # Only the observer gets KWin's emulated input protocol. This entry,
+        # menu and output configuration exist only inside the disposable bwrap.
+        entry = b"""[Desktop Entry]
+Name=Koodu keyboard trial
+Type=Application
+Exec=/lab/observer
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
+"""
+        keep('org.koodu.Observer.desktop', entry)
+        keep('applications.menu', b'<Menu><Name>Applications</Name><AppDir>/home/lab/.local/share/applications</AppDir><Include><All/></Include></Menu>')
+        keep('kwinoutputconfig.json', json.dumps([
+            dict(name='outputs', data=[dict(connectorName='Virtual-1', scale=scale)]),
+            dict(name='setups', data=[dict(outputs=[dict(outputIndex=0, enabled=True, priority=0, position=dict(x=0, y=0))])]),
+        ]).encode())
+        index = cmd.index('/usr/bin/dbus-run-session')
+        if args.cpu_load:
+            cmd[index:index] = ['--setenv', 'CPU_LOAD', '1']
+        cmd[index:index] = ['--ro-bind', str(dest / 'applications.menu'), '/etc/xdg/menus/applications.menu',
+                            '--ro-bind', str(dest / 'kwinoutputconfig.json'), '/etc/xdg/kwinoutputconfig.json',
+                            '--ro-bind', str(Path('/usr/bin/python3').resolve()), '/lab/observer',
+                            '--ro-bind', str(dest / 'org.koodu.Observer.desktop'),
+                            '/home/lab/.local/share/applications/org.koodu.Observer.desktop']
+        cmd[-1] = '/lab/observer -IB /lab/session.py'
+        cmd[cmd.index('--virtual') + 1:cmd.index('--virtual') + 1] = ['--scale', str(scale)]
+        paths += [dest / 'applications.menu', dest / 'kwinoutputconfig.json', dest / 'org.koodu.Observer.desktop', Path('/usr/bin/python3').resolve()]
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
@@ -400,6 +554,14 @@ def launch():
     elif mode == 'lost-portal':
         expected = ['pair', 'before disconnect', 'lost-portal']
     require(stages == expected, ('incomplete run', stages))
+    if mode in ('keyboard', 'keyboard-2x'):
+        verify_keyboard(result.stderr.decode(), scale)
+    if args.cpu_load:
+        for label in (b'LOAD ', b'CANCEL '):
+            [line] = [line for line in result.stdout.splitlines() if line.startswith(label)]
+            first, work = map(int, line.split()[1:])
+            require(first >= (0 if label == b'LOAD ' else 1) and work >= 10_000_000, line)
+            print(line.decode())
     print('PASS', mode)
 
 
