@@ -59,6 +59,14 @@ cancellation, empty or shell-only discovery, receiver installation, one bare
 ready and the retained first environment. Neither signatures nor actual browser
 transport, enforcement or the full Kehto runtime are under test.
 
+## Launch assurance
+
+Review [coverage](CONTAINMENT.md) before interpreting a pass. Run
+`proofs/lean/check --faults` with the [pinned Lean toolchain](../proofs/lean/README.md)
+and run the [isolated browser matrix](../dev/browser/README.md#guarded-fixtures)
+separately. Local CI requires the synthetic containment controls. It grants no
+browser or Lean credit.
+
 ## Before pushing
 
 Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. The native log must contain each of the ten required focused passes exactly once. Challenge substitutions and duplicates with `python3 -B dev/test_ci.py`. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.

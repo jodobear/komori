@@ -98,25 +98,14 @@ cases. Matched unlocked controls admitted all five. The inline case stopped at
 element creation. The trial ran the pinned preparation code with lab services,
 without Paja UI or a native allocation observer.
 
-The checked-in native controls use **unguarded** inputs to prove the observer
-can see a short-lived child. They say nothing about failure of Kehto's guards.
-Use both together next. Keep the [upstream coverage limits](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/docs/policies/NIP-5D-CONFORMANCE.md#L250-L268)
-in scope. Detection and retirement after creation cannot satisfy prevention.
-This gates execution of arbitrary builds. It leaves isolated adapter work open.
+The [guarded fixture matrix](../dev/browser/README.md#guarded-fixtures)
+now pairs preparation with native window and script observations.
+[Upstream coverage limits](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/docs/policies/NIP-5D-CONFORMANCE.md#L250-L268)
+still apply. The [launch audit](CONTAINMENT.md) records requirements, positive
+controls, model assumptions and gaps. Preserve the original unguarded trials
+as independent counterexamples to sampling.
 
-1. Capture paired controls above. Keep altered evidence and observer failures.
-   Use existing [lifecycle histories](VERIFICATION.md) for Rust decisions.
-   Extend the model only for new generation or cancellation transitions.
-2. Reuse [isolated trials](../dev/browser/README.md). Add independent creation
-   and teardown observation with a positive control for a transient child.
-   Pair static, blank, inline, transient and HTML-string attempts with
-   refusals. An observer that loses the control cannot certify prevention.
-   Test failed policy installation, navigation, renderer loss and reload.
-3. Require a reviewed argument covering creation paths on the pinned engine,
-   including how new engine versions invalidate evidence. Polling, a callback
-   after creation and finite negative probes alone cannot close containment.
-   Keep execution disabled if coverage or resource ownership remains unknown.
-4. Only then connect the no-domain adapter to the existing inspector. Compare
-   an unchanged signed showcase build with Paja memory mode on shared visible
-   behavior. Opening local HTML in Paja cannot establish signed identity
-   equivalence. Qualify optional shell next, then each requested operation.
+After prevention and lifecycle checks pass, compare the same signed build
+with Paja memory mode on shared visible behavior. Opening HTML in Paja alone
+cannot establish signed identity equivalence. Qualify optional shell and
+each requested operation separately.

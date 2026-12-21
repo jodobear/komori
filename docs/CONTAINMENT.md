@@ -57,6 +57,17 @@ bounds what Koodu can infer. The [WebKit signal](https://webkitgtk.org/reference
 reports JavaScript window initialization. It supplies no allocation veto or
 proof that all allocations emit a signal.
 
+## C2. Launch and callback order
+
+[Lean](../proofs/lean/README.md) checks arbitrary finite histories of one slot.
+Every accepted callback needs an earlier accepted first script, launch and
+verified installation in that generation, in order. Invalidation excludes
+all older tags forever. A fresh generation can still complete the sequence.
+The host must serialize decisions, tag callbacks immutably, filter obsolete
+loss notifications and advance generations without reuse. The model assumes
+a truthful installation report and complete mediation of execution. It cannot
+supply those facts. A hello alone establishes neither.
+
 ## C3. Frozen experimental acceptance
 
 Use the signed first-script fixture under the existing disposable supervisor.
@@ -77,3 +88,39 @@ with Kehto's default policy and the unlocked lab profile.
 - Remove the observer, lose a marker, repeat a generation, change a count,
   omit cleanup or corrupt the transcript. Each must fail. Never count a
   refused launch as a successful transport control.
+
+## C4. Experimental adapter
+
+[Run the matrix](../dev/browser/README.md#guarded-fixtures) with ephemeral
+WebKitGTK 2.54.3. [Preparation](../dev/browser/prepare.mjs) accepts one fixed
+signed input. It calls the pinned Kehto preparation code with no domains.
+The harness replaces the one known classic script with a gate. It samples
+the first CSP declaration, empty namespace, absence of selected globals,
+the default Trusted Types policy and two locked factories. It inserts the
+instrumented script only on success. No general HTML rewrite or independent
+attestation of all locks follows from these samples.
+
+[Host](../dev/browser/guarded.html) checks source and opaque origin. It counts
+the first-script message separately from the native frame's script-entry event.
+Each lab listener emits a constant label and its own frame ID. It exposes no
+host command. The fixed script generates those events. Other code could fake
+them. The control profile disables both nested-context and resource-hint locks.
+This comparison cannot isolate the contribution of either lock alone.
+
+## C5. Decision
+
+**Keep arbitrary execution disabled.** Default preparation refused all five
+named child cases. Each unlocked counterpart produced a third native window.
+Immediate removal left zero children at the parent sample. A missing prelude
+and a partial install both stopped the script. The partial case still delivered
+a port. A fresh generation worked after refusal. These are results for the
+fixed adapter only. Separate renderer death, suspension and silent port trials
+cannot establish cleanup in a combined guarded session.
+
+Before enabling author code, account for every allowed creation and navigation
+path on the selected engine. Require evidence that enforcement applies before
+allocation and survives failed installation. Review coverage again on version
+changes. Test actual adapter cancellation, stale callbacks, rejected handoffs,
+resource ownership, repeated replacement and process loss with independent
+observers. Compare the same signed build with Paja only after the execution
+gate closes those gaps. No change to the no-child rule.
