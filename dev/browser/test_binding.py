@@ -1,0 +1,99 @@
+"""Offline controls for the fixed binding trials."""
+import unittest
+
+from binding import CASES, check
+
+
+HOST = ["KFRAME init", "KFRAME window 7 10 1"]
+FIRST = ["KFRAME window 7 11 0"]
+ONE = ["KFRAME message 1"]
+RELEASE = ["KFRAME release 7 11 0"]
+SECOND = ["KFRAME window 7 12 0", "KFRAME message 1", "KFRAME release 7 12 0"]
+END = ["KFRAME release 7 10 1"]
+
+TRIALS = {
+    "bind-valid": (
+        "policy open-1 bind-1 invalidate-1 close-1 remove-1",
+        HOST + FIRST + ONE + RELEASE + END),
+    "bind-missing": (
+        "policy open-1 timeout invalidate-1 remove-1",
+        HOST + FIRST + RELEASE + END),
+    "bind-malformed": (
+        "policy open-1 malformed invalidate-1 reject-close reject-close remove-1",
+        HOST + FIRST + ["KFRAME message 2"] + RELEASE + END),
+    "bind-duplicate": (
+        "policy open-1 bind-1 duplicate invalidate-1 reject-close close-1 remove-1",
+        HOST + FIRST + ONE + ONE + RELEASE + END),
+    "bind-foreign": (
+        "policy foreign reject-close open-1 bind-1 invalidate-1 close-1 remove-1",
+        HOST + ONE + FIRST + ONE + RELEASE + END),
+    "bind-stale": (
+        "policy open-1 hold invalidate-1 remove-1 open-2 bind-2 stale reject-close "
+        "invalidate-2 close-2 remove-2",
+        HOST + FIRST + ONE + RELEASE + SECOND + END),
+    "bind-reload": (
+        "policy open-1 bind-1 invalidate-1 close-1 remove-1 open-2 bind-2 late-discard "
+        "invalidate-2 close-2 remove-2",
+        HOST + FIRST + ONE + RELEASE + SECOND + END),
+    "bind-death": (
+        "policy open-1 bind-1 pending",
+        HOST + FIRST + ONE),
+    "bind-suspend": (
+        "policy open-1 bind-1 pending",
+        HOST + FIRST + ONE + RELEASE + END),
+    "bind-sibling": (
+        "policy open-1 bind-1 open-2 hold invalidate-1 close-1 remove-1 open-3 bind-3 "
+        "bind-2 invalidate-3 close-3 remove-3 invalidate-2 close-2 remove-2",
+        HOST + FIRST + ONE + SECOND[:2] + RELEASE +
+        ["KFRAME window 7 13 0", "KFRAME message 1", "KFRAME release 7 13 0"] +
+        SECOND[2:] + END),
+}
+
+
+def mutations(trace):
+    for i, event in enumerate(trace):
+        for change in ([], [event, event], [event + " "], [None]):
+            yield trace[:i] + change + trace[i + 1:]
+        if i and event != trace[i - 1]:
+            yield trace[:i - 1] + [event, trace[i - 1]] + trace[i + 1:]
+
+
+class BindingTest(unittest.TestCase):
+    def test_matrix(self):
+        self.assertEqual(CASES, tuple(TRIALS))
+        for case, (events, lines) in TRIALS.items():
+            check(case, events.split(), lines)
+            for wrong in (*CASES, "unknown", None, []):
+                if wrong != case:
+                    with self.subTest(case=case, wrong=wrong), self.assertRaises(ValueError):
+                        check(wrong, events.split(), lines)
+
+    def test_mutations(self):
+        for case, (events, lines) in TRIALS.items():
+            observed = events.split()
+            for bad in (None, [], events, *mutations(observed)):
+                with self.subTest(case=case, observed=bad), self.assertRaises(ValueError):
+                    check(case, bad, lines)
+            for bad in (None, [], *mutations(lines)):
+                with self.subTest(case=case, lines=bad), self.assertRaises(ValueError):
+                    check(case, observed, bad)
+
+    def test_native_identity(self):
+        events, lines = TRIALS["bind-reload"]
+        for old, new in (
+            ("7 12", "8 12"), ("7 12", "7 11"), ("7 11", "7 10"),
+            ("7 11", "7 0"), ("7 10", "0 10"), ("12 0", "12 1"),
+            ("10 1", "10 0"), ("release 7 11", "release 7 12"),
+            ("message 1", "message 2"), ("message 1", "message 01"),
+        ):
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                check("bind-reload", events.split(), [line.replace(old, new) for line in lines])
+        with self.assertRaises(ValueError):
+            check("bind-reload", events.split(), HOST + FIRST + ONE + SECOND + RELEASE + END)
+
+
+if __name__ == "__main__":
+    result = unittest.main(exit=False).result
+    if not result.wasSuccessful() or result.testsRun != 3 or result.skipped or result.expectedFailures:
+        raise SystemExit("incomplete binding controls")
+    print("Binding controls passed")
