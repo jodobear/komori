@@ -1,8 +1,10 @@
 """Launch only frozen offline controls, each on a new virtual display."""
 
 import argparse
+import binding
 import containment
 import frames
+import ownership
 import hashlib
 import json
 import os
@@ -48,7 +50,8 @@ def launch(case, disable, saved=None):
     directory = saved or Path(tempfile.mkdtemp(prefix="koodu-browser-"))
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
-    name = "independent" if case in WEB else "valid"
+    bound = case in binding.CASES
+    name = "independent" if case in WEB or bound else "valid"
     if case in ("optional", "changed", "required"):
         name = case
     verdict = sp.check_output(
@@ -80,9 +83,10 @@ def launch(case, disable, saved=None):
     keep("input.html", body)
     guarded = case in containment.CASES
     page = "transport.html" if case in WEB else "lab.html"
-    if guarded:
-        page = "guarded.html"
-        plans = sp.check_output(["node", HERE / "prepare.mjs", case], timeout=30)
+    if guarded or bound:
+        page = "bind.html" if bound else "guarded.html"
+        generator = HERE / ("bind.mjs" if bound else "prepare.mjs")
+        plans = sp.check_output(["node", generator, case], timeout=30)
         keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]
     files.append(directory / "input.html")
@@ -93,16 +97,24 @@ def launch(case, disable, saved=None):
     for lib in ("WebKit-6.0", "JavaScriptCore-6.0", "Soup-3.0"):
         path = gir / f"{lib}.typelib"
         files.append(path)
-    if guarded:
+    if guarded or bound:
         files.append(directory / "plans.json")
-    if case in WEB or (guarded and not disable):
+    if bound:
+        keep("owner", ownership.build())
+        if not saved:
+            (directory / "owner").chmod(0o700)
+        files.append(directory / "owner")
+    if case in WEB or ((guarded or bound) and not disable):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
     args = command(directory, keep, files, case, disable)
+    if guarded or bound:
+        files.extend([generator, HERE.parent / "kehto/source.mjs"])
+    if bound:
+        files.extend([HERE / "owner.rs", HERE / "ownership.py", HERE / "binding.py"])
     if guarded:
-        files.extend([HERE / "prepare.mjs", HERE / "containment.py",
-                      HERE.parent / "kehto/source.mjs"])
-    if case in WEB or guarded:
+        files.append(HERE / "containment.py")
+    if case in WEB or guarded or bound:
         files.extend([HERE / "frames.c", HERE / "frames.py"])
     files += [
         Path(__file__), HERE / "isolated.py",
@@ -162,11 +174,12 @@ def launch(case, disable, saved=None):
         raise ValueError("different run or input")
     print(records, flush=True)
     check(case, records[0])
-    if guarded:
+    if guarded or bound:
         lines = (directory / "log").read_text().splitlines()
-        containment.check(case, records[0]["observed"],
-                          [line for line in lines if line.startswith("KFRAME")])
-        print(f"Containment fixture matched {case}")
+        checker = binding if bound else containment
+        checker.check(case, records[0]["observed"],
+                      [line for line in lines if line.startswith("KFRAME")])
+        print(f"{'Binding' if bound else 'Containment'} fixture matched {case}")
     if case == "ports":
         challenge(records[0])
     if case in WEB:
@@ -190,7 +203,8 @@ def check(case, record):
         raise ValueError("ambiguous process")
     hits = [["/start", None], ["/control", "control=1"]]
     times = record["port_times"]
-    if case in containment.CASES:
+    bound = case in binding.CASES
+    if bound or case in containment.CASES:
         if times != []:
             raise ValueError("unexpected port times")
     elif case in WEB:
@@ -199,25 +213,28 @@ def check(case, record):
         check_lab(case, record, hits, times)
     if record["hits"] != hits + [["/pending", "control=1"]]:
         raise ValueError("unexpected network or cookie observations")
-    samples = {"death": 3, "suspend": 5}.get(case, 4)
+    action = case.removeprefix("bind-") if bound else case
+    samples = {"death": 3, "suspend": 5}.get(action, 4)
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
         raise ValueError("window ownership")
     if record["case"] != case or record["action"] != (
-        case if case in ("close", "interrupt", "death") else "quit"
+        action if action in ("close", "interrupt", "death") else "quit"
     ):
         raise ValueError("wrong trial")
-    if record["stops"] != ["stop " + record["action"]] * (1 if case == "death" else 2):
+    if record["stops"] != ["stop " + record["action"]] * (1 if action == "death" else 2):
         raise ValueError("wrong stops")
     timeline = record["timeline"]
     if (
         set(timeline) != {"pending", "stop", "disconnect"}
         or any(type(t) is not int for t in timeline.values())
-        or (times and times[1] >= timeline["pending"])
+        or (times and times[-1] >= timeline["pending"])
         or not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"]
     ):
         raise ValueError("work did not span first stop")
     seen = set(pids[:2])
-    if not record["adopted"]:
+    if bound:
+        ownership.check(case, record)
+    elif not record["adopted"]:
         raise ValueError("missing helper observations")
     for pid, status in record["adopted"]:
         if type(pid) is not int or pid in seen or type(status) is not int:
@@ -247,17 +264,19 @@ def check_lab(case, record, hits, times):
     ports = None
     if case == "ports":
         ports = {
-            "replies": [[1], [1], [1, 2]],
+            "replies": [[1], [1], [1, 2], [1, 2]],
             "events": [],
             "controls": [
-                [i, event] for i in range(3) for event in ("close", "messageerror")
+                [i, event] for i in range(4) for event in ("close", "messageerror")
             ],
         }
-        hits.extend([["/armed", "control=1"], ["/observed", "control=1"]])
+        hits.extend([[path, "control=1"] for path in ("/armed", "/delayed", "/observed")])
         if (
-            len(times) != 2
+            len(times) != 3
             or any(type(t) is not int or t <= 0 for t in times)
-            or times[1] - times[0] < 3_000_000_000
+            or times[1] - times[0] < 500_000_000
+            or times[1] >= times[2]
+            or times[2] - times[0] < 3_000_000_000
         ):
             raise ValueError("incomplete port observation interval")
     elif times != []:
@@ -337,10 +356,12 @@ def challenge(record):
             "timeline",
             dict(record["timeline"], disconnect=record["timeline"]["stop"] - 1),
         ),
-        ("port_times", [10, 80_000_010]),
+        ("port_times", [10, 500_000_010, 600_000_010]),
+        ("port_times", [10, 80_000_010, 3_000_000_010]),
+        ("port_times", [10, 4_000_000_010, 3_000_000_010]),
         (
             "port_times",
-            [record["timeline"]["disconnect"] + n for n in (1, 4_000_000_000)],
+            [record["timeline"]["disconnect"] + n for n in (1, 600_000_000, 4_000_000_000)],
         ),
         (
             "observed",
@@ -365,17 +386,17 @@ def challenge(record):
     else:
         raise AssertionError("missing listener controls")
     check("ports", record)
-    print("12 altered records rejected, intact port trial restored")
+    print("14 altered records rejected, intact port trial restored")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("case", choices=CASES + containment.CASES + ("all", "containment"))
+    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.CASES}
+    parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--verify", type=Path)
     options = parser.parse_args()
-    if options.verify and (options.case in ("all", "containment") or options.disable_observer):
+    if options.verify and (options.case in selection or options.disable_observer):
         parser.error("verify one enabled case at a time")
-    selection = {"all": CASES, "containment": containment.CASES}
     for name in selection.get(options.case, [options.case]):
         launch(name, options.disable_observer, options.verify)

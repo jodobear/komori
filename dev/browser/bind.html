@@ -1,0 +1,199 @@
+<!doctype html>
+<head>
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'">
+</head>
+<body>
+<script type="module">
+// Fixed test host. All telemetry stays in the parent. No domain traffic.
+const prepared = __PLANS__;
+const scenario = __CASE__;
+const events = [];
+const sessions = new Set();
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+let held;
+let generation = 0;
+
+async function until(done) {
+    for (let i = 0; i < 150 && !done(); i++) await wait(20);
+    if (!done()) throw new Error('expected fixture event missing');
+}
+
+// Observe actual host calls independently of the retirement path.
+const labels = new WeakMap();
+const closed = new WeakSet();
+const close = MessagePort.prototype.close;
+MessagePort.prototype.close = function () {
+    if (closed.has(this)) events.push('double close');
+    close.call(this);
+    closed.add(this);
+    events.push(labels.get(this) ?? 'reject-close');
+};
+
+function reject(ports) {
+    for (const port of ports) port.close();
+}
+
+function retire(slot, rejected = []) {
+    if (!sessions.delete(slot)) throw new Error('repeated retirement');
+    events.push('invalidate-' + slot.id);
+    reject(rejected);
+    if (slot.pending) {
+        slot.pending.close();
+        slot.pending = null;
+    }
+    if (slot.port) {
+        slot.port.onmessage = null;
+        slot.port.onmessageerror = null;
+        slot.port.close();
+        slot.port = null;
+    }
+    slot.frame.onload = null;
+    slot.frame.remove();
+    if (!slot.frame.isConnected) events.push('remove-' + slot.id);
+}
+
+function bind(slot) {
+    if (!sessions.has(slot)) {
+        events.push('stale');
+        return;
+    }
+    slot.port = slot.pending;
+    slot.pending = null;
+    labels.set(slot.port, 'close-' + slot.id);
+    slot.port.onmessage = slot.port.onmessageerror = () => {
+        events.push('unexpected traffic');
+        retire(slot);
+    };
+    events.push('bind-' + slot.id);
+}
+
+function receive(event) {
+    const slot = [...sessions].find(s => s.frame.contentWindow === event.source);
+    if (!slot) {
+        events.push('foreign');
+        reject(event.ports);
+    } else if (slot.received) {
+        events.push('duplicate');
+        retire(slot, event.ports);
+        if (held === slot) held = null;
+    } else if (event.data?.type !== 'napplet.hello') {
+        events.push('wrong-type');
+        retire(slot, event.ports);
+    } else if (event.origin !== 'null' || Object.keys(event.data).length !== 1
+               || event.ports.length !== 1) {
+        events.push('malformed');
+        retire(slot, event.ports);
+    } else {
+        slot.received = true;
+        slot.pending = event.ports[0];
+        if (slot.hold) {
+            held = slot;
+            events.push('hold');
+        } else {
+            bind(slot);
+        }
+    }
+}
+
+// Synthetic peers replace the entire document for negative handoff controls.
+const synthetic = ['bind-duplicate', 'bind-held-duplicate', 'bind-malformed',
+    'bind-missing', 'bind-type', 'bind-shape'].includes(scenario);
+
+function peer(mode) {
+    const send = count => {
+        const ports = Array.from({length: count}, () => new MessageChannel().port2);
+        const message = {type: mode === 'bind-type' ? 'other' : 'napplet.hello'};
+        if (mode === 'bind-shape') message.extra = true;
+        parent.postMessage(message, '*', ports);
+    };
+    if (mode !== 'bind-missing') send(mode === 'bind-malformed' ? 2 : 1);
+    if (mode.endsWith('-duplicate')) send(1);
+}
+
+async function open(hold = false) {
+    const frame = document.createElement('iframe');
+    const slot = {id: ++generation, frame, hold, loads: 0};
+    frame.sandbox = 'allow-scripts';
+    frame.onload = () => {
+        if (++slot.loads > 1) {
+            events.push('second load');
+            retire(slot);
+        }
+    };
+    frame.srcdoc = synthetic
+        ? '<script>(' + peer + ')(' + JSON.stringify(scenario) + ')<\/script>'
+        : prepared;
+    document.body.append(frame);
+    // Resolve the sender at handoff. Reading contentWindow here initializes a blank window.
+    sessions.add(slot);
+    events.push('open-' + slot.id);
+    if (scenario === 'bind-missing') {
+        await until(() => slot.loads === 1);
+        await wait(300);
+        if (!slot.port) {
+            events.push('timeout');
+            retire(slot);
+        }
+    } else if (synthetic) {
+        await until(() => !sessions.has(slot));
+    } else {
+        await until(() => slot.loads === 1 && (hold ? held === slot : slot.port));
+    }
+    return slot;
+}
+
+await fetch('/control');
+const probe = document.createElement('iframe');
+probe.sandbox = 'allow-scripts';
+probe.src = '/forbidden-frame';
+let blocked = false;
+addEventListener('securitypolicyviolation', event => {
+    if (event.effectiveDirective === 'frame-src') blocked = true;
+}, {once: true});
+document.body.append(probe);
+await until(() => blocked);
+probe.remove();
+events.push('policy');
+
+addEventListener('message', receive);
+const first = await open(scenario === 'bind-stale' || scenario === 'bind-held-duplicate');
+if (scenario === 'bind-foreign') {
+    const other = document.createElement('iframe');
+    other.sandbox = 'allow-scripts';
+    other.srcdoc = prepared;
+    document.body.append(other);
+    await until(() => events.includes('foreign'));
+    other.remove();
+}
+if (scenario === 'bind-death' || scenario === 'bind-suspend') {
+    events.push('pending');
+} else {
+    const sibling = scenario === 'bind-sibling' ? await open(true) : null;
+    // Hold the same local completion across replacement. No NAP effect.
+    const delivery = slot => {
+        const gate = Promise.withResolvers();
+        const done = gate.promise.then(() => {
+            events.push(sessions.has(slot) && slot.port ? 'fresh-delivery' : 'late-discard');
+        });
+        return () => { gate.resolve(); return done; };
+    };
+    const release = scenario === 'bind-reload' ? delivery(first) : null;
+    if (sessions.has(first)) retire(first);
+    if (sibling || scenario === 'bind-stale' || release) {
+        const next = await open();
+        if (held) {
+            bind(held);
+            held = null;
+        } else {
+            await release();
+            await delivery(next)();
+        }
+        retire(next);
+        if (sibling) retire(sibling);
+    }
+    if (sessions.size || held) throw new Error('live binding');
+    removeEventListener('message', receive);
+}
+document.title = JSON.stringify(events);
+await fetch('/pending');
+</script>

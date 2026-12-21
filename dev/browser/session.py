@@ -19,8 +19,12 @@ sys.path.insert(0, "/lab")
 from kwin import focus, owner, verify
 
 case = os.environ["CASE"]
+bound = Path("bind.html").is_file()
+mode = case.removeprefix("bind-") if bound else case
 if Path("plans.json").is_file():
-    page = Path("guarded.html").read_text().replace(
+    page = Path("bind.html" if bound else "guarded.html").read_text().replace(
+        "__CASE__", json.dumps(case)
+    ).replace(
         "__PLANS__", Path("plans.json").read_text().replace("<", "\\u003c")
     ).encode()
 else:
@@ -42,7 +46,7 @@ disconnected = threading.Event()
 
 class Witness(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path in ("/armed", "/observed"):
+        if self.path in ("/armed", "/delayed", "/observed"):
             port_times.append(time.monotonic_ns())
         hits.append([self.path, self.headers.get("Cookie")])
         if self.path == "/pending":
@@ -85,17 +89,24 @@ resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 38765), Witness)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 p = sp.Popen(
-    ["/usr/bin/python3", "-IB", "/lab/probe.py"],
+    ["/lab/owner"] if bound else ["/usr/bin/python3", "-IB", "/lab/probe.py"],
     stdout=sp.PIPE,
     stdin=sp.PIPE,
     text=True,
 )
+client = p.pid
+ownership = {}
+if bound:
+    kind, number = read().split()
+    require(kind == "client", "missing GTK pid")
+    client = int(number)
+    ownership["pid"] = p.pid
 engine = json.loads(read())
 require(engine[3:] == [True, False, False], engine)
-verify(p.pid)
+verify(client)
 write("go")
 require(pending.wait(18), ("pending request absent", hits))
-verify(p.pid)
+verify(client)
 title = read()
 require(title.startswith("title "), title)
 observation = json.loads(title[6:])
@@ -110,35 +121,67 @@ require(len(renderers) == 1, renderers)
 pid = renderers[0]
 fd = os.pidfd_open(pid)
 stat = Path(f"/proc/{pid}/status")
-action = case if case in ("death", "close", "interrupt") else "quit"
-verify(p.pid)
+if bound:
+    # WebKit runs the renderer below a sandbox helper. Record its direct
+    # parent before signaling. A random abnormal helper exit is not proof.
+    def parent_of(process):
+        for line in Path(f"/proc/{process}/status").read_text().splitlines():
+            if line.startswith("PPid:"):
+                return int(line.split()[1])
+        raise ValueError("missing process ancestry")
+
+    require(parent_of(client) == p.pid, "client owner mismatch")
+    parent = parent_of(pid)
+    ownership["parent"] = parent
+    ownership["helper"] = Path(f"/proc/{parent}/comm").read_text().strip()
+action = mode if mode in ("death", "close", "interrupt") else "quit"
+verify(client)
 stops = []
-if case == "death":
+if mode == "death":
+    if bound:
+        write("loss")
     timeline["stop"] = time.monotonic_ns()
     signal.pidfd_send_signal(fd, signal.SIGTERM)
 else:
-    if case == "suspend":
+    if mode == "suspend":
         signal.pidfd_send_signal(fd, signal.SIGSTOP)
         time.sleep(0.1)
         require("State:\tT" in stat.read_text(), "renderer still running")
-        verify(p.pid)
+        verify(client)
+        if bound:
+            ownership["frozen"] = time.monotonic_ns()
+            write("deadline")
+            require(read() == "expired", "missing Rust timer")
+            require("State:\tT" in stat.read_text(), "resumed before expiry")
     for attempt in range(2):
         if attempt == 0:
             timeline["stop"] = time.monotonic_ns()
-        if action == "interrupt":
+        if bound:
+            if attempt:
+                write("again")
+            elif mode != "suspend":
+                write("stop")
+        elif action == "interrupt":
             p.send_signal(signal.SIGINT)
         else:
             write(action)
         stops.append(read())
         require(stops[-1] == f"stop {action}", "unexpected shutdown")
         if attempt == 0:
-            verify(p.pid)
-    if case == "suspend":
+            verify(client)
+    if mode == "suspend":
+        if bound:
+            require("State:\tT" in stat.read_text(), "resumed before second stop")
+            ownership["resumed"] = time.monotonic_ns()
         signal.pidfd_send_signal(fd, signal.SIGCONT)
-exit_code = p.wait(5)
+exit_code = p.wait(6 if bound else 5)
 remaining = p.stdout.read().splitlines()
+if bound:
+    ownership["exited"] = time.monotonic_ns()
+    require(remaining and remaining[-1].startswith("reaped "), ("no owner report", remaining))
+    ownership["reaped"] = json.loads(remaining.pop()[7:])
 require(
-    exit_code == 0 and remaining == (["stop death"] if case == "death" else []),
+    exit_code == 0 and remaining == (["stop death"] if mode == "death" else []),
     (exit_code, remaining),
 )
 deadline = time.monotonic() + 3
@@ -160,10 +203,11 @@ print(
     + json.dumps(
         {
             "engine": engine,
-            "client": p.pid,
+            "client": client,
             "renderer": pid,
             "status": exit_code,
             "adopted": reaped,
+            **({"owner": ownership} if bound else {}),
             "hits": hits,
             "observed": observation,
             "focus": focus,

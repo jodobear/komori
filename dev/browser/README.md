@@ -18,7 +18,7 @@ python3 -B dev/browser/trial.py valid --disable-observer
 
 Last command must fail with `first script or execution witness missing or unexpected`.
 A setup error gives no credit. Substitute any case below for `all`.
-Replay saved records with `python3 -B dev/browser/trial.py ports --verify DIRECTORY` using the original directory and case. The port trial challenges twelve altered observations. Keep printed directories private. Each preserves arguments, hashes, start time,
+Replay saved records with `python3 -B dev/browser/trial.py ports --verify DIRECTORY` using the original directory and case. The port trial challenges fourteen altered observations. Keep printed directories private. Each preserves arguments, hashes, start time,
 raw observations, logs and wrapper status on completion. Never launch inner
 scripts separately. Missing isolation or missing evidence blocks the trial.
 
@@ -29,7 +29,7 @@ scripts separately. Missing isolation or missing evidence blocks the trial.
 | transport | One source-checked handoff, one reply on the transferred port, explicit close, frame removed |
 | nested | Same exchange with a real child context. Detect one child, reject, close and remove. **Counterexample to prevention** |
 | transient | One native extra window, removed before the parent observes the reply. **Counterexample to sampling** |
-| ports | Three peers answer once. Closed and silent peers give no further reply or event over three seconds. Live control answers again |
+| ports | Four peers answer once. Closed and silent peers give no further reply or event over three seconds. Live and delayed controls answer again. Require a server observation of the delayed reply at least 500 ms after arming |
 | death | Terminate sole renderer via pidfd with pending work. Require GTK termination signal and clean client exit |
 | suspend | Observe stopped renderer via procfs. Issue both quit requests before resuming it |
 | quit, close, interrupt | Twice request main loop shutdown, GTK window close or SIGINT with loopback request outstanding |
@@ -120,15 +120,55 @@ distinguish fixture events from engine facts.
 - `guard-reload` requires two launches. `guard-recover` requires a partial
   install refusal followed by a successful fresh launch in the same view.
 
+## Binding and process ownership
+
+Use the guarded fixture prerequisites, the same pinned Rust toolchain and
+the same clean revision for launch and replay. Run these separately from
+`all` and `containment`.
+
+```sh
+python3 -B dev/browser/test_binding.py
+python3 -B dev/browser/test_ownership.py
+python3 -B dev/browser/trial.py binding
+python3 -B dev/browser/trial.py bind-valid --verify DIRECTORY
+python3 -B dev/browser/trial.py bind-valid --disable-observer
+```
+
+Expect the last command to fail with `missing native observer` after
+a working handoff. The two offline tests challenge the checkers only.
+[The host](bind.html) receives messages from actual sandboxed frames.
+[The extension](frames.c) independently counts transferred ports on each
+parent message. Only the host checks message shape and source, intercepts
+close calls by endpoint identity and checks frame removal. Lab output
+uses the parent's title. No extra diagnostic message from the bound child.
+
+| Cases with the `bind-` prefix | Required observations |
+|---|---|
+| valid, foreign | [Pinned preparation](bind.mjs) keeps the independent fixture's author script intact. Bind once. Reject a transfer from an unregistered opaque sibling without replacing the first binding |
+| missing, malformed, shape, type | Synthetic peers replace the entire document. Require timeout after load, two transferred ports, an extra field or a wrong message type respectively. Close every rejected transfer exactly once |
+| duplicate, held-duplicate | Synthetic peers send a second hello after acceptance or while the first port is held. Invalidate and close both ports |
+| stale, reload, sibling | Close pending or bound ports before replacement. Discard a delayed bind and an old local completion. Accept the fresh completion. A sibling can finish binding after replacement |
+| death, suspend | Keep a bound frame and the parent's HTTP request live. Require real renderer termination or two stop acknowledgements while the renderer remains stopped |
+
+The [Rust lab owner](owner.rs) starts GTK as a child and reaps adopted helpers.
+The outer supervisor verifies GTK ownership, records the renderer's sandbox
+parent before shutdown and requires no adopted children of its own. Only that
+sandbox parent may return 143 in the termination case. Other helpers must exit
+normally. The suspension case arms a 500 ms Rust timer after the confirmed
+stop. Wait for expiry before crediting shutdown. The five-second shutdown
+budget spans both stop requests, client exit and helper collection. These
+are test parameters. The experiment resumes the renderer after both requests.
+
 ## Limits
 
-Only the [frozen fixtures](../admission/) run. The test wrapper admits bytes
+Only [frozen fixtures](../admission/) and fixed lab controls run. The test wrapper admits bytes
 before loading a sandboxed srcdoc. It uses frame messages and title telemetry
 to count a known script, with no native command handler. These signals would
 be forgeable by arbitrary content. No production bootstrap, domain operations,
 storage persistence trial, global I/O monitor or proof of child reaping by the
-application itself. The supervisor can adopt helpers after GTK exits. Repeated
-stop exercises the Python client. Rust deadline preservation, cancellation
-count, stale delivery and disposal during indefinite suspension remain open.
+application itself. The original trials allow the supervisor to adopt helpers
+after GTK exits. Binding trials require the separate test owner to do so.
+Product deadlines, cancellation, stale domain delivery and disposal during
+indefinite suspension remain open.
 These checks require the reviewed WebKitGTK 2.54.3. The port case records a counterexample. A change requires
 review. Silence cannot establish the instant of closure.

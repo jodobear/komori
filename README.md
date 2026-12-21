@@ -20,7 +20,7 @@ dev/check
 | Question | Owner |
 |---|---|
 | What can an author do first? | [Product](docs/PRODUCT.md) |
-| What still blocks execution? | [C5 findings and C6 plan](docs/CONTAINMENT.md#c5-decision) |
+| What still blocks execution? | [C6 decision and evidence](docs/CONTAINMENT.md#c6-decision) |
 | Which fixes could help other projects? | [Upstream opportunities](docs/UPSTREAM.md) |
 | Which Kehto behaviors belong in Koodu? | [Runtime comparison and gaps](docs/KEHTO.md) |
 | Which drafts, capabilities and launch rules apply? | [Protocol](docs/PROTOCOL.md) |

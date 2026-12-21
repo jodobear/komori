@@ -64,7 +64,8 @@ transport, enforcement or the full Kehto runtime are under test.
 Review [coverage](CONTAINMENT.md) before interpreting a pass. Run
 `proofs/lean/check --faults` with the [pinned Lean toolchain](../proofs/lean/README.md)
 and run the [isolated browser matrix](../dev/browser/README.md#guarded-fixtures)
-separately. Local CI requires the synthetic containment controls. It grants no
+and [binding trials](../dev/browser/README.md#binding-and-process-ownership)
+separately. Local CI requires synthetic frame, containment, binding and ownership controls. It grants no
 browser or Lean credit.
 
 ## Before pushing

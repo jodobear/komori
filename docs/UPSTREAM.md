@@ -26,7 +26,11 @@ review the changed trace before updating Koodu's expectation.
 **Capability question.** Can an embedder permit one sandboxed document and
 prevent all descendants before creation, including short-lived children?
 Ask for the supported enforcement point, coverage and version guarantees
-if [C6 review](CONTAINMENT.md#c6-plan) cannot establish them. This is an API
+for the gap in the [C6 review](CONTAINMENT.md#c6-decision).
+The reviewed Debian 2.54.3 build documents policy decisions for new-page
+navigation and new-window requests. Ask separately whether the embedder
+can hold author execution in the same document until installation succeeds
+and refuse a failed install without releasing any author code. This is an API
 question. The [window signal](https://webkitgtk.org/reference/webkitgtk-web-process-extension/stable/signal.ScriptWorld.window-object-cleared.html)
 observes a JavaScript window. Its contract supplies no creation veto.
 
@@ -41,7 +45,8 @@ extra context. These observations alone establish no WebKit defect.
 
 **Clarification for the [NIP-5D draft](PROTOCOL.md#4-source-and-version-policy).**
 Run `python3 -B dev/browser/trial.py ports` with the [isolated setup](../dev/browser/README.md).
-All three peers reply initially. Only the live control replies again.
+All four peers reply initially. Both the immediate and delayed controls
+reply again.
 Closed and silent peers produce no distinguishing event over three seconds
 on the tested build. The observation interval is not a protocol deadline.
 
