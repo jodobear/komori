@@ -60,9 +60,9 @@ proof that all allocations emit a signal.
 ## C2. Launch and callback order
 
 [Lean](../proofs/lean/README.md) checks arbitrary finite histories of one slot.
-Every accepted callback needs an earlier accepted first script, launch and
-verified installation in that generation, in order. Invalidation excludes
-all older tags forever. A fresh generation can still complete the sequence.
+Each accepted callback requires verified installation, launch and first script,
+in that order, within the same generation. Invalidation excludes all older
+tags forever. A fresh generation can still complete the sequence.
 The host must serialize decisions, tag callbacks immutably, filter obsolete
 loss notifications and advance generations without reuse. The model assumes
 a truthful installation report and complete mediation of execution. It cannot
@@ -122,5 +122,4 @@ path on the selected engine. Require evidence that enforcement applies before
 allocation and survives failed installation. Review coverage again on version
 changes. Test actual adapter cancellation, stale callbacks, rejected handoffs,
 resource ownership, repeated replacement and process loss with independent
-observers. Compare the same signed build with Paja only after the execution
-gate closes those gaps. No change to the no-child rule.
+observers. Compare the same signed build with Paja once these checks pass. No change to the no-child rule.
