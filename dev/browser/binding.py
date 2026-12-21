@@ -151,7 +151,7 @@ def sessions(case, lines):
             raise ValueError("invalid session event")
         if "KSESSION" in line:
             trace.append(line)
-        elif line in ("KNAV start", "KNAV srcdoc"):
+        elif line in ("KNAV start", "KNAV srcdoc", "KNAV refused"):
             trace.append(line)
         elif line.startswith("KFRAME window ") and line.endswith(" 0"):
             trace.append("window")
@@ -163,7 +163,7 @@ def sessions(case, lines):
             trace.append("release")
     launch = ["KNAV srcdoc", "window", "read", "gate"]
     expected = ["KSESSION admitted 1", "KNAV start"] + launch
-    expected += ["KSESSION open 1", "KSESSION expired", "KSESSION disconnect 1"]
+    expected += ["KSESSION open 1", "KSESSION expired", "KNAV refused", "KSESSION disconnect 1"]
     if case == "author-retry":
         expected += ["KSESSION rejected bytes", "release", "KSESSION refusal captured",
                      "KSESSION admitted 2"]

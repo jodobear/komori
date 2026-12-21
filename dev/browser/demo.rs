@@ -728,7 +728,7 @@ impl SimpleComponent for Demo {
             Action::Ready => self.view.report(),
             Action::NavigationBlocked => {
                 self.decision
-                    .set_label("Navigation blocked in frame 1. Only the local preview is allowed.");
+                    .set_label("Host navigation blocked. Only the local preview is allowed.");
                 self.decision.set_visible(true);
             }
             Action::ClickReload if self.reload.is_sensitive() => self.reload.emit_clicked(),

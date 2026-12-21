@@ -67,7 +67,7 @@ def verify(directory, keep, case):
                                        input=data, timeout=15).decode()
         check_labels(text, generation, second)
         if case in binding.PARSER:
-            if "Navigation blocked in frame 1" not in text or "Only the local preview is allowed" not in text:
+            if "Host navigation blocked" not in text or "Only the local preview is allowed" not in text:
                 raise ValueError(f"missing host navigation refusal in {text!r}")
             if generation and ("Publisher" not in text or "No grant" not in text):
                 raise ValueError(f"missing publisher or authority in {text!r}")

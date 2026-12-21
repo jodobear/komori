@@ -172,7 +172,8 @@ class BindingTest(unittest.TestCase):
 
     def test_fixture_sessions(self):
         first = ["KSESSION admitted 1", "KNAV start", "KNAV srcdoc", FIRST[0], "KFRAME read 11 module",
-                 "KFRAME gate 11 observed", "KSESSION open 1", "KSESSION expired", "KSESSION disconnect 1"]
+                 "KFRAME gate 11 observed", "KSESSION open 1", "KSESSION expired", "KNAV refused",
+                 "KSESSION disconnect 1"]
         second = ["KNAV srcdoc", SECOND[0], "KFRAME read 12 module", "KFRAME gate 12 observed",
                   "KSESSION open 2", "KSESSION stale rejected"]
         end = ["KSESSION disconnect 2", "KSESSION empty"]
@@ -190,6 +191,8 @@ class BindingTest(unittest.TestCase):
                           "KSESSION admitted 2"]
             expected = first + middle + second + tail
             sessions(case, HOST + expected + END)
+            with self.assertRaises(ValueError):
+                sessions(case, first[:-2] + first[-1:] + middle + ["KNAV refused"] + second + tail)
             early = first[:5] + [first[6], first[5]] + first[7:] + middle + second + tail
             late = first[:-1] + middle + first[-1:] + second + tail
             for bad in (early, late, *mutations(expected)):

@@ -314,7 +314,7 @@ frame ID. A different engine, bootstrap, stack format or fixture needs review.
 No domain service runs. The GTK title sequence and images alone cannot
 distinguish the inert control.
 
-Review both GTK images. The supervisor samples GTK and renderer RSS and
+Review all GTK images. The supervisor samples GTK and renderer RSS and
 descriptor counts at capture. It times Close through disconnection and
 owner exit against a five-second lab budget. The [C8 decision](../../docs/CONTAINMENT.md#c8-decision)
 lists unobserved effects and remaining product requirements.
