@@ -1,14 +1,14 @@
 (function stage() {
-    // Returned to the extension only. No script in the parsed input can start
-    // the module. The parent consumes this closure once, after bind and load.
-    const check = installation();
+    // Parser mode observes the existing module. Only staged mode inserts one.
+    const parser = __PARSER__;
+    const check = installation(parser ? 2 : 1);
     let blocked = false;
     addEventListener('DOMContentLoaded', () => {
         if (!document.querySelector('meta[http-equiv="Content-Security-Policy"]')) return;
         addEventListener('securitypolicyviolation', event => {
             blocked = event.isTrusted && event.effectiveDirective === 'connect-src';
         }, {once: true});
-        fetch('http://127.0.0.1:38765/forbidden', {credentials: 'omit'}).catch(() => {});
+        fetch('http://127.0.0.1:38766/forbidden', {credentials: 'omit'}).catch(() => {});
     }, {once: true});
     return () => {
         const verdict = check();
@@ -35,6 +35,7 @@
                 return 'unknown-factory';
             }
         }
+        if (parser) return 'observed';
         const script = document.createElement('script');
         script.type = __TYPE__;
         script.textContent = __MODULE__;

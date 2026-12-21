@@ -9,9 +9,14 @@ iframe { display: block; width: 100%; height: 100%; border: 0 }
 <body>
 <script type="module">
 // Fixed test host. All telemetry stays in the parent. No domain traffic.
+// The signed module travels in this response as unescaped UTF-8.
+if (document.characterSet !== 'UTF-8' || '·…°' !== '\u00b7\u2026\u00b0')
+    throw Error('incorrect wrapper encoding');
 const prepared = __PLANS__;
 const scenario = __CASE__;
 const author = scenario.startsWith('author-');
+const interrupted = ['author-death', 'author-suspend'].includes(scenario);
+const parser = interrupted || scenario === 'author-parser' || scenario === 'author-retry';
 const events = [];
 const sessions = new Set();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -186,7 +191,7 @@ function testPeer(mode) {
 async function open(hold = false) {
     const frame = document.createElement('iframe');
     const slot = {id: ++generation, frame, hold, loads: 0};
-    slot.testPeer = checkpoint && slot.id === 1;
+    slot.testPeer = (checkpoint && slot.id === 1) || (scenario === 'bind-progress' && slot.id === 2);
     frame.sandbox = 'allow-scripts';
     frame.onload = () => {
         if (!current(slot, 'load')) return;
@@ -228,7 +233,17 @@ async function open(hold = false) {
             if (result !== 'checking-policy') break;
             await wait(20);
         }
-        if (result !== 'released') {
+        if (parser && result === 'observed') {
+            await new Promise(resolve => {
+                globalThis.confirmFixture = id => {
+                    delete globalThis.confirmFixture;
+                    if (id !== slot.id || !current(slot, 'confirm') || !slot.port)
+                        throw Error('invalid native confirmation');
+                    resolve();
+                };
+            });
+        }
+        if (result !== (parser ? 'observed' : 'released')) {
             events.push(result);
             retire(slot);
         }
@@ -277,19 +292,41 @@ if (scenario === 'bind-foreign') {
     await until(() => events.includes('foreign'));
     other.remove();
 }
-if (scenario === 'bind-demo' || author) {
+if (location.pathname === '/sibling') {
+    if (!interrupted || !first.port || !current(first, 'progress')) throw Error('missing sibling');
+    // The host confirms this binding only after retiring the other view.
+    location.assign('/forbidden-navigation');
+    await new Promise(resolve => {
+        globalThis.retireSibling = () => {
+            delete globalThis.retireSibling;
+            retire(first);
+            resolve();
+        };
+    });
+    removeEventListener('message', receive);
+    document.title = JSON.stringify(events);
+} else if (scenario === 'bind-demo' || author) {
     if (!sessions.has(first)) throw Error('initial launch refused');
     if (author) {
-        events.push('released-1');
+        events.push(parser ? 'observed-1' : 'released-1');
         location.assign('/forbidden-navigation');
     }
     const stale = defer(first);
     let active = first;
     document.title = JSON.stringify(events);
     await new Promise(resolve => {
-        globalThis.reloadFixture = async () => {
+        globalThis.reloadFixture = async (refused = false) => {
             delete globalThis.reloadFixture;
             retire(active);
+            if (refused) {
+                await new Promise(resume => {
+                    globalThis.retryFixture = () => {
+                        delete globalThis.retryFixture;
+                        resume();
+                    };
+                    document.title = JSON.stringify(events);
+                });
+            }
             active = await open();
             if (author) {
                 stale();
@@ -297,12 +334,22 @@ if (scenario === 'bind-demo' || author) {
                     const fresh = defer(active);
                     fresh();
                     fresh();
-                    events.push('released-2');
+                    events.push(parser ? 'observed-2' : 'released-2');
                 } else {
                     events.push('refused-2');
                 }
             }
             document.title = JSON.stringify(events);
+            if (interrupted) {
+                globalThis.holdFixture = () => {
+                    delete globalThis.holdFixture;
+                    if (!current(active, 'pending') || !active.port) throw Error('not bound');
+                    events.push('pending');
+                    document.title = JSON.stringify(events);
+                    fetch('/pending');
+                };
+                return;
+            }
             globalThis.retireFixture = () => {
                 delete globalThis.retireFixture;
                 if (sessions.has(active)) retire(active);
@@ -341,6 +388,20 @@ if (scenario === 'bind-demo' || author) {
         retire(next);
     }
     removeEventListener('message', receive);
+} else if (scenario === 'bind-progress') {
+    const sibling = await open();
+    const stale = defer(first);
+    retire(first);
+    const next = await open();
+    stale();
+    // Require a round trip on the original sibling port after replacement.
+    sibling.port.postMessage('defer');
+    await until(() => sibling.deferred);
+    retire(next);
+    sibling.deferred();
+    sibling.deferred();
+    retire(sibling);
+    removeEventListener('message', receive);
 } else if (scenario === 'bind-death' || scenario === 'bind-suspend') {
     events.push('pending');
 } else {
@@ -370,6 +431,8 @@ if (scenario === 'bind-demo' || author) {
     if (sessions.size || held) throw new Error('live binding');
     removeEventListener('message', receive);
 }
-document.title = JSON.stringify(events);
-await fetch('/pending');
+if (location.pathname !== '/sibling') {
+    document.title = JSON.stringify(events);
+    await fetch('/pending');
+}
 </script>

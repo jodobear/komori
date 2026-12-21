@@ -7,8 +7,10 @@ import http.server
 import json
 import os
 import resource
+import select
 import signal
 import socket
+import socketserver
 import subprocess as sp
 import threading
 import time
@@ -20,8 +22,9 @@ sys.path.insert(0, "/lab")
 from kwin import focus, owner, verify
 
 case = os.environ["CASE"]
+paired = case in ("author-death", "author-suspend")
 bound = Path("bind.html").is_file()
-mode = case.removeprefix("bind-") if bound else case
+mode = case.removeprefix("author-").removeprefix("bind-") if bound else case
 if Path("plans.json").is_file():
     page = Path("bind.html" if bound else "guarded.html").read_text().replace(
         "__CASE__", json.dumps(case)
@@ -44,6 +47,12 @@ timeline = {}
 barrier = threading.Event()
 pending = threading.Event()
 disconnected = threading.Event()
+connections = []
+
+
+class Connection(socketserver.BaseRequestHandler):
+    def handle(self):
+        connections.append(self.client_address[1])
 
 
 class Witness(http.server.BaseHTTPRequestHandler):
@@ -64,11 +73,12 @@ class Witness(http.server.BaseHTTPRequestHandler):
                 disconnected.set()
             return
         self.send_response(200)
-        if self.path == "/start":
-            self.send_header("Set-Cookie", "control=1; Path=/")
-            self.send_header("Content-Type", "text/html")
+        if self.path in ("/start", "/sibling"):
+            cookie = "control=1" if self.path == "/start" else "control=2"
+            self.send_header("Set-Cookie", cookie + "; Path=/")
+            self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        if self.path == "/start":
+        if self.path in ("/start", "/sibling"):
             self.wfile.write(page)
 
 
@@ -89,11 +99,11 @@ def require(value, message):
         raise ValueError(message)
 
 
-def renderer():
+def renderer(exclude=None):
     renderers = []
     for path in Path("/proc").glob("[0-9]*/cmdline"):
         try:
-            if path.read_bytes().split(b"\0")[0].endswith(b"/WebKitWebProcess"):
+            if int(path.parent.name) != exclude and path.read_bytes().split(b"\0")[0].endswith(b"/WebKitWebProcess"):
                 renderers.append(int(path.parent.name))
         except FileNotFoundError:
             pass
@@ -114,6 +124,11 @@ resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 38765), Witness)
 threading.Thread(target=server.serve_forever, daemon=True).start()
+if case.startswith("author-"):
+    # Count accepts even when a connection never produces an HTTP request.
+    sink = socketserver.TCPServer(("127.0.0.1", 38766), Connection)
+    listener = threading.Thread(target=sink.serve_forever, args=(0.05,), daemon=True)
+    listener.start()
 p = sp.Popen(
     ["/lab/owner"] if bound else ["/usr/bin/python3", "-IB", "/lab/probe.py"],
     stdout=sp.PIPE,
@@ -134,7 +149,16 @@ write("go")
 if Path("demo").is_file():
     samples = []
     web_samples = []
-    for number, action in enumerate(("reload", "retire"), start=1):
+    final = "hold" if mode in ("death", "suspend") else "retire"
+    # The owner keeps stdout open while it waits for our next command.
+    # Notice a failed GTK capture even if that pipe has not reached EOF.
+    client_fd = os.pidfd_open(client)
+    actions = [("1", "reload"), ("2", final)]
+    if case == "author-retry":
+        actions.insert(1, ("refusal", "retry"))
+    for number, action in actions:
+        ready, _, _ = select.select([client_fd, p.stdout], [], [])
+        require(client_fd not in ready, "demo exited before capture")
         line = read()
         require(line.startswith("title "), "missing demo frame")
         verify(client)
@@ -142,19 +166,31 @@ if Path("demo").is_file():
         if case.startswith("author-"):
             web_samples.append(sample(renderer()))
         print("STATE", line[6:])
-        image = Path(f"/tmp/demo-{number}.png").read_bytes()
+        path = "/tmp/refusal.png" if action == "retry" else f"/tmp/demo-{number}.png"
+        image = Path(path).read_bytes()
         require(0 < len(image) < 2 << 20, "invalid capture size")
         print("PNG", base64.b64encode(image).decode("ascii"))
+        if action == "retry":
+            print("KSESSION refusal captured", file=sys.stderr, flush=True)
         if action == "retire" and case.startswith("author-"):
             timeline["close"] = time.monotonic_ns()
+        if paired and action == "hold":
+            pid = renderer()
+            fd = os.pidfd_open(pid)
         write(action)
+    os.close(client_fd)
 require(pending.wait(18), ("pending request absent", hits))
 verify(client)
 title = read()
 require(title.startswith("title "), title)
 observation = json.loads(title[6:])
-pid = renderer()
-fd = os.pidfd_open(pid)
+if paired:
+    peer = renderer(exclude=pid)
+    peer_fd = os.pidfd_open(peer)
+    require(not select.select([fd, peer_fd], [], [], 0)[0], "renderer exited before fault")
+else:
+    pid = renderer()
+    fd = os.pidfd_open(pid)
 stat = Path(f"/proc/{pid}/status")
 if bound:
     # WebKit runs the renderer below a sandbox helper. Record its direct
@@ -169,14 +205,22 @@ if bound:
     parent = parent_of(pid)
     ownership["parent"] = parent
     ownership["helper"] = Path(f"/proc/{parent}/comm").read_text().strip()
+    if paired:
+        helper = parent_of(peer)
+        require(Path(f"/proc/{helper}/comm").read_text().strip() == "bwrap", "unexpected sibling parent")
+        ownership.update(sibling=peer, sibling_parent=helper)
 action = mode if mode in ("death", "close", "interrupt") else "quit"
 verify(client)
 stops = []
 if mode == "death":
     if bound:
         write("loss")
+    if paired:
+        print("KFAULT terminate", file=sys.stderr, flush=True)
     timeline["stop"] = time.monotonic_ns()
     signal.pidfd_send_signal(fd, signal.SIGTERM)
+    if paired:
+        require(select.select([fd], [], [], 5)[0], "first renderer survived")
 else:
     if mode == "suspend":
         signal.pidfd_send_signal(fd, signal.SIGSTOP)
@@ -185,6 +229,8 @@ else:
         verify(client)
         if bound:
             ownership["frozen"] = time.monotonic_ns()
+            if paired:
+                print("KFAULT frozen", file=sys.stderr, flush=True)
             write("deadline")
             require(read() == "expired", "missing Rust timer")
             require("State:\tT" in stat.read_text(), "resumed before expiry")
@@ -208,6 +254,8 @@ else:
         if bound:
             require("State:\tT" in stat.read_text(), "resumed before second stop")
             ownership["resumed"] = time.monotonic_ns()
+            if paired:
+                print("KFAULT resume", file=sys.stderr, flush=True)
         signal.pidfd_send_signal(fd, signal.SIGCONT)
 exit_code = p.wait(6 if bound else 5)
 remaining = p.stdout.read().splitlines()
@@ -232,7 +280,19 @@ while True:
     else:
         time.sleep(0.03)
 require(not stat.exists() and disconnected.wait(1), ("teardown", pid, hits))
+if paired:
+    require(select.select([peer_fd], [], [], 0)[0] and not Path(f"/proc/{peer}").exists(),
+            "sibling survived")
 server.shutdown()
+if case.startswith("author-"):
+    # All browser processes have exited. Prove this listener can see contact.
+    with socket.create_connection(sink.server_address, timeout=1) as control:
+        source = control.getsockname()[1]
+        require(control.recv(1) == b"", "listener control failed")
+    sink.shutdown()
+    listener.join()
+    sink.server_close()
+    require(connections == [source], "unexpected TCP contact")
 print(
     "RESULT "
     + json.dumps(
@@ -246,6 +306,7 @@ print(
             "adopted": reaped,
             **({"owner": ownership} if bound else {}),
             "hits": hits,
+            **({"accepted": connections, "control": source} if case.startswith("author-") else {}),
             "observed": observation,
             "focus": focus,
             "kwin": int(owner),

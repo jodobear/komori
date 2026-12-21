@@ -17,8 +17,8 @@ python3 -B dev/browser/trial.py valid --disable-observer
 ```
 
 Add `--replay` to any enabled case or group to rebuild and check each receipt
-immediately. Separate selections cover 13 original, 21 containment, 20 binding
-and six [author trials](#offline-author-trial). A skipped group leaves that evidence open.
+immediately. Separate selections cover 13 original, 21 containment, 21 binding
+and ten [author trials](#offline-author-trial). A skipped group leaves that evidence open.
 
 The last command must fail with `first script or execution witness missing or unexpected`.
 A setup error gives no credit. Substitute any case below for `all`.
@@ -44,7 +44,8 @@ compositor-reported window owner and focus before load, reading observations
 and dispatching shutdown. Unknown windows fail. Software rendering only.
 The HTTP observer requires an initially empty cookie, its return on allowed
 requests, no forbidden GET and disconnection during teardown. The sandboxed
-control reports a localStorage exception and a CSP violation. The supervisor
+control reports a localStorage exception and a CSP violation. The Python probe drops its WebView while the GTK loop is still running.
+A native weak reference must clear before interpreter shutdown. The supervisor
 waits for client exit, reaps adopted helpers and requires ECHILD and renderer
 disappearance. Helper status 143 is allowed only during deliberate renderer death.
 
@@ -152,6 +153,7 @@ uses the parent's title. No extra diagnostic message from the bound child.
 | missing, malformed, shape, type | Synthetic peers replace the entire document. Require timeout after load, two transferred ports, an extra field or a wrong message type respectively. Close every rejected transfer exactly once |
 | duplicate, held-duplicate | Synthetic peers send a second hello after acceptance or while the first port is held. Invalidate and close both ports |
 | stale, reload, sibling | Close pending or bound ports before replacement. Discard a delayed bind and an old local completion. Accept the fresh completion. A sibling can finish binding after replacement |
+| progress | Keep a synthetic sibling bound during replacement. Reject the old local completion. Require a round trip over the sibling port after replacement, then one local delivery across two attempts after the replacement closes |
 | death, suspend | Keep a bound frame and the parent's HTTP request live. Require real renderer termination or two stop acknowledgements while the renderer remains stopped |
 | child-hello, child-load, child-port, child-release | Disposable peer with a persistent child. Observe an extra native window and immediate revocation at the named check. Require fresh local delivery. Retry the held callback after replacement |
 | clean-release | Release twice with no child while still bound. Require one delivery and one refusal |
@@ -216,9 +218,15 @@ the two shutdown requests. The signed input goes through normal pinned
 preparation, separate from the staged diagnostic trials.
 
 A fixed delay once captured the toolbar above an empty preview. The client
-now waits up to three seconds for dark pixels inside the WebKit widget, or
+now rejects a deliberately empty GTK snapshot before each capture. An
+empty paint tree during startup also needs another frame. The same
+three-second deadline covers waiting for dark pixels inside the WebKit widget, or
 their absence after refusal. This only selects a capture for the fixed
-black-on-white fixture. Review both GTK snapshots. [The checker](demo.py)
+black-on-white fixture. Each `KPAINT` line in the private log records start
+and finish in microseconds since capture was requested. `EmptyTree` means
+GTK supplied no paint node. `MissingInk` and `RetainedInk` describe the
+wrong preview for a heading and a refusal respectively. Even `Saved` fails
+at or beyond three seconds. Review each GTK snapshot. [The checker](demo.py)
 uses OCR for fixture,
 status and control labels and checks the exact title sequences. The
 supervisor checks focus and records two samples of GTK PID, resident KiB and
@@ -229,31 +237,78 @@ stability. The test leaves the installed inspector unchanged.
 ## Offline author trial
 
 Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
-toolchains and private setup. Run the six cases separately from the other
-three groups. The first command runs and replays all six.
+toolchains and private setup. Start with a rejected reload and recovery in
+one window. The second command runs and replays all ten cases.
 
 ```sh
+python3 -B dev/browser/trial.py author-retry --replay
 python3 -B dev/browser/trial.py author --replay
 python3 -B dev/browser/trial.py author-ready --verify DIRECTORY
 python3 -B dev/browser/trial.py author-ready --disable-observer
 ```
 
 Use the original printed directory for replay. The last command must fail
-with `native binding trace mismatch` after a working launch. Disabling the
+with `module timing or installation mismatch` after a working launch. Disabling the
 read observer leaves the installation gate and frame counts intact.
 
 | Case | Expected result |
 |---|---|
+| author-parser | Keep the original module in place through Kehto preparation. Require one read while interactive before DOMContentLoaded in each generation. Check the loaded document again after handoff. |
+| author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
+| author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |
 | author-ready | One module read in each of two fresh windows. Reject a held completion after reload. Deliver a fresh local completion once across two attempts. Close the second port and remove the frame. |
 | author-inert | Keep the same script text, heading, binding and reload. Set the script type to plain text. Require zero module reads. |
 | author-missing | Run the first module. Omit the bootstrap on reload. Require a timeout, removal and no second read. |
 | author-frame, author-hint, author-partial | Run the first module. Omit one lock group or leave one original method locked on reload. Even with a valid hello, show the specific refusal, retire the transfer and leave no live document. |
 
 The [parent](bind.html) uses the original authenticated handoff. After load
-and binding it asks the [extension](frames.c) to check the one live window.
+and binding it asks the [extension](frames.c) to check the live document in that view.
 The [gate](author.js) waits for a blocked loopback fetch, checks [installation](installation.js),
-storage and the frame factory, then inserts the exact ES module once. No
+storage and the frame factory. In staged cases it inserts the module after load.
+In parser mode this check runs after module entry and cannot prevent it.
+The extension checks selected installed methods again at the intercepted read.
+Require trusted DOMContentLoaded and load events around the correct read phase.
+A read witness can establish neither the first instruction nor all future behavior. No
 diagnostic statement or extra window message enters the signed module.
+
+In parser cases [GTK](demo.rs) verifies the build before navigation and
+holds it until the extension checks the hello, window, opaque origin and
+transferred port. The native handoff consumes the verified build once to open
+a Rust session. A blocked navigation by the test parent appears in GTK.
+The endpoint stays in the parent. Expire one prompt, hold
+another across replacement and reject it without disturbing the fresh one.
+Invalidate Rust state before asking the parent to close on reload or Close.
+Check session and frame events in one log. Each successful gate must precede
+its Rust session. Disconnect the old session before its frame release and
+the next gate. On renderer loss require native retirement. No claim of a JavaScript close
+after process death. No approval or SDK request in these trials.
+
+For `author-retry`, inspect `demo-1.png`, `demo-2.png` and `demo-3.png`
+in the printed directory. The supervisor captures the refusal before it
+activates Retry. Both successful launches use the fixed prepared original.
+Only the native verifier receives the changed copy. This tests the admission
+decision and recovery with two prepared documents. It cannot show containment
+of an arbitrary replacement. The [checker](binding.py) requires release of the
+first frame before the refusal capture and fresh verification before the next
+frame navigation.
+
+For both interruptions, the supervisor pins the original renderer before
+opening a second, offscreen WebKit view. Each has a separate ephemeral
+session, renderer and sandbox helper. The same Rust owner keeps two distinct
+prompts. Withhold confirmation of the sibling's handoff until the original
+renderer dies or the owner deadline passes during suspension. Retire the
+first document alone and reject its stale decision. Then require the sibling's
+native navigation refusal and rejection of its original prompt. Leave a fresh
+prompt live through `Sessions::stop`. Require disconnect, revocation, port
+closure and frame removal. The [checker](binding.py) requires this sequence
+before GTK shutdown and, during suspension, before the supervisor resumes the renderer.
+The supervisor checks both helper exits. This exercises a live sibling
+without exposing a second GTK window or granting a domain.
+
+All author cases direct a blocked fetch to a separate loopback listener.
+Require the CSP event when checking installation. The listener counts TCP
+accepts independently of HTTP. Only the supervisor's positive control after
+client cleanup may connect. This covers one destination inside the namespace.
 
 The [read observer](witness.js) watches for early access and intercepts the
 bootstrap's construction of its namespace Proxy. It restores the constructor
@@ -264,10 +319,38 @@ frame ID. A different engine, bootstrap, stack format or fixture needs review.
 No domain service runs. The GTK title sequence and images alone cannot
 distinguish the inert control.
 
-Review both GTK images. The supervisor samples GTK and renderer RSS and
+Review all GTK images. The supervisor samples GTK and renderer RSS and
 descriptor counts at capture. It times Close through disconnection and
 owner exit against a five-second lab budget. The [C8 decision](../../docs/CONTAINMENT.md#c8-decision)
 lists unobserved effects and remaining product requirements.
+
+## Storage across restart
+
+Run `python3 -B dev/browser/storage.py` with the private KWin prerequisites
+and pinned Rust toolchain. Repeat with `--disable-observer` and require
+`missing or wrong cookie observations` after four launches. Each run shares
+one disposable home and origin across four independent clients. The server
+checks HTTP-only cookies before and after writes. The fixed top-level page
+reports localStorage. Both ephemeral clients start empty. The disk-backed
+control must recover its original values on the fourth launch. Each client
+quits twice with a pending request. Require disconnect, helper reaping and
+no surviving children. This tests the lab network session configuration.
+It excludes other stores, real user profiles and arbitrary napplet documents.
+
+## Whole-process limits
+
+With the same build and private display prerequisites, run in a fresh
+systemd user scope on Linux with cgroup v2 and peak counters.
+
+```sh
+systemd-run --user --scope --quiet -p MemoryMax=2G -p TasksMax=256 -p CPUQuota=200% -- python3 -B dev/browser/budget.py
+```
+
+The [observer](budget.py) checks the effective limits before launching
+`author-suspend --replay`. It samples membership, requires both WebKit
+processes, KWin, bubblewrap, demo and owner, and checks peak usage, limit
+events and final membership. Compilers, capture and replay share the scope.
+The scope imposes these limits. This does not test recovery at exhaustion.
 
 ## Limits
 
@@ -275,7 +358,7 @@ Only [frozen fixtures](../admission/) and fixed lab controls run. The test wrapp
 before loading a sandboxed srcdoc. The original script controls use messages and
 title telemetry that arbitrary content could forge. The author trial uses
 a private read observer and a fixed release function in the parent. No production bootstrap, domain operations,
-storage persistence trial, global I/O monitor or proof of child reaping by the
+comprehensive storage audit, global I/O monitor or proof of child reaping by the
 application itself. The original trials allow the supervisor to adopt helpers
 after GTK exits. Binding trials require the separate test owner to do so.
 Product deadlines, cancellation, stale domain delivery and disposal during

@@ -54,6 +54,13 @@ class OwnerTest(unittest.TestCase):
                       owner=dict(pid=10, parent=14, helper="bwrap", reaped=[[14, 0]], exited=700_000_000,
                                  frozen=10, resumed=550_000_000))
         check("bind-suspend", record)
+        pair = dict(record, owner=dict(record["owner"], sibling=17, sibling_parent=16,
+                                       reaped=[[14, 0], [16, 0]]))
+        check("author-suspend", pair)
+        for change in (dict(sibling=15), dict(sibling_parent=14), dict(sibling=16),
+                       dict(reaped=[[14, 0]]), dict(reaped=[[14, 0], [16, 143]])):
+            with self.assertRaises(ValueError):
+                check("author-suspend", dict(pair, owner=dict(pair["owner"], **change)))
         for key, value in (("frozen", 1), ("frozen", 11), ("resumed", 500_000_009),
                            ("resumed", 700_000_001)):
             with self.subTest(key=key), self.assertRaises(ValueError):
