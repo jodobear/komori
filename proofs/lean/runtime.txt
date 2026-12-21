@@ -1,0 +1,79 @@
+inductive Runtime.Site : Type
+number of parameters: 0
+constructors:
+Runtime.Site.hello : Site
+Runtime.Site.load : Site
+Runtime.Site.incoming : Site
+Runtime.Site.deferred : Site
+inductive Runtime.Installation : Type
+number of parameters: 0
+constructors:
+Runtime.Installation.absent : Installation
+Runtime.Installation.incomplete : Installation
+Runtime.Installation.complete : Installation
+def Runtime.report : Nat → Installation → Action :=
+fun g x =>
+  match x with
+  | Installation.complete => Action.attempt g Request.verified
+  | Installation.absent => Action.invalidate Reason.installFailed
+  | Installation.incomplete => Action.invalidate Reason.installFailed
+def Runtime.check : List Action → Site → Bool → Nat → Action × Bool :=
+fun xs _site child ticket =>
+  if child = true then (Action.invalidate Reason.retire, false)
+  else
+    let callback := Action.attempt ticket Request.callback;
+    (callback, (step (run xs) callback).snd)
+def Runtime.hold : List Action → Nat :=
+fun xs => (run xs).generation
+def Runtime.release : List Action → Bool → Nat → Action × Bool :=
+fun xs child held => check xs Site.deferred child held
+def Runtime.replaced : List Action :=
+start 0 ++ [(check (start 0) Site.incoming true 0).fst] ++ start 1
+Runtime.live (site : Site) : (check (start 0) site false 0).snd = true
+Runtime.original : (release (start 0) false (hold (start 0))).snd = true
+Runtime.blocked : (release (start 0) true (hold (start 0))).snd = false
+Runtime.installation (g : Nat) :
+  report g Installation.complete = Action.attempt g Request.verified ∧
+    report g Installation.absent = Action.invalidate Reason.installFailed ∧
+      report g Installation.incomplete = Action.invalidate Reason.installFailed
+Runtime.detection (xs : List Action) (site : Site) (ticket : Nat) :
+  check xs site true ticket = (Action.invalidate Reason.retire, false)
+Runtime.delivery_requires_install (xs : List Action) (site : Site) (child : Bool) (ticket : Nat)
+  (ok : (check xs site child ticket).snd = true) : child = false ∧ ticket = (run xs).generation ∧ Executed xs ticket
+Runtime.missing_install (xs later : List Action) (quality : Installation) (bad : quality ≠ Installation.complete)
+  (site : Site) (child : Bool) :
+  let g := (run xs).generation;
+  (check (xs ++ report g quality :: later) site child g).snd = false
+Runtime.never_after_detection (xs later : List Action) (site : Site) (ticket g : Nat) (old : g ≤ (run xs).generation)
+  (req : Request) : ¬Accepted (xs ++ (check xs site true ticket).fst :: later) g req
+Runtime.held_after_detection (xs before later : List Action) (site : Site) (ticket : Nat) (child : Bool) :
+  let ys := xs ++ before;
+  (release (ys ++ (check ys site true ticket).fst :: later) child (hold xs)).snd = false
+Runtime.recovery (xs : List Action) (site : Site) (ticket : Nat) :
+  let ys := xs ++ [(check xs site true ticket).fst];
+  let g := (run xs).generation + 1;
+  Works ys g ∧ (release (ys ++ start g) false (hold (ys ++ start g))).snd = true
+Runtime.stale : (release replaced false (hold (start 0))).snd = false
+Runtime.fresh_delivery : (release replaced false (hold replaced)).snd = true
+Runtime.no_partial :
+  (release [report 0 Installation.incomplete, Action.attempt 0 Request.launch, Action.attempt 0 Request.firstScript]
+        false 0).snd =
+    false
+Runtime.no_absent :
+  (release [report 0 Installation.absent, Action.attempt 0 Request.launch, Action.attempt 0 Request.firstScript] false
+        0).snd =
+    false
+'Runtime.live' does not depend on any axioms
+'Runtime.original' does not depend on any axioms
+'Runtime.blocked' does not depend on any axioms
+'Runtime.installation' does not depend on any axioms
+'Runtime.detection' does not depend on any axioms
+'Runtime.delivery_requires_install' depends on axioms: [propext, Quot.sound]
+'Runtime.missing_install' depends on axioms: [propext, Quot.sound]
+'Runtime.never_after_detection' depends on axioms: [propext, Quot.sound]
+'Runtime.held_after_detection' depends on axioms: [propext, Quot.sound]
+'Runtime.recovery' depends on axioms: [propext, Quot.sound]
+'Runtime.stale' does not depend on any axioms
+'Runtime.fresh_delivery' does not depend on any axioms
+'Runtime.no_partial' does not depend on any axioms
+'Runtime.no_absent' does not depend on any axioms

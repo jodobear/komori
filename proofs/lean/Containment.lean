@@ -138,7 +138,7 @@ theorem callback_requires_first_script (xs : List Action) (g : Nat)
     cases p : (run xs).phase <;> simp [p] at ok
     exact ⟨rfl, (reachable xs).2.2 p⟩
 
-private theorem monotone (xs later : List Action) :
+theorem monotone (xs later : List Action) :
     (run xs).generation ≤ (run (xs ++ later)).generation := by
   induction later generalizing xs with
   | nil => simp
