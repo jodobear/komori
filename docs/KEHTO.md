@@ -89,7 +89,7 @@ Full runtime impact remains unknown. Require zero live listeners in Koodu,
 including those acquired as cancellation completes. Recheck generation before
 acquisition and release any registration returned after retirement.
 
-## Before implementation
+## Prevention controls
 
 Paja uses [Kehto's preparation step](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/shell/src/napplet-srcdoc.ts#L41-L50)
 before author code. In a separate WebKitGTK 2.54.3 lab trial, default preparation
@@ -109,3 +109,27 @@ After prevention and lifecycle checks pass, compare the same signed build
 with Paja memory mode on shared visible behavior. Opening HTML in Paja alone
 cannot establish signed identity equivalence. Qualify optional shell and
 each requested operation separately.
+
+## Child context parity
+
+Compare the pinned [in-thread transport](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/shell/src/nip5d-transport.ts)
+with [the lab host](../dev/browser/bind.html). Run [both gates](TESTING.md#kehto-reference).
+The [reference](../dev/kehto/tripwire.mjs) runs Kehto's own transport,
+origin and session registries against synthetic window, frame, port and
+runtime inputs. Koodu uses WebKitGTK, real frames and ports, a local
+callback and a separate native observer. Compare outcomes, not event order
+inside different implementations.
+
+| Reference input | WebKit case | Common outcome |
+|---|---|---|
+| hello | bind-child-hello | Close the offered endpoint, remove the frame, no binding |
+| load | bind-child-load | Invalidate the binding on first load with a child |
+| port | bind-child-port | Reject incoming work before delivery |
+| release | bind-child-release | Drop deferred work when a child is present at release |
+| clean | bind-clean-release | Deliver once, then retire on host request |
+
+On a rejected hello Kehto closes the offered port before unregistering.
+Koodu invalidates the slot first. Koodu also refuses an inaccessible sample.
+The five guarded prevention pairs still use Kehto's preparation code directly.
+They establish behavior on those inputs only. No Paja UI, worker transport,
+full conformance suite, domain routing or product integration ran here.

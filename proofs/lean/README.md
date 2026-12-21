@@ -66,19 +66,32 @@ need independent evidence. Lean cannot establish WebKit enforcement, detect
 unreported execution or loss, prove child cleanup or establish adapter
 equivalence. The grant history executable covers grants only.
 
+## Observed children
+
+[Runtime.lean](Runtime.lean) applies one rule at hello, load, incoming port
+traffic and deferred release. A detected child retires the current slot before
+delivery. No later history can release work held under that generation. Fresh
+installation can make progress. Absent and incomplete installation retire the
+slot. The model assumes truthful current-slot observations, immutable callback
+tags and serialized decisions. Site names identify where a host must sample.
+The model cannot show that the adapter sampled, detect unobserved children
+or prove installation and teardown in WebKit.
+
 ## Audit and controls
 
-[Audit.lean](Audit.lean) and [ContainmentAudit.lean](ContainmentAudit.lean)
+[Audit.lean](Audit.lean), [ContainmentAudit.lean](ContainmentAudit.lean) and [RuntimeAudit.lean](RuntimeAudit.lean)
 print specifications, witness histories, theorem types and transitive axioms.
-The check compares exact output against [11 grant claims](claims.txt) and
-[11 containment claims](containment.txt). Review any change independently.
+The check compares exact output against [11 grant claims](claims.txt),
+[11 containment claims](containment.txt) and [14 runtime claims](runtime.txt). Review any change independently.
 Only propext and Quot.sound occur. Trust Lean, Lake, local source and the check
 script.
 
-Use `--faults` to retain 6 grant and 8 containment faults with logs under TMPDIR.
-Both suites must reject a missing declaration, a weaker statement and an
+Use `--faults` to retain 6 grant, 8 containment and 13 runtime faults with logs under TMPDIR.
+All suites must reject a missing declaration, a weaker statement and an
 added assumption.
 Grant controls also omit the grant comparison, relabel during reconnect and
 expire late. Containment controls allow launch before install, run a script
 before launch, accept a callback before the first script, reuse a generation or
-skip the tag check. Each behavior change must fail its named assertion.
+skip the tag check. Runtime controls skip each site, refuse without retiring,
+deliver before retirement, relabel held work, accept absent or incomplete
+installation and deny fresh delivery. Each behavior change must fail its named assertion.

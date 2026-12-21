@@ -16,7 +16,11 @@ python3 -B dev/browser/trial.py all
 python3 -B dev/browser/trial.py valid --disable-observer
 ```
 
-Last command must fail with `first script or execution witness missing or unexpected`.
+Add `--replay` to any enabled case or group to rebuild and check each receipt
+immediately. Separate selections cover 13 original, 21 containment and 20
+binding trials. A skipped group leaves that evidence open.
+
+The last command must fail with `first script or execution witness missing or unexpected`.
 A setup error gives no credit. Substitute any case below for `all`.
 Replay saved records with `python3 -B dev/browser/trial.py ports --verify DIRECTORY` using the original directory and case. The port trial challenges fourteen altered observations. Keep printed directories private. Each preserves arguments, hashes, start time,
 raw observations, logs and wrapper status on completion. Never launch inner
@@ -106,8 +110,8 @@ on the same clean revision. Replay regenerates the plan and observer before
 checking the receipt and observations. Receipts detect accidental changes.
 Anyone able to rewrite all evidence could replace the receipt too.
 
-`all` retains the original no-Node trials. `containment` requires all 16
-[guard and control cases](containment.py). Local CI runs the synthetic
+`all` retains the original no-Node trials. `containment` requires the 16
+[guard and control cases](containment.py) plus five [staging cases](#staged-module). Local CI runs the synthetic
 checker challenges only. Use the real matrix on engine, preparation, observer
 or adapter changes. [Acceptance and limits](../../docs/CONTAINMENT.md)
 distinguish fixture events from engine facts.
@@ -123,7 +127,7 @@ distinguish fixture events from engine facts.
 ## Binding and process ownership
 
 Use the guarded fixture prerequisites, the same pinned Rust toolchain and
-the same clean revision for launch and replay. Run these separately from
+the same clean revision for launch and replay. Include the [demo prerequisites](#isolated-relm4-demo). Run these separately from
 `all` and `containment`.
 
 ```sh
@@ -149,6 +153,16 @@ uses the parent's title. No extra diagnostic message from the bound child.
 | duplicate, held-duplicate | Synthetic peers send a second hello after acceptance or while the first port is held. Invalidate and close both ports |
 | stale, reload, sibling | Close pending or bound ports before replacement. Discard a delayed bind and an old local completion. Accept the fresh completion. A sibling can finish binding after replacement |
 | death, suspend | Keep a bound frame and the parent's HTTP request live. Require real renderer termination or two stop acknowledgements while the renderer remains stopped |
+| child-hello, child-load, child-port, child-release | Disposable peer with a persistent child. Observe an extra native window and immediate revocation at the named check. Require fresh local delivery. Retry the held callback after replacement |
+| clean-release | With no child, allow deferred delivery exactly once |
+| repeat | Require eight consecutive bindings, closes, removals and native wrapper releases |
+| demo | Show the frozen fixture, reload and retire the second binding through native controls |
+
+The hello and load peers use one credential-free image request to
+`/barrier`. The parent releases it via `/resume` after observing the desired
+order. The server must see no cookie on the image request. These synthetic
+peers have no Kehto bootstrap. They test revocation after detection, without
+granting services. Keep the transient control as a counterexample to sampling.
 
 The [Rust lab owner](owner.rs) starts GTK as a child and reaps adopted helpers.
 The outer supervisor verifies GTK ownership, records the renderer's sandbox
@@ -158,6 +172,55 @@ normally. The suspension case arms a 500 ms Rust timer after the confirmed
 stop. Wait for expiry before crediting shutdown. The five-second shutdown
 budget spans both stop requests, client exit and helper collection. These
 are test parameters. The experiment resumes the renderer after both requests.
+
+## Staged module
+
+Use the guarded prerequisites. The containment group includes five
+`stage-` cases. The [preparer](stage.mjs) checks the known independent
+fixture hash and removes its only module before parsing. The [extension](frames.c)
+installs a [single-use listener](stage.js) at window initialization.
+It compares the original and installed functions and property flags in that
+document. Only after successful checks does it append the module with entry
+and completion diagnostics. The extension hashes the actual script text at
+the entry marker. A changed probe requires independent review of that digest.
+
+| Case | Required outcome |
+|---|---|
+| stage-ready | One hello, armed then entry with the expected module hash, completion and cleanup |
+| stage-missing | No bootstrap, no hello and no entry |
+| stage-frame, stage-hint | Omit one lock group. A hello arrives but the gate refuses entry |
+| stage-partial | One original method stays read-only. Even with both lock groups requested and a valid hello, refuse entry |
+
+These are installation checks for the fixed document. Changed functions and
+flags cannot prove each method's semantics. Diagnostic messages belong only
+to this trial. The test uses a different release schedule than normal HTML.
+
+## Isolated Relm4 demo
+
+The binding group includes `bind-demo`. Install the [desktop build
+prerequisites](../../desktop/README.md), WebKitGTK 6 development files,
+Tesseract and English data. With the same isolated setup, pinned Kehto
+tree and built fixture verifier, run from the root.
+
+```sh
+python3 -B dev/browser/trial.py bind-demo --replay
+```
+
+The printed evidence directory contains `demo-1.png` and `demo-2.png`.
+The [lab client](demo.rs) uses the locked desktop dependencies in a separate
+build under CARGO_TARGET_DIR. It accepts only the fixed run under the Rust
+owner. Never start this binary directly. The test window appears on the
+private virtual compositor. The supervisor activates GTK Reload and Close
+signals through the fixed control pipe. Close retires the live binding before
+the two shutdown requests. The signed input goes through normal pinned
+preparation, separate from the staged diagnostic trials.
+
+Review both GTK snapshots. [The checker](demo.py) uses OCR for fixture,
+status and control labels and checks the exact title sequences. The
+supervisor checks focus and records two samples of GTK PID, resident KiB and
+open descriptors. Those samples exclude helpers. Neither GTK snapshots nor
+signal activation establish compositor paint, physical input or resource
+stability. The test leaves the installed inspector unchanged.
 
 ## Limits
 

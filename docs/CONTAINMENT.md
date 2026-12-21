@@ -1,6 +1,6 @@
 # Offline launch assurance
 
-C0 through C5 cover controlled experiments only. Keep the [inspector](../desktop/)
+C0 through C7 cover controlled experiments only. Keep the [inspector](../desktop/)
 unable to run author code. The [launch requirements](PROTOCOL.md#first-launch-profile)
 apply even if the development host or author requests fewer checks.
 
@@ -257,3 +257,37 @@ For reconsideration, first identify a supported enforcement point with
 explicit scope and failure semantics. Map it back to each open row, require
 positive and denied controls and challenge the observer independently.
 Do not infer permission to run from the number of passing fixtures.
+
+## C7 decision
+
+**Kehto parity for four observed child checks in the lab. Keep the inspector
+read-only.** Start with this local comparison. Improving the evidence needs
+no upstream change, engine migration or permanent patch.
+
+The [pinned draft](https://github.com/nostr-protocol/nips/blob/c56ab13d448b9995db58885813e9901569a96218/5D.md#L92)
+prohibits napplets from creating children. Shells must treat an observed
+child as replacement and should prevent creation. Koodu retains the
+[C0 requirement](#c0-trust-and-failure-contract) that even transient
+children never exist. The [Kehto comparison](KEHTO.md#child-context-parity)
+qualifies specific outcomes. No universal veto follows from those outcomes.
+
+### What changed since C6
+
+| Question | Evidence | Limit |
+|---|---|---|
+| Do observed children revoke the binding? | Pinned Kehto transport with synthetic peers and a separate Koodu host on WebKitGTK agree at hello, load, port input and deferred release. Clean held work completes. | The lab deliberately permits persistent children in disposable peers. An unobserved transient child still escapes sampling. |
+| Can we hold a module until installation? | [Staging](../dev/browser/README.md#staged-module) removes one known module before parsing. A window-local gate compares installed methods with originals. Missing bootstrap, either disabled lock and one failed method installation with a valid hello refuse entry. | The fixture has one known script. The lab adds diagnostics, changes scheduling and trusts its extension and bootstrap. No general parser, independent author-code monitor or proof of the behavior of every installed method. |
+| Does revocation survive recovery? | One held callback is retried after replacement. The old generation stays retired. A new local callback progresses. [Lean](../proofs/lean/README.md#observed-children) proves the modeled rule. | No Rust domain execution. The model assumes truthful observations. |
+| What can an author see? | The [Relm4 demo](../dev/browser/README.md#isolated-relm4-demo) shows a signed fixture with the original module body, real frame replacement and retirement. | Automated test client, separate from staging and from the inspector. Visible markup alone cannot show that a module executed. |
+| Does cleanup repeat? | Eight consecutive generations in one view require distinct native window identities, matching wrapper releases, endpoint closes and frame removals. The owner checks process teardown. | No general memory bound, listener census or proof of cleanup under indefinite suspension. |
+
+### Next acceptance decision
+
+Use one signed, independently authored input to combine installation, binding
+and visible reload without a diagnostic protocol. Require unchanged module
+semantics and an independent execution witness. Close the C6 inventory for
+the selected engine and allowed artifact contract, including storage,
+navigation, external effects and bounded cleanup. Keep detecting observed
+children even where prevention should already apply. Refuse uncertain
+coverage. Any change to accepted artifacts or the no-child rule needs an
+explicit product decision.
