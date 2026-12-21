@@ -126,7 +126,7 @@ inside different implementations.
 | load | bind-child-load | Invalidate the binding on first load with a child |
 | port | bind-child-port | Reject incoming work before delivery |
 | release | bind-child-release | Drop deferred work when a child is present at release |
-| clean | bind-clean-release | Deliver once, then retire on host request |
+| clean | bind-clean-release | Release twice, deliver once, retire on host request |
 
 On a rejected hello Kehto closes the offered port before unregistering.
 Koodu invalidates the slot first. Koodu also refuses an inaccessible sample.

@@ -90,7 +90,15 @@ function bind(slot) {
     slot.port.onmessage = event => {
         if (!current(slot, 'port', event.ports)) return;
         if (slot.testPeer && event.data === 'defer' && !slot.deferred && !event.ports.length) {
-            slot.deferred = () => deliver(slot);
+            let released = false;
+            slot.deferred = () => {
+                if (sessions.has(slot) && released) {
+                    events.push('already-released');
+                    return;
+                }
+                released = true;
+                deliver(slot);
+            };
             events.push('hold-envelope');
             return;
         }
@@ -278,6 +286,7 @@ if (scenario === 'bind-demo') {
                 await until(() => first.frame.contentWindow.length === 1);
             }
             first.deferred();
+            if (!recovery) first.deferred();
             if (sessions.has(first)) retire(first);
         }
     }

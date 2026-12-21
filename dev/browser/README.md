@@ -154,7 +154,7 @@ uses the parent's title. No extra diagnostic message from the bound child.
 | stale, reload, sibling | Close pending or bound ports before replacement. Discard a delayed bind and an old local completion. Accept the fresh completion. A sibling can finish binding after replacement |
 | death, suspend | Keep a bound frame and the parent's HTTP request live. Require real renderer termination or two stop acknowledgements while the renderer remains stopped |
 | child-hello, child-load, child-port, child-release | Disposable peer with a persistent child. Observe an extra native window and immediate revocation at the named check. Require fresh local delivery. Retry the held callback after replacement |
-| clean-release | With no child, allow deferred delivery exactly once |
+| clean-release | Release twice with no child while still bound. Require one delivery and one refusal |
 | repeat | Require eight consecutive bindings, closes, removals and native wrapper releases |
 | demo | Show the frozen fixture, reload and retire the second binding through native controls |
 
