@@ -112,11 +112,11 @@ on the reviewed same-repository branch so GitHub records the check on its
 head. Use the full lowercase SHA and the open PR number.
 
 ```sh
-gh workflow run fleet-controls.yml --ref "$branch" -f pr="$number" -f revision="$sha" -f target="$target"
+gh workflow run fleet-controls.yml --ref "$branch" -f pr="$number" -f revision="$sha" -f target=fleet-poi
 ```
 
-Choose one idle registered worker before dispatch. Prefer `fleet-poi`
-(`poi-koodu`) or use `fleet-sam` (`sam-koodu`) if Poi is unavailable.
+Check that the registered worker for the current repository is online
+and idle. If unavailable, hold dispatch.
 Never retry a queued, failed or uncertain job on another worker.
 Confirm the run and job succeeded, the worker and checked-out SHA match,
 and the log shows completed controls. Recheck the PR head, base and
