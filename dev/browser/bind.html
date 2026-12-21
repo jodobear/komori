@@ -8,7 +8,7 @@
 const prepared = __PLANS__;
 const scenario = __CASE__;
 const events = [];
-const sessions = new Map();
+const sessions = new Set();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let held;
 let generation = 0;
@@ -31,7 +31,7 @@ function reject(ports) {
 }
 
 function retire(slot, rejected = []) {
-    if (!sessions.delete(slot.source)) throw new Error('repeated retirement');
+    if (!sessions.delete(slot)) throw new Error('repeated retirement');
     events.push('invalidate-' + slot.id);
     reject(rejected);
     if (slot.port) {
@@ -45,7 +45,7 @@ function retire(slot, rejected = []) {
 }
 
 function bind(slot, event) {
-    if (sessions.get(slot.source) !== slot) {
+    if (!sessions.has(slot)) {
         events.push('stale');
         reject(event.ports);
         return;
@@ -66,7 +66,7 @@ function bind(slot, event) {
 }
 
 function receive(event) {
-    const slot = sessions.get(event.source);
+    const slot = [...sessions].find(s => s.frame.contentWindow === event.source);
     if (!slot) {
         events.push('foreign');
         reject(event.ports);
@@ -103,8 +103,8 @@ async function open(hold = false) {
         ? '<script>(' + peer + ')(' + JSON.stringify(scenario) + ')<\/script>'
         : prepared;
     document.body.append(frame);
-    slot.source = frame.contentWindow;
-    sessions.set(slot.source, slot);
+    // Resolve the sender at handoff. Reading contentWindow here initializes a blank window.
+    sessions.add(slot);
     events.push('open-' + slot.id);
     if (scenario === 'bind-missing') {
         await until(() => slot.loads === 1);
@@ -114,7 +114,7 @@ async function open(hold = false) {
             retire(slot);
         }
     } else if (scenario === 'bind-malformed' || scenario === 'bind-duplicate') {
-        await until(() => !sessions.has(slot.source));
+        await until(() => !sessions.has(slot));
     } else {
         await until(() => slot.loads === 1 && (hold ? !slot.hold : slot.port));
     }
@@ -146,8 +146,8 @@ if (scenario === 'bind-death' || scenario === 'bind-suspend') {
     events.push('pending');
 } else {
     const sibling = scenario === 'bind-sibling' ? await open(true) : null;
-    const release = () => events.push(sessions.get(first.source) === first ? 'delivered' : 'late-discard');
-    if (sessions.has(first.source)) retire(first);
+    const release = () => events.push(sessions.has(first) ? 'delivered' : 'late-discard');
+    if (sessions.has(first)) retire(first);
     if (sibling || scenario === 'bind-stale' || scenario === 'bind-reload') {
         const next = await open();
         if (held) held();
