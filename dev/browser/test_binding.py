@@ -318,6 +318,27 @@ class BindingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check("bind-reload", events.split(), HOST + FIRST + ONE + SECOND + RELEASE + END)
 
+    def test_paint_deadline(self):
+        first = "KPAINT /tmp/demo-1.png "
+        blank = first + "MissingInk start_us=100097 end_us=2008874"
+        saved = first + "Saved start_us=2200000 end_us=2999999"
+        stale = "KPAINT /tmp/refusal.png RetainedInk start_us=100000 end_us=110000"
+        refusal = "KPAINT /tmp/refusal.png Saved start_us=200000 end_us=210000"
+        expected = [("demo-1", True), ("refusal", False)]
+        demo.check_paint([blank, saved, stale, refusal], expected)
+        for bad in (
+            [], [blank, refusal], [saved], [saved, saved, refusal], [refusal, saved],
+            [saved, refusal, stale], [saved, stale.replace("Retained", "Missing"), refusal],
+            [blank, saved.replace("2200000", "1999999"), refusal],
+            [saved.replace("2999999", "2199999"), refusal],
+            [saved.replace("2999999", "3000000"), refusal],
+            [first + "Saved start_us=510769 end_us=3198877", refusal],
+            [first + "MissingInk start_us=2896192 end_us=3404708", saved, refusal],
+            ["junk " + blank, saved, refusal],
+        ):
+            with self.subTest(lines=bad), self.assertRaises(ValueError):
+                demo.check_paint(bad, expected)
+
     def test_demo_samples(self):
         row = [11, 40000, 21]
         demo.resources(dict(client=11, gtk_samples=[row, row]))
@@ -384,6 +405,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 12 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 13 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")

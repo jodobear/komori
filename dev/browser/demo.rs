@@ -623,11 +623,19 @@ fn capture(
     };
     let width = root.width();
     let height = root.height();
-    let renderer = root
-        .renderer()
+    let surface = root
+        .surface()
         .ok_or_else(|| glib::bool_error!("unmapped window"))?;
     let area = gtk::graphene::Rect::new(0., 0., width as f32, height as f32);
+    // The first offscreen render on the window's GL renderer can block
+    // the main loop for most of the capture budget. Rasterize the same
+    // widget snapshot with Cairo. Keep the live display renderer untouched.
+    let renderer = gtk::gsk::CairoRenderer::new();
+    renderer
+        .realize(Some(&surface))
+        .map_err(|err| glib::bool_error!("capture renderer: {err}"))?;
     let texture = renderer.render_texture(node, Some(&area));
+    renderer.unrealize();
     let bounds = view
         .compute_bounds(root)
         .ok_or_else(|| glib::bool_error!("unmapped preview"))?;

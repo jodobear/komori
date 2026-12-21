@@ -3,6 +3,7 @@ import binding
 import base64
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tomllib
@@ -48,6 +49,32 @@ def resources(record, process="client", field="gtk_samples"):
             raise ValueError("invalid process sample")
 
 
+def check_paint(lines, expected):
+    """Require one timely save per requested image, in capture order."""
+    index = previous = 0
+    for line in lines:
+        if "KPAINT" not in line:
+            continue
+        match = re.fullmatch(
+            r"KPAINT /tmp/([a-z0-9-]+)\.png (\w+) start_us=([0-9]+) end_us=([0-9]+)", line
+        )
+        if not match or index >= len(expected):
+            raise ValueError("unexpected paint record")
+        name, result, start, end = match.groups()
+        path, heading = expected[index]
+        if name != path or not previous <= int(start) <= int(end) < 3_000_000:
+            raise ValueError("wrong capture or paint deadline")
+        if result == "Saved":
+            index += 1
+            previous = 0
+        elif result in ("EmptyTree", "MissingInk" if heading else "RetainedInk"):
+            previous = int(end)
+        else:
+            raise ValueError("inconsistent preview pixels")
+    if index != len(expected):
+        raise ValueError("missing successful capture")
+
+
 def verify(directory, keep, case):
     first, second = binding.snapshots(case)
     lines = (directory / "output").read_text().splitlines()
@@ -55,6 +82,10 @@ def verify(directory, keep, case):
     expected_frames = [(1, first), (2, second)]
     if case == "author-retry":
         expected_frames.insert(1, (None, first + ["invalidate-1", "close-1", "remove-1"]))
+    check_paint((directory / "log").read_text().splitlines(), [
+        ("refusal" if n is None else f"demo-{n}", n is not None and state[-1] != "refused-2")
+        for n, state in expected_frames
+    ])
     if len(frames) != 2 * len(expected_frames):
         raise ValueError("missing or repeated captured frame")
     for index, (generation, expected) in enumerate(expected_frames, start=1):

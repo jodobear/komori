@@ -222,17 +222,26 @@ now rejects a deliberately empty GTK snapshot before each capture. An
 empty paint tree during startup also needs another frame. The same
 three-second deadline covers waiting for dark pixels inside the WebKit widget, or
 their absence after refusal. This only selects a capture for the fixed
-black-on-white fixture. Each `KPAINT` line in the private log records start
+black-on-white fixture. GTK's Cairo renderer rasterizes the widget snapshot
+offscreen. The live window still uses the original renderer. With six
+synchronized displays on one CPU the first offscreen render through the
+window renderer could block GTK for about two seconds. See [#36](https://github.com/jodobear/koodu/issues/36).
+
+Each `KPAINT` line in the private log records start
 and finish in microseconds since capture was requested. `EmptyTree` means
 GTK supplied no paint node. `MissingInk` and `RetainedInk` describe the
 wrong preview for a heading and a refusal respectively. Even `Saved` fails
-at or beyond three seconds. Review each GTK snapshot. [The checker](demo.py)
-uses OCR for fixture,
-status and control labels and checks the exact title sequences. The
+at or beyond three seconds. Replay requires ordered attempts, a single
+timely save per image and the right pixel test for each preview. Review
+each GTK snapshot. [The checker](demo.py) uses OCR for fixture, status and
+control labels and checks the exact title sequences. The
 supervisor checks focus and records two samples of GTK PID, resident KiB and
 open descriptors. Those samples exclude helpers. Neither GTK snapshots nor
 signal activation establish compositor paint, physical input or resource
-stability. The test leaves the installed inspector unchanged.
+stability. On stop the model releases the unparented WebView while GTK can still
+dispatch events. Require the main frame's release on normal shutdown even
+if the process observer reports no surviving child. The test leaves the
+installed inspector unchanged.
 
 ## Offline author trial
 
