@@ -276,6 +276,8 @@ async fn cancellation(
 ) -> [Socket; 2] {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    // Bound both the grant lifetime and the shorter read deadline.
+    let started = std::time::Instant::now();
     let (port, grant) = approve(host, addr);
     let (ready, requested) = oneshot::channel();
     let (cancel, cancelled) = oneshot::channel();
@@ -296,7 +298,13 @@ async fn cancellation(
         async {
             requested.await.unwrap();
             let sibling = finite(host, pool, Case::Allow, denied).await;
+            assert!(!revoked.get(), "silent read ended before sibling delivery");
+            assert_eq!(host.effect(&op).unwrap().source(), format!("ws://{addr}/"));
             host.deny(&port).unwrap();
+            // The same hook also fires on timeout during deny's initial sweep.
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(revoked.get(), "denial missed the live operation");
+            println!("host cancelled live read after sibling delivery");
             sibling
         }
     );
