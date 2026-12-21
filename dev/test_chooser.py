@@ -1,7 +1,8 @@
-"""Challenge file attribution and chooser shutdown without a display or tracer."""
+"""Challenge picker observations without a display or tracer."""
+import json
 import unittest
 from chooser import verify
-from picker import check_prompt, check_shutdown, current_labels
+from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
 INTERVALS = [(10**9, 2 * 10**9, [7, 8]), (3 * 10**9, 4 * 10**9, [7, 9])]
@@ -25,6 +26,56 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_report_observer(self):
+        text = 'Verified build'
+        labels = [('label', text), ('label', 'Recent decisions · newest first'), ('label', text)]
+        state = b'STATE pair ' + json.dumps([[], labels]).encode()
+        row = [text, [0, 0, 100, 20], [[0, [0, 0, 8, 16]], [13, [90, 0, 8, 16]]]]
+        bounds = b'BOUNDS ' + json.dumps(['pair', [0, 0, 760, 640], [row]]).encode()
+        check_reports([state, bounds], ['pair'])
+        for lines in ([state], [bounds, state], [state, bounds, bounds],
+                      [state, bounds.replace(b'pair', b'bad B')],
+                      [state, bounds.replace(b'Verified build', b'Build refused')]):
+            with self.assertRaises(RuntimeError):
+                check_reports(lines, ['pair'])
+
+    def test_report_bounds(self):
+        window = [0, 0, 760, 640]
+        expected = ['OK', 'ID  abc']
+        title = ('OK', [1, 2, 100, 20], [(0, [1, 2, 8, 16]), (1, [9, 2, 8, 16])])
+        box = [1, 22, 100, 18]
+        ends = [(0, [1, 22, 8, 16]), (4, [33, 22, 8, 16]), (6, [49, 22, 8, 16])]
+        self.assertEqual(sample_offsets('ID  abc\nHash  123'), [0, 4, 6, 8, 14, 16])
+        policy = 'No grant · No domains\nBlocked'
+        self.assertEqual(sample_offsets(policy), [])
+        check_bounds(window, [(policy, box, [])], [policy])
+        lines = 'A\nB'
+        separate = [(0, [1, 22, 8, 8]), (2, [1, 31, 8, 8])]
+        check_bounds(window, [(lines, box, separate)], [lines])
+        with self.assertRaisesRegex(RuntimeError, 'lines out of order'):
+            check_bounds(window, [(lines, box, [separate[0], (2, [1, 22, 8, 8])])], [lines])
+        with self.assertRaisesRegex(RuntimeError, 'lines out of order'):
+            check_bounds(window, [(lines, box, [separate[0], (2, [1, 23, 8, 8])])], [lines])
+        with self.assertRaisesRegex(RuntimeError, 'lines out of order'):
+            backwards = [*separate, (3, [9, 22, 8, 8])]
+            check_bounds(window, [('A\nBC', box, backwards)], ['A\nBC'])
+        with self.assertRaisesRegex(RuntimeError, 'lines out of order'):
+            tall = [(0, [1, 22, 8, 10]), (1, [9, 22, 8, 8]), (3, [1, 31, 8, 8])]
+            check_bounds(window, [('AB\nC', box, tall)], ['AB\nC'])
+        check_bounds(window, [title, ('ID  abc', box, ends)], expected)
+        for label, samples in [
+            ([1, 22, 760, 18], ends), ([1, 22, 100, 619], ends),
+            ([1, 21, 100, 19], ends), ([1, 22, 0, 18], ends),
+            (box, ends[:1] + ends[2:]), (box, ends[:2] + [(6, [94, 22, 8, 16])]),
+            (box, ends[:2] + [(6, [49, 22, 8, 0])]),
+            (box, [(False, ends[0][1]), *ends[1:]]),
+            (box, ends[:2] + [(6, [33, 22, 8, 16])]),
+        ]:
+            with self.subTest(box=label, samples=samples), self.assertRaises(RuntimeError):
+                check_bounds(window, [title, ('ID  abc', label, samples)], expected)
+        with self.assertRaises(RuntimeError):
+            check_bounds(window, [title], expected)
+
     def test_prompt_order(self):
         manifest = 'Choose the signed manifest (1 of 2)'
         html = 'Choose the napplet HTML (2 of 2)'
@@ -75,6 +126,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 4 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')
