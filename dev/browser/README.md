@@ -386,8 +386,8 @@ closes and reopens the database and reports the stored value. An aborted
 transaction must fail. Require both ephemeral clients to start empty and the
 fourth client to recover the first client's disk-backed values. The server
 observes requests from this fixture. It cannot attest database calls by
-arbitrary scripts. Each client
-quits twice with a pending request. Require disconnect, helper reaping and
+arbitrary scripts. Each client acknowledges two quit requests. The first
+starts while an HTTP request is pending. Require disconnect, helper reaping and
 no surviving children. This tests the lab network session configuration.
 It excludes other stores, real user profiles and arbitrary napplet documents.
 
