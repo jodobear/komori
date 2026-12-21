@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
 import struct
 import subprocess
 import sys
@@ -211,6 +212,14 @@ def observe():
     def send(name, expect_disabled=False):
         nonlocal quit_at
         guard()
+        if name in ('close', 'interrupt'):
+            require(quit_at is None, 'duplicate stop')
+            quit_at = time.monotonic()
+            if name == 'close':
+                verify(app.pid, close=True)
+            else:
+                app.send_signal(signal.SIGINT)
+            return
         enabled, signature, _ = actions.Describe(name, timeout=2)
         require(not signature and pid_for(client) == app.pid, name)
         if expect_disabled:
@@ -404,6 +413,28 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
     def reply(stage, index):
         respond(request(stage), [] if index is None else [paths[index].as_uri()])
 
+    mode = os.environ['CASE']
+    if mode.startswith('pending-'):
+        send('open')
+        reply('choose manifest', 0)
+        final = request('pending HTML')
+        require(not closed, 'premature Request.Close')
+        # A unique bus name disappears after the last message from its owner.
+        # Drain through that signal so a second Close cannot hide behind the first.
+        gone = []
+        bus.add_signal_receiver(
+            lambda name, old, new: gone.append((old, new)), signal_name='NameOwnerChanged',
+            dbus_interface='org.freedesktop.DBus', bus_name='org.freedesktop.DBus',
+            path='/org/freedesktop/DBus', arg0=final[0])
+        stop = mode.removeprefix('pending-')
+        print('STOP', stop, final[0], final[1], flush=True)
+        send(stop)
+        wait_for(lambda: gone, 'chooser client stayed on the bus', timeout=5)
+        require(gone == [(final[0], '')], ('unexpected client change', gone))
+        require(closed == [final] and not pending, ('wrong shutdown Close', closed))
+        print('DISCONNECTED', final[0], flush=True)
+        return
+
     send('open')
     reply('first', None)
     check('cancelled', verdict='Open cancelled')
@@ -503,7 +534,8 @@ def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal'):
+    for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
+                 'pending-quit', 'pending-close', 'pending-interrupt'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
     parser.add_argument('--cpu-load', action='store_true',
                         help='compete for one CPU during keyboard cancellation')
@@ -596,6 +628,8 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         expected = ['pair', 'no-portal']
     elif mode == 'lost-portal':
         expected = ['pair', 'before disconnect', 'lost-portal']
+    elif mode.startswith('pending-'):
+        expected = ['idle', 'choose manifest', 'pending HTML']
     require(stages == expected, ('incomplete run', stages))
     if mode in ('keyboard', 'keyboard-2x'):
         verify_keyboard(result.stderr.decode(), scale, args.kde_chooser)
