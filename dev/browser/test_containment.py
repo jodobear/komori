@@ -1,0 +1,110 @@
+"""Offline challenges to the containment checker. No browser runs here."""
+import unittest
+
+from containment import CASES, check
+
+
+READY = dict(generation=1, hello=1, first=1, verdict="ready", closed=1, removed=True, contexts=0)
+REFUSED = dict(READY, verdict="refused")
+CREATED = dict(READY, verdict="created", contexts=1)
+PARTIAL = dict(READY, verdict="install-refused", first=0)
+FAILED = dict(PARTIAL, hello=0, closed=0)
+SECOND = dict(READY, generation=2)
+
+HOST = ["KFRAME init", "KFRAME window 7 10 1"]
+END = ["KFRAME release 7 10 1"]
+DIRECT = ["KFRAME window 7 11 0"]
+RELEASE = ["KFRAME release 7 11 0"]
+EXTRA = ["KFRAME window 7 12 0", "KFRAME release 7 12 0"]
+ARMED = ["KFRAME marker armed-1", "KFRAME marker first-1"]
+CONTROL = ["KFRAME marker control-1", "KFRAME marker first-1"]
+FAILURE = ["KFRAME marker failed-1"]
+NEXT = ["KFRAME window 7 13 0", "KFRAME marker armed-2",
+        "KFRAME marker first-2", "KFRAME release 7 13 0"]
+
+
+def trace(markers, extra=()):
+    return HOST + DIRECT + markers + list(extra) + RELEASE + END
+
+
+class ContainmentTest(unittest.TestCase):
+    def test_matrix(self):
+        cases = {
+            "guard-transport": ([READY], trace(ARMED)),
+            "guard-static": ([dict(FAILED, verdict="static-refused")], HOST + END),
+            "control-transport": ([READY], trace(CONTROL)),
+            "control-static": ([CREATED], trace(EXTRA + CONTROL)),
+            "guard-install-failure": ([FAILED], trace(FAILURE)),
+            "guard-reload": ([READY, SECOND], trace(ARMED, NEXT)),
+            "guard-partial": ([PARTIAL], trace(FAILURE)),
+            "guard-recover": ([PARTIAL, SECOND], trace(FAILURE, NEXT)),
+        }
+        for name in ("blank", "inline", "transient", "markup"):
+            cases["guard-" + name] = ([REFUSED], trace(ARMED))
+            row = dict(CREATED, contexts=0) if name == "transient" else CREATED
+            cases["control-" + name] = ([row], trace(CONTROL, EXTRA))
+        self.assertCountEqual(CASES, cases.keys())
+        for case, (rows, lines) in cases.items():
+            check(case, rows, lines)
+            for index, line in enumerate(lines):
+                for copies in (0, 2):
+                    altered = lines[:index] + [line] * copies + lines[index + 1:]
+                    with self.subTest(case=case, line=line, copies=copies), self.assertRaises(ValueError):
+                        check(case, rows, altered)
+        check("guard-reload", [READY, SECOND], trace(ARMED)[:-1] + NEXT + END)
+        check("control-static", [CREATED], trace(CONTROL, EXTRA))
+
+    def test_observations(self):
+        lines = trace(FAILURE, NEXT)
+        for rows in ([], [SECOND], [PARTIAL, PARTIAL], [SECOND, PARTIAL], [FAILED, SECOND],
+                     [READY, SECOND], [PARTIAL, SECOND, SECOND], [PARTIAL, dict(SECOND, extra=1)]):
+            with self.assertRaises(ValueError):
+                check("guard-recover", rows, lines)
+        for key, value in READY.items():
+            missing = READY.copy()
+            del missing[key]
+            with self.assertRaises(ValueError):
+                check("guard-transport", [missing], trace(ARMED))
+            if type(value) is int:
+                wrong = (1 - value, bool(value), float(value))
+            else:
+                wrong = (False, 1) if key == "removed" else ("created", None)
+            for replacement in wrong:
+                with self.subTest(key=key, value=replacement), self.assertRaises(ValueError):
+                    check("guard-transport", [dict(READY, **{key: replacement})], trace(ARMED))
+        with self.assertRaises(ValueError):
+            check("control-transient", [CREATED], trace(CONTROL, EXTRA))
+        with self.assertRaises(ValueError):
+            check("unknown", [READY], trace(ARMED))
+
+    def test_native_order_and_identity(self):
+        valid = trace(CONTROL, EXTRA)
+        for lines in (
+            trace(CONTROL), trace(ARMED, EXTRA), trace(CONTROL[::-1], EXTRA),
+            trace(CONTROL[:1] + EXTRA + CONTROL[1:]), trace(CONTROL, EXTRA[::-1]),
+            HOST + CONTROL + DIRECT + EXTRA + RELEASE + END,
+            HOST + DIRECT + RELEASE + CONTROL + EXTRA + END,
+            HOST + DIRECT + CONTROL + RELEASE + EXTRA + END,
+            [line.replace("7 12", "8 12") for line in valid],
+            [line.replace("7 12", "7 11") for line in valid],
+            [line.replace("12 0", "12 1") for line in valid],
+            [line.replace("10 1", "10 0") for line in valid],
+            [line.replace("release 7 12 0", "release 7 12 1") for line in valid],
+            [line.replace("7 12", "7 0") for line in valid],
+        ):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                check("control-blank", [CREATED], lines)
+        for lines in (trace(ARMED[:1]), HOST + DIRECT + ARMED[:1] + RELEASE + ARMED[1:] + END):
+            with self.assertRaises(ValueError):
+                check("guard-transport", [READY], lines)
+        with self.assertRaises(ValueError):
+            check("guard-transient", [REFUSED], trace(ARMED, EXTRA))
+        with self.assertRaises(ValueError):
+            check("guard-recover", [PARTIAL, SECOND], trace(FAILURE, NEXT[:1] + ARMED + NEXT[-1:]))
+
+
+if __name__ == "__main__":
+    result = unittest.main(exit=False).result
+    if not result.wasSuccessful() or result.testsRun != 3 or result.skipped:
+        raise SystemExit("incomplete containment controls")
+    print("Containment controls passed")
