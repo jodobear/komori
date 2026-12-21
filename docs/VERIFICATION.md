@@ -102,6 +102,14 @@ the [bounds check](../desktop/README.md#offline-picker-trial). Only ASCII
 labels have character samples. GTK placed the first character after the
 policy's newline on the preceding line in the accessibility response.
 
+After Quit, window close and SIGINT during a pending HTML choice, the
+[restarted inspector](../desktop/README.md#offline-picker-trial) had
+empty history and disabled Reload. The scripted portal sent a late reply
+on the retired path to the new client. No pair opened until the matching
+reply arrived. A control using the current path instead opened the new
+manifest and old HTML and failed the file check. This covers read-only
+inspection. Grant recovery and restart during a blocked read remain open.
+
 In the scripted `--cancel-read` case, a trace of the inspector's worker
 placed cancellation inside a delayed manifest read. Open and Reload
 stayed disabled at the sampled checks. The worker finished both files.

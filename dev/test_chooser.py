@@ -30,19 +30,34 @@ class ChooserTest(unittest.TestCase):
     def test_restart(self):
         out = dict(pid=20, kwin=5, case='restart-close')
         first = dict(pid=10, status=0, focus=[[[10, True]]], exit_seconds=0.1)
-        lines = [b'STOP close :1.5 /old', b'CLOSE :1.5 /old', b'DISCONNECTED :1.5 1 2 3',
-                 b'REAPED ' + json.dumps(first).encode(), b'DISABLED reload', b'LATE :1.8 /old /new']
+        lines = [
+            b'STATE idle [[], []]', b'ACTION open', b'REQUEST manifest /a',
+            b'STATE A manifest [[], []]', b'RESPONSE /a', b'REQUEST HTML /b',
+            b'STATE A HTML [[], []]', b'RESPONSE /b', b'STATE verified A [[1, 2], []]',
+            b'ACTION open', b'REQUEST manifest /c', b'STATE choose manifest [[], []]',
+            b'RESPONSE /c', b'REQUEST HTML /old', b'STATE pending HTML [[], []]',
+            b'STOP close :1.5 /old', b'CLOSE :1.5 /old', b'DISCONNECTED :1.5 1 2 3',
+            b'REAPED ' + json.dumps(first).encode(), b'STATE fresh [[], []]', b'DISABLED reload',
+            b'ACTION open', b'REQUEST manifest /d', b'STATE new B manifest [[], []]',
+            b'RESPONSE /d', b'REQUEST HTML /new', b'STATE new B HTML [[], []]',
+            b'RESPONSE /old', b'LATE :1.8 /old /new', b'STATE late A reply [[], []]',
+            b'RESPONSE /new', b'STATE verified B [[3, 4], []]', b'ACTION quit',
+        ]
         check_restart(lines, out)
         for i in range(len(lines)):
             with self.subTest(missing=i), self.assertRaises(RuntimeError):
                 check_restart(lines[:i] + lines[i + 1:], out)
-        for i, wrong in [(0, b'STOP quit :1.5 /old'), (1, b'CLOSE :1.8 /old'),
-                         (2, b'DISCONNECTED :1.5 2 1 3'), (3, lines[3].replace(b'10', b'20')),
-                         (3, lines[3].replace(b'0.1', b'5.1')), (4, b'DISABLED open'),
-                         (5, b'LATE :1.5 /old /new'), (5, b'LATE :1.8 /new /old'),
-                         (5, b'LATE :1.8 /old /old')]:
-            with self.subTest(wrong=wrong), self.assertRaises(RuntimeError):
-                check_restart([*lines[:i], wrong, *lines[i + 1:]], out)
+        for prefix, before, after in [
+            (b'STOP', b'close', b'quit'), (b'CLOSE', b':1.5', b':1.8'),
+            (b'DISCONNECTED', b'1 2 3', b'2 1 3'), (b'DISCONNECTED', b'1 2 3', b'1 2 100000002'),
+            (b'REAPED', b'10', b'20'), (b'REAPED', b'0.1', b'5.1'),
+            (b'DISABLED', b'reload', b'open'), (b'LATE', b':1.8', b':1.5'),
+            (b'LATE', b'/new', b'/old'), (b'REQUEST HTML /old', b'/old', b'/b'),
+            (b'RESPONSE /old', b'/old', b'/new'), (b'STATE fresh', b'[], []', b'[], ["old"]'),
+            (b'STATE late A', b'[], []', b'[3, 2], []'), (b'STATE verified B', b'3, 4', b'1, 2'),
+        ]:
+            with self.subTest(prefix=prefix, after=after), self.assertRaises(RuntimeError):
+                check_restart([l.replace(before, after) if l.startswith(prefix) else l for l in lines], out)
 
     def test_cancel_samples(self):
         waiting = ['Quit', 'Cancelling inspection…', POLICY, '']

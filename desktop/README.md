@@ -74,6 +74,9 @@ python3 -B dev/picker.py "$binary" --pending-quit
 python3 -B dev/picker.py "$binary" --pending-close
 python3 -B dev/picker.py "$binary" --pending-interrupt
 python3 -B dev/picker.py "$binary" --pending-f12
+python3 -B dev/picker.py "$binary" --restart-quit
+python3 -B dev/picker.py "$binary" --restart-close
+python3 -B dev/picker.py "$binary" --restart-interrupt
 python3 -B dev/picker.py "$binary" --keyboard
 python3 -B dev/picker.py "$binary" --keyboard-2x
 python3 -B dev/picker.py "$binary" --keyboard --cpu-load
@@ -95,6 +98,14 @@ SIGINT or press F12. Require one Close for that HTML request before
 the client leaves the bus. Check both inputs stay unopened and the process
 exits normally within five seconds with no surviving children. These cases
 cover a pending chooser. They do not exercise a blocked filesystem read.
+
+The three restart cases first verify a signed pair. Stop the inspector
+while the next HTML request waits. After the process exits, start a new
+inspector with the same home, compositor, bus and scripted portal.
+Require an empty history and disabled Reload. Start a different signed
+pair, then send the first pair's HTML reply to the new client on the
+retired request path. The chooser must stay pending with no file opens.
+Only the current reply should open the second pair and show its identity.
 
 With strace 6.13 on PATH, run
 `python3 -B dev/picker.py "$binary" --cancel-read`.

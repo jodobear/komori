@@ -259,9 +259,41 @@ def check_restart(lines, out):
         json.dumps(row) == json.dumps([[first['pid'], True]]) for row in first['focus']), 'old focus')
     require(json.dumps(first['status']) == '0' and type(first['exit_seconds']) is float
             and 0 < first['exit_seconds'] <= 5, 'first inspector exit')
+    require(int(disconnect) - int(start) <= first['exit_seconds'] * 1e9, 'disconnect after exit')
     _, fresh, stale, current = late.split()
     require(disabled == b'DISABLED reload' and old != fresh and path == stale != current,
             'wrong restart request')
+    requests = [line.split()[-1] for line in lines if line.startswith(b'REQUEST ')]
+    replies = [line.split()[1] for line in lines if line.startswith(b'RESPONSE ')]
+    require(len(requests) == len(set(requests)) == 6 and requests[3] == path and requests[5] == current,
+            'wrong request sequence')
+    require(replies == requests[:3] + [requests[4], stale, current], 'wrong response sequence')
+    states = {}
+    sequence = []
+    for line in lines:
+        kind, _, rest = line.partition(b' ')
+        if kind == b'STATE':
+            stage, record = rest.split(b' [', 1)
+            opened, labels = json.loads(b'[' + record)
+            require(opened == {b'verified A': [1, 2], b'verified B': [3, 4]}.get(stage, []),
+                    (stage, 'wrong file opens'))
+            sequence.append(stage)
+            states[stage] = labels
+        elif kind in (b'REQUEST', b'RESPONSE', b'STOP', b'CLOSE', b'DISCONNECTED',
+                      b'REAPED', b'DISABLED', b'LATE'):
+            sequence.append(kind)
+        elif kind == b'ACTION':
+            sequence.append(rest)
+    require(sequence == [
+        b'idle', b'open', b'REQUEST', b'A manifest', b'RESPONSE', b'REQUEST', b'A HTML',
+        b'RESPONSE', b'verified A', b'open', b'REQUEST', b'choose manifest', b'RESPONSE',
+        b'REQUEST', b'pending HTML', b'STOP', *([b'quit'] if action == b'quit' else []),
+        b'CLOSE', b'DISCONNECTED', b'REAPED', b'fresh', b'DISABLED', b'open', b'REQUEST',
+        b'new B manifest', b'RESPONSE', b'REQUEST', b'new B HTML', b'RESPONSE', b'LATE',
+        b'late A reply', b'RESPONSE', b'verified B', b'quit',
+    ], 'reordered restart events')
+    require(states[b'fresh'] == states[b'idle'], 'old state after restart')
+    require(states[b'late A reply'] == states[b'new B HTML'], 'old reply changed the report')
 
 
 def observe():
