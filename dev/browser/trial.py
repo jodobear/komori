@@ -64,6 +64,8 @@ def launch(case, disable, saved=None):
     staged = case.startswith("stage-")
     author = case in binding.AUTHOR
     name = "independent" if case in WEB or bound or staged else "valid"
+    if case == "guard-shell":
+        name = "optional"
     if case in ("optional", "changed", "required"):
         name = case
     verdict = sp.check_output(
@@ -98,6 +100,9 @@ def launch(case, disable, saved=None):
     if guarded or bound:
         page = "bind.html" if bound else "guarded.html"
         generator = HERE / ("bind.mjs" if bound else "prepare.mjs")
+        if case == "guard-shell":
+            page = "shell.html"
+            generator = HERE / "shell.mjs"
         if author and case in binding.PARSER:
             prepared = json.loads(sp.check_output(["node", generator], timeout=30))
             plans = json.dumps([prepared, prepared]).encode()
@@ -187,6 +192,8 @@ def launch(case, disable, saved=None):
         files.extend([generator, HERE.parent / "kehto/source.mjs"])
     if bound:
         files.extend([HERE / "owner.rs", HERE / "ownership.py", HERE / "binding.py"])
+    if case == "guard-shell":
+        files.append(HERE.parent / "kehto/transport.mjs")
     if guarded:
         files.append(HERE / "containment.py")
     if case in WEB or guarded or bound:

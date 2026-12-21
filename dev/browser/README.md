@@ -17,7 +17,7 @@ python3 -B dev/browser/trial.py valid --disable-observer
 ```
 
 Add `--replay` to any enabled case or group to rebuild and check each receipt
-immediately. Separate selections cover 13 original, 21 containment, 21 binding
+immediately. Separate selections cover 13 original, 22 containment, 21 binding
 and ten [author trials](#offline-author-trial). A skipped group leaves that evidence open.
 
 The last command must fail with `first script or execution witness missing or unexpected`.
@@ -112,7 +112,7 @@ checking the receipt and observations. Receipts detect accidental changes.
 Anyone able to rewrite all evidence could replace the receipt too.
 
 `all` retains the original no-Node trials. `containment` requires the 16
-[guard and control cases](containment.py) plus five [staging cases](#staged-module). Local CI runs the synthetic
+[guard and control cases](containment.py), [shell readiness](#shell-readiness) and five [staging cases](#staged-module). Local CI runs the synthetic
 checker challenges only. Use the real matrix on engine, preparation, observer
 or adapter changes. [Acceptance and limits](../../docs/CONTAINMENT.md)
 distinguish fixture events from engine facts.
@@ -124,6 +124,42 @@ distinguish fixture events from engine facts.
   valid hello with the locks disabled. Require zero first-script markers.
 - `guard-reload` requires two launches. `guard-recover` requires a partial
   install refusal followed by a successful fresh launch in the same view.
+
+## Shell readiness
+
+Use the guarded setup above. Run the original optional fixture separately
+from the diagnostic peer.
+
+```sh
+python3 -B dev/browser/trial.py optional --replay
+python3 -B dev/browser/trial.py guard-shell --replay
+python3 -B dev/browser/trial.py guard-shell --disable-observer
+```
+
+The final command must fail with `missing native observer`. Both positive
+cases verify the same signed optional input. The [diagnostic generator](shell.mjs)
+replaces the fixture script with an entry marker and observes the private
+channel inside the fixed child. It leaves Kehto's prelude intact. The
+[host](shell.html) loads the same nine pinned modules as the
+[Node trial](../kehto/ready.mjs), with relative imports resolved in memory.
+
+Across three successive frames offer shell, omit it, then offer it again.
+Require one opaque-origin hello with one port per frame. Count automatic
+ready messages before any shell method call. Expect one, zero and one.
+Check CSP, Trusted Types, locked factories and globals before marking the
+frame armed. Only the bootstrap starts its port. Require initialization on
+the first ready when offered. Hold delivery until the early callback is
+registered and check the count before any duplicate. Send extra
+ready messages over the actual port until each frame has sent two.
+A marker on that same port bounds the reply observation. Require one, zero
+and one initialization at both ends, one matching callback per registration,
+frozen environment and zero service calls. Reuse the window ID and replay
+the retired callback. Require no stale dispatch, explicit port closure,
+empty registries, frame removal, native wrapper release and helper cleanup.
+
+The entry and drain markers are local test traffic. This checks a Kehto
+exchange in WebKitGTK. It confers no Koodu shell authority and cannot
+establish remote port closure from silence.
 
 ## Binding and process ownership
 

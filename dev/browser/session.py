@@ -26,7 +26,8 @@ paired = case in ("author-death", "author-suspend")
 bound = Path("bind.html").is_file()
 mode = case.removeprefix("author-").removeprefix("bind-") if bound else case
 if Path("plans.json").is_file():
-    page = Path("bind.html" if bound else "guarded.html").read_text().replace(
+    host = "bind.html" if bound else "guarded.html"
+    page = Path("shell.html" if case == "guard-shell" else host).read_text().replace(
         "__CASE__", json.dumps(case)
     ).replace(
         "__PLANS__", Path("plans.json").read_text().replace("<", "\\u003c")

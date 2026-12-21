@@ -15,6 +15,12 @@ _TRIALS = {
     "stage-frame": [_record("no-frame-lock", first=0)],
     "stage-partial": [_record("incomplete-frame-lock", first=0)],
     "stage-hint": [_record("no-hint-lock", first=0)],
+    "guard-shell": [
+        dict(generation=i, hello=1, first=1, wire=2, ready=2, auto=n, sent=n, init=n,
+             waiting=True, early=n, late=n,
+             drained=True, closed=1, revoked=1, contexts=0, removed=True)
+        for i, n in enumerate((1, 0, 1), 1)
+    ],
     "guard-transport": [_READY],
     "guard-static": [_record("static-refused", hello=0, first=0)],
     "guard-blank": [_record("blank-createElement-refused")],
@@ -47,7 +53,7 @@ def check(case, observed, lines):
     if not isinstance(lines, (list, tuple)) or not lines or lines[0] != "KFRAME init":
         raise ValueError("missing native observer")
     # Window notifications have no parent ID. Infer roles only for these inputs.
-    created = expected[0]["verdict"].endswith("-created")
+    created = expected[0].get("verdict", "").endswith("-created")
     count = 1 if case == "guard-static" else 1 + len(expected) + created
     page = direct = None
     windows = []
