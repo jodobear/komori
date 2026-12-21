@@ -1,8 +1,9 @@
 """Challenge picker observations without a display or tracer."""
 import json
 import unittest
-from chooser import verify
+from chooser import check_cancel_trace, verify
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
+from picker import POLICY, check_read_sample, check_read_states
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
 INTERVALS = [(10**9, 2 * 10**9, [7, 8]), (3 * 10**9, 4 * 10**9, [7, 9])]
@@ -26,6 +27,72 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_cancel_samples(self):
+        waiting = ['Quit', 'Cancelling inspection…', POLICY, '']
+        check_read_sample('discarded', waiting)
+        with self.assertRaises(RuntimeError):
+            check_read_sample('discarded', waiting, settled=True)
+        with self.assertRaises(RuntimeError):
+            check_read_sample('discarded', ['Quit', 'Verified build', POLICY, 'old ID'])
+        with self.assertRaises(RuntimeError):
+            check_read_sample('cancelling', [*waiting, 'old ID'])
+        replacement = {'pubkey': 'author', 'id': 'new', 'tags': [['d', 'name'], ['x', 'hash']]}
+        identity = 'Identifier    name\nPublisher     author\nManifest ID   new\nSHA-256       hash'
+        text = ['Quit', 'Verified build', POLICY, identity, 'Required    None\nOptional    shell',
+                'Recent decisions · newest first']
+        row = b'STATE reloaded optional ' + json.dumps([[1, 2], [('label', t) for t in text]]).encode()
+        check_read_states([row], replacement)
+        with self.assertRaisesRegex(RuntimeError, 'wrong replacement report'):
+            check_read_states([row.replace(b'   new', b'   old')], replacement)
+
+    def test_delayed_read(self):
+        held = (1200000000, 1400000000)
+        lines = [line + ' <0.000000>' for line in FIRST + RELOAD]
+        lines[1] = FIRST[1] + ' (DELAYED) <0.400000>'
+        for i in range(2, len(FIRST)):
+            lines[i] = lines[i].replace(' 1.100000 ', ' 1.600000 ')
+        verify(lines + EXITS, 7, INTERVALS, SIZES, held)
+        with self.assertRaisesRegex(ValueError, 'worker exited after inspector'):
+            verify(lines + ['8 15.000000 +++ exited with 0 +++', *EXITS[1:]], 7, INTERVALS, SIZES, held)
+        record = ['STATE idle []', 'ACTION open', 'STATE choose manifest []', 'STATE pending HTML []',
+                  'STATE reading []', 'ACTION cancel', 'STATE cancelling []', 'DISABLED open', 'DISABLED reload',
+                  'HELD 1200000000 1400000000', 'STATE discarded []', 'INTERVAL ' + json.dumps(INTERVALS[0]),
+                  'ACTION reload', 'STATE reloaded optional []', 'INTERVAL ' + json.dumps(INTERVALS[1]), 'ACTION quit',
+                  *['TRACE ' + row for row in lines + EXITS]]
+        check_cancel_trace(record, 7, SIZES)
+        with self.assertRaisesRegex(ValueError, 'wrong cancellation actions'):
+            check_cancel_trace([*record[:5], record[6], record[5], *record[7:]], 7, SIZES)
+        with self.assertRaisesRegex(ValueError, 'wrong cancellation actions'):
+            check_cancel_trace([record[9], *record[:9], *record[10:]], 7, SIZES)
+        with self.assertRaisesRegex(ValueError, 'worker exited'):
+            verify(lines + ['8 1.300000 +++ exited with 0 +++', *EXITS[1:]], 7, INTERVALS, SIZES, held)
+        late_sample = [INTERVALS[0], (3 * 10**9, 4 * 10**9, [7, 8, 9])]
+        with self.assertRaisesRegex(ValueError, 'worker exited'):
+            verify(lines + ['8 2.900000 +++ exited with 0 +++', *EXITS[1:]], 7, late_sample, SIZES, held)
+        with self.assertRaisesRegex(ValueError, 'missing reads or cleanup'):
+            verify(lines + EXITS, 7, [INTERVALS[0], (3 * 10**9, 4 * 10**9, [7, 9, 10])], SIZES, held)
+        long = [row.replace('3.100000', '7.100000').replace('1.600000', '4.700000')
+                .replace('<0.400000>', '<3.500000>') for row in lines]
+        windows = [(10**9, 5 * 10**9, [7, 8]), (7 * 10**9, 8 * 10**9, [7, 9])]
+        exits = [row.replace('5.000000', '9.000000') for row in EXITS]
+        verify(long + exits, 7, windows, SIZES, held)
+        with self.assertRaisesRegex(ValueError, 'outside delayed manifest read'):
+            verify(long + exits, 7, windows, SIZES, (4200000000, 4300000000))
+        for i in range(16):
+            with self.subTest(missing=i), self.assertRaises(ValueError):
+                check_cancel_trace(record[:i] + record[i+1:], 7, SIZES)
+        for invalid in [(held[1], held[0]), (1100000000, held[1]), (held[0], 1500000000)]:
+            with self.assertRaisesRegex(ValueError, 'outside delayed manifest read'):
+                verify(lines + EXITS, 7, INTERVALS, SIZES, invalid)
+        for index, bad in [
+            (1, lines[1].replace(' (DELAYED)', '')), (1, FIRST[1]),
+            (1, lines[1].replace('0.400000', '0.600000')),
+            (2, lines[2].replace('1.600000', '1.100000')),
+            (5, lines[5].replace('0.000000', '1.000000')),
+        ]:
+            with self.subTest(index=index, bad=bad), self.assertRaises(ValueError):
+                verify([*lines[:index], bad, *lines[index + 1:], *EXITS], 7, INTERVALS, SIZES, held)
+
     def test_report_observer(self):
         text = 'Verified build'
         labels = [('label', text), ('label', 'Recent decisions · newest first'), ('label', text)]
@@ -111,6 +178,7 @@ class ChooserTest(unittest.TestCase):
             access(8, 0, 'valid.json', 3) + GOOD,
             access(8, 2, 'valid.json', 3) + GOOD[4:],
             access(6, 1, 'valid.json', 3) + GOOD[4:],
+            access(7, 1, 'valid.json', 3) + GOOD[4:],
             access(8, 1, 'index.html', 3) + GOOD[4:],
             FIRST + access(9, 3, 'valid.json', 3) + GOOD[12:],
             FIRST + RELOAD + FIRST + EXITS,
@@ -126,6 +194,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 8 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

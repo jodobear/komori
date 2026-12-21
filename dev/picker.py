@@ -20,6 +20,13 @@ CHOOSER = 'org.freedesktop.portal.FileChooser'
 DESKTOP = '/org/freedesktop/portal/desktop'
 SERVICE = 'org.freedesktop.portal.Desktop'
 KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12')
+POLICY = ('No grant · No bound document · No available domains\n'
+          'Execution blocked until browser containment is verified.')
+READ_STATES = {
+    'reading': ('Choosing files…', 'Verifying build…'),
+    'cancelling': ('Verifying build…', 'Cancelling inspection…'),
+    'discarded': ('Cancelling inspection…', 'Inspection cancelled'),
+}
 
 
 def require(condition, reason):
@@ -96,6 +103,37 @@ def keyboard(owner, clock=time.monotonic_ns):
 def current_labels(labels):
     text = [title for role, title in labels if role == 'label']
     return text[:text.index('Recent decisions · newest first')]
+
+
+def identity_text(event):
+    tags = {k: v for k, v in event['tags']}
+    return (f"Identifier    {tags['d']}\nPublisher     {event['pubkey']}\n"
+            f"Manifest ID   {event['id']}\nSHA-256       {tags['x']}")
+
+
+def check_read_sample(stage, current, settled=False):
+    before, wanted = READ_STATES[stage]
+    report = current[current.index('Quit') + 1:]
+    require(report == [wanted, POLICY, ''] or (not settled and report == [before, POLICY, '']),
+            (stage, 'unexpected inspection report'))
+
+
+def check_read_states(lines, replacement):
+    for line in lines:
+        if not line.startswith(b'STATE '):
+            continue
+        stage, record = line[6:].split(b' [', 1)
+        opened, labels = json.loads(b'[' + record)
+        stage = stage.decode()
+        current = current_labels(labels)
+        if stage in READ_STATES:
+            check_read_sample(stage, current, settled=True)
+        elif stage == 'reloaded optional':
+            require(current[current.index('Quit') + 1:] == [
+                'Verified build', POLICY, identity_text(replacement), 'Required    None\nOptional    shell'
+            ], 'wrong replacement report')
+        require(opened == {'reading': [1], 'discarded': [2], 'reloaded optional': [1, 2]}.get(stage, []),
+                (stage, 'wrong file opens'))
 
 
 def sample_offsets(text):
@@ -212,12 +250,13 @@ def observe():
 
     mode = os.environ['CASE']
     installed = 'KDE_CHOOSER' in os.environ
+    delayed = mode == 'cancel-read'
     pair = mode in ('pair', 'no-portal', 'lost-portal')
     libc = ctypes.CDLL(None)
     require(libc.prctl(36, 1, 0, 0, 0) == 0, 'cannot observe orphaned children')
     fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
     require(fd >= 0, 'inotify')
-    paths = [Path('/tmp') / ('.' + name if installed else name) for name in FILES]
+    paths = [Path('/tmp') / ('.' + name if installed or delayed else name) for name in FILES]
     for index, (path, source) in enumerate(zip(paths, FILES, strict=True), 1):
         path.write_bytes(Path(source).read_bytes())
         require(libc.inotify_add_watch(fd, bytes(path), 32) == index, 'private file watch')
@@ -268,11 +307,16 @@ def observe():
             return path
 
     prefix = []
+    held = None
     if installed:
         import chooser
         servers, prefix = chooser.start(bus, pid_for, wait_for, paths)
     elif mode != 'no-portal':
         portal = Portal(dbus.service.BusName(SERVICE, bus), DESKTOP)
+        if delayed:
+            import chooser
+            servers = []
+            prefix = chooser.trace(paths) + ['-T', '-e', 'inject=read:delay_enter=3s:when=1']
     else:
         require(SERVICE not in bus.list_names(), 'unexpected portal')
     start = set(bus.list_names())
@@ -385,6 +429,8 @@ def observe():
             nodes = tree()
             labels = [(role, name) for role, name, _ in nodes]
             current = current_labels(labels)
+            if delayed and stage in READ_STATES:
+                check_read_sample(stage, current)
             if not wanted or wanted in current or time.monotonic() > deadline:
                 break
         actual = events()
@@ -392,9 +438,7 @@ def observe():
         require(actual == list(opened), (stage, actual, opened))
         text = [title for role, title in labels if role == 'label']
         joined = ' '.join(text)
-        policy = ('No grant · No bound document · No available domains\n'
-                  'Execution blocked until browser containment is verified.')
-        require(text.count(policy) == 1, 'missing blocked policy')
+        require(text.count(POLICY) == 1, 'missing blocked policy')
         if not pair and stage == 'idle':
             for button in ('Open', 'Reload', 'Quit'):
                 require(any(r == 'button' and n.startswith(button) for r, n in labels), f'missing {button}')
@@ -407,9 +451,7 @@ def observe():
             known.update(fields)
             if manifest == expected:
                 wanted_fields = fields
-                tags = {k: v for k, v in event['tags']}
-                identity = (f"Identifier    {tags['d']}\nPublisher     {event['pubkey']}\n"
-                            f"Manifest ID   {event['id']}\nSHA-256       {tags['x']}")
+                identity = identity_text(event)
         require({field for field in known if field in joined} == wanted_fields, (stage, 'incorrect identity'))
         outcomes = {'Verified build', 'Build refused', 'Missing required domains'}
         expected_outcomes = [wanted] if wanted in outcomes else []
@@ -430,7 +472,7 @@ def observe():
             elif verdict == 'Missing required domains':
                 identity = 'Launch refused. This build requires unavailable domains.'
             guard()
-            report_bounds(stage, nodes, [wanted, policy, identity, *declarations])
+            report_bounds(stage, nodes, [wanted, POLICY, identity, *declarations])
             guard()
 
     if installed:
@@ -453,7 +495,9 @@ def observe():
         send('quit')
     else:
         check('idle', verdict='Inspect a local napplet')
-        exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for)
+        begin = exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for)
+        if delayed:
+            intervals, held = chooser.cancel_read(app.pid, begin, send, check, events, paths)
 
     require(quit_at is not None, 'missing quit')
     status = app.wait(max(0, quit_at + 5 - time.monotonic()))
@@ -462,8 +506,8 @@ def observe():
     require(status == 0 and not events(), 'abnormal exit or late file open')
     registry.terminate()
     registry.wait(3)
-    if installed:
-        chooser.finish(servers, app.pid, intervals)
+    if installed or delayed:
+        chooser.finish(servers, app.pid, intervals, held)
     try:
         os.waitpid(-1, os.WNOHANG)
     except ChildProcessError:
@@ -552,6 +596,13 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         print('DISCONNECTED', final[0], started, close_times[already], gone[0][2], flush=True)
 
     mode = os.environ['CASE']
+    if mode == 'cancel-read':
+        send('open')
+        reply('choose manifest', 0)
+        final = request('pending HTML')
+        begin = time.time_ns()
+        respond(final, [paths[1].as_uri()])
+        return begin
     if mode.startswith('pending-'):
         send('open')
         first = request('choose manifest')
@@ -664,7 +715,7 @@ def launch():
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
     for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
-                 'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12'):
+                 'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12', 'cancel-read'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
     parser.add_argument('--cpu-load', action='store_true',
                         help='compete for one CPU during keyboard cancellation')
@@ -688,11 +739,11 @@ def launch():
     keep('session.py', Path(__file__).read_bytes())
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
              *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
-    if args.kde_chooser:
+    if args.kde_chooser or mode == 'cancel-read':
         import shutil
         import chooser
         tracer = shutil.which('strace')
-        require(tracer, 'installed chooser trial requires strace')
+        require(tracer, 'file trace requires strace')
         paths.extend([dev / 'chooser.py', Path(tracer).absolute()])
     cmd = command(dest, keep, paths, mode)
     if mode in KEYBOARD_CASES:
@@ -751,6 +802,8 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
     ]
     if args.kde_chooser:
         expected = ['idle', 'cancelled', 'cancelled HTML', 'verified A', 'reloaded optional']
+    elif mode == 'cancel-read':
+        expected = ['idle', 'choose manifest', 'pending HTML', 'reading', 'cancelling', 'discarded', 'reloaded optional']
     elif mode == 'pair':
         expected = ['pair']
     elif mode == 'no-portal':
@@ -761,6 +814,11 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         expected = ['idle', 'choose manifest', 'pending HTML']
     require(stages == expected, ('incomplete run', stages))
     check_reports(result.stdout.splitlines(), expected)
+    if mode == 'cancel-read':
+        check_read_states(result.stdout.splitlines(), json.loads((dev / 'admission/optional.json').read_bytes()))
+        sizes = {name: (dev / 'admission' / name).stat().st_size
+                 for name in ('valid.json', 'optional.json', 'index.html')}
+        chooser.check_cancel_trace(result.stdout.decode().splitlines(), out['pid'], sizes)
     if mode in KEYBOARD_CASES:
         verify_keyboard(result.stderr.decode(), scale, args.kde_chooser, mode == 'pending-f12')
     if args.cpu_load:
