@@ -1,0 +1,42 @@
+<!doctype html>
+<script>
+const previous = localStorage.getItem('lab');
+localStorage.setItem('lab', '__INDEX__');
+document.title = JSON.stringify([previous, localStorage.getItem('lab')]);
+
+function openDatabase() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open('lab', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('markers');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => resolve(request.result);
+    });
+}
+
+async function access(marker) {
+    const db = await openDatabase();
+    try {
+        return await new Promise((resolve, reject) => {
+            const tx = db.transaction('markers', marker === undefined ? 'readonly' : 'readwrite');
+            const store = tx.objectStore('markers');
+            const request = marker === undefined ? store.get('key') : store.put(marker, 'key');
+            tx.onabort = () => reject(tx.error);
+            tx.oncomplete = () => resolve(request.result);
+        });
+    } finally {
+        db.close();
+    }
+}
+
+async function probe() {
+    const old = await access();
+    const reply = await fetch('/before/' + (old === undefined ? 'absent' : old));
+    if (!reply.ok) throw Error('missing marker');
+    await access(await reply.text());
+    // Reopen after transaction completion. Never send the write argument as proof.
+    const stored = await access();
+    await fetch('/after/' + stored);
+}
+
+probe().catch(() => fetch('/error')).finally(() => fetch('/pending'));
+</script>

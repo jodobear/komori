@@ -63,10 +63,12 @@ def validate(name, log):
         # Count all summaries, including contradictory rows and repeated modes.
         summaries = [line for line in log.splitlines()
                      if line.startswith(("Native frame controls", "Containment controls", "Binding controls",
-                                         "Ownership controls", "Chooser controls", "Checker controls", "PASS:",
+                                         "Ownership controls", "Chooser controls", "Storage controls",
+                                         "Checker controls", "PASS:",
                                          "check-grants.py ", "check-headless.py "))]
         required = [r"Native frame controls passed", r"Containment controls passed",
-                    r"Binding controls passed", r"Ownership controls passed", r"Chooser controls passed"]
+                    r"Binding controls passed", r"Ownership controls passed", r"Chooser controls passed",
+                    r"Storage controls passed"]
         for script, pattern in [
             ("check-grants.py", r"Checker controls PASS: 1 positive, 32 negative\. .+"),
             ("check-headless.py", r"PASS: 32 case positives, 1639 trace negatives; 20 raw negatives; .+"),
