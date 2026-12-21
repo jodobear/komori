@@ -114,11 +114,13 @@ def observe():
     pid_for = dbus.Interface(bus.get_object(interface, '/org/freedesktop/DBus'), interface).GetConnectionUnixProcessID
     require(pid_for('org.a11y.atspi.Registry') == registry.pid, 'wrong accessibility registry')
     pending, closed, requests = [], [], {}
+    close_times = []
 
     class Request(dbus.service.Object):
         @dbus.service.method('org.freedesktop.portal.Request', in_signature='', out_signature='',
                              path_keyword='path', sender_keyword='sender')
         def Close(self, path, sender):
+            close_times.append(time.monotonic_ns())
             closed.append((sender, path))
             print('CLOSE', sender, path, flush=True)
 
@@ -296,7 +298,7 @@ def observe():
         send('quit')
     else:
         check('idle', verdict='Inspect a local napplet')
-        exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_for)
+        exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for)
 
     require(quit_at is not None, 'missing quit')
     status = app.wait(max(0, quit_at + 5 - time.monotonic()))
@@ -348,7 +350,7 @@ while time.monotonic() < deadline:
     print('LOAD', min(cpu), held, flush=True)
 
 
-def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_for):
+def exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for):
     import dbus.service
 
     def request(stage):
@@ -414,8 +416,10 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
         if runtime:
             before = runtime()
         wait_for(lambda: closed, 'expected Request.Close after cancellation')
-        observed = time.monotonic_ns()
         require(closed == [retired], ('wrong request closed', closed))
+        observed, = close_times
+        if start is not None:
+            require(observed > start, 'Request.Close preceded Escape')
         check('cancelled from host', verdict='Open cancelled')
         if runtime:
             during = runtime() - before
