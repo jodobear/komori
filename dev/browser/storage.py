@@ -33,6 +33,7 @@ def session():
         timeline = {}
         marker = secrets.token_hex(16)
         cache_marker = secrets.token_hex(16)
+        served = []
 
         class Witness(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -43,6 +44,16 @@ def session():
                 if path.startswith(("/cache-before/", "/cache-after/")) and os.environ.get("HIDE_CACHE"):
                     path = "/unobserved"
                 hits.append([path, [] if os.environ["DISABLE"] == "1" else cookies])
+                if self.path == "/resource":
+                    body = secrets.token_hex(16)
+                    served.append(body)
+                    self.send_response(200)
+                    self.send_header("Cache-Control", "private, max-age=3600")
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body.encode())
+                    return
                 if self.path == "/pending":
                     timeline["pending"] = time.monotonic_ns()
                     pending.set()
@@ -50,7 +61,7 @@ def session():
                         timeline["disconnect"] = time.monotonic_ns()
                         closed.set()
                     return
-                if self.path.startswith(("/before/", "/after/", "/cache-before/", "/cache-after/")):
+                if self.path.startswith(("/before/", "/after/", "/cache-before/", "/cache-after/", "/http-")):
                     self.send_response(200)
                     self.send_header("Cache-Control", "no-store")
                     self.end_headers()
@@ -112,7 +123,7 @@ def session():
             require(not renderer.exists() and closed.wait(1), "renderer or request survived")
             server.shutdown()
             thread.join()
-        records.append(dict(engine=engine, hits=hits, local=local, marker=marker, cache_marker=cache_marker,
+        records.append(dict(engine=engine, served=served, hits=hits, local=local, marker=marker, cache_marker=cache_marker,
                             client=client, kwin=int(owner),
                             renderer=int(renderer.name), timeline=timeline, adopted=[],
                             owner=dict(pid=proc.pid, parent=parent, helper=helper,
@@ -131,9 +142,14 @@ def check_storage(records):
         require(paths[:3] == ["/start", "/before/" + before, "/after/" + markers[index]],
                 "missing or wrong IndexedDB observations")
         old_cache = cache[0] if index == 3 else "absent"
-        require(paths[3:] == ["/cache-before/" + old_cache, "/cache-after/" + cache[index], "/pending"],
+        require(paths[3:5] == ["/cache-before/" + old_cache, "/cache-after/" + cache[index]],
                 "missing or wrong Cache Storage observations")
-        cookies = [["lab=0"] if index == 3 else []] + [[f"lab={index}"]] * 5
+        served = records[0 if index == 3 else index]["served"]
+        require(len(served) == 1 and (index != 3 or not record["served"]), "unexpected resource requests")
+        expected = [] if index == 3 else ["/resource"]
+        expected += ["/http-first/" + served[0], "/http-repeat/" + served[0], "/pending"]
+        require(paths[5:] == expected, "missing or wrong HTTP cache observations")
+        cookies = [["lab=0"] if index == 3 else []] + [[f"lab={index}"]] * (len(paths) - 1)
         require([values for _, values in record["hits"]] == cookies, "missing or wrong cookie observations")
         require(record["local"] == ["0" if index == 3 else None, str(index)], "wrong local storage")
 

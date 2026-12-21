@@ -46,6 +46,12 @@ async function probe() {
     const reopened = await caches.open('lab');
     const recovered = await reopened.match('/key');
     await fetch('/cache-after/' + await recovered.text());
+
+    for (const phase of ['first', 'repeat']) {
+        const response = await fetch('/resource');
+        if (!response.ok) throw Error('missing resource');
+        await fetch('/http-' + phase + '/' + await response.text());
+    }
 }
 
 probe().catch(() => fetch('/error')).finally(() => fetch('/pending'));
