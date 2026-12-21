@@ -21,6 +21,8 @@ The release fixture asks Cargo to clone a temporary local Git repository. Clear 
 env -u CARGO_NET_OFFLINE python3 -B dev/test-release.py
 ```
 
+Run [the isolated relay checks](../dev/relay/) with `dev/relay/check`. Add `--gtk` for the separate KWin grant trial. Both require disposable network namespaces.
+
 Run [the local U1 gate](VERIFICATION.md#local-gate) with `dev/check-u1`. Check [unmet acceptance](VERIFICATION.md#unmet-acceptance) separately.
 
 ## Kehto reference

@@ -1,0 +1,220 @@
+"""Independent GTK and loopback supervisor, inside the disposable display only."""
+
+import ctypes
+import json
+import os
+import signal
+import subprocess as sp
+import sys
+import threading
+import time
+
+sys.path.insert(0, "/lab")
+from kwin import focus, owner, verify
+
+case = os.environ["CASE"]
+disabled = os.environ["DISABLE"] == "1"
+alice = "385c3a6ec0b9d57a4330dbd6284989be5bd00e41c535f9ca39b6ae7c521b81cd"
+event = "d75ab1571cec5a82e1374d5778409569425827c7b4185a7e46535d8e98255c80"
+a, b = "127.0.0.1:38765", "127.0.0.1:38766"
+
+
+def require(ok, detail):
+    if not ok:
+        raise ValueError(detail)
+
+
+def start(role):
+    p = sp.Popen(["/lab/grant-window", role], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    print(role, p.pid, flush=True)
+    return p
+
+
+def read(p, prefix):
+    line = p.stdout.readline().rstrip()
+    print(p.pid, line, flush=True)
+    require(line.startswith(prefix), (line, prefix))
+    return line[len(prefix):]
+
+
+def send(p, command):
+    if p == app:
+        verify(app.pid)
+    print(p.pid, "input", command, flush=True)
+    p.stdin.write(command + "\n")
+    p.stdin.flush()
+
+
+def request(peer):
+    accepted = int(read(peer, "accept "))
+    at = int(read(peer, "wire "))
+    frame = json.loads(read(peer, "peer observed "))
+    require(frame == ["REQ", frame[1], {"authors": [alice], "kinds": [0]}], frame)
+    require(isinstance(frame[1], str) and frame[1] and accepted <= at, frame)
+    return accepted, at, frame[1]
+
+
+def closed(peer, req):
+    at = int(read(peer, "wire "))
+    frame = json.loads(read(peer, "peer observed "))
+    require(frame == ["CLOSE", req[2]] and at >= req[1], frame)
+    send(app, "drain")
+    require(read(peer, "peer observed TCP EOF") == "", "extra traffic")
+    return at
+
+
+def exited(p):
+    code = p.wait(4)
+    print("exit", p.pid, code, flush=True)
+    require(code == 0 and p.stdout.read() == "", "unexpected output or failure")
+
+
+def one(rows, key):
+    matches = [int(t) for action, t in rows if action == key]
+    require(len(matches) == 1, (key, matches))
+    return matches[0]
+
+
+def check(rows, first, last, replies):
+    grants = [r.split() for r in rows if r.startswith("approved ")]
+    expected = {"expiry": [b, a], "suspend": [a, a]}.get(case, [a])
+    require([g[1] for g in grants] == expected, grants)
+    for grant, req in zip(grants, replies, strict=True):
+        require(int(grant[2]) <= req[0] <= req[1] < int(grant[3]), (grant, req))
+    deliveries = [r for r in rows if r.startswith("delivered ")]
+    expected = {"expiry": [f"delivered {b} {event}"], "suspend": [f"delivered {a} {event}"]}
+    require(deliveries == expected.get(case, []), deliveries)
+    times = [r.split() for r in rows if not r.startswith(("approved ", "delivered ", "client "))]
+    clock = [int(t) for _, t in times]
+    require(clock == sorted(clock), "stale or reordered timestamps")
+    actions = [action for action, _ in times]
+    require(actions.count("joined") == len(replies) + int(case == "suspend"), "driver joins")
+    require(actions[-1] == "empty" and actions.count("empty") == 1, "final state")
+    cancels = [i for i, action in enumerate(actions) if action == "cancel"]
+    require(len(cancels) == 1 + int(case == "suspend"), "cancel count")
+    i = cancels[0]
+    cancel = int(times[i][1])
+    starts = [int(t) for action, t in times if action == "begin"]
+    require(len(starts) == len(cancels), "missing or duplicate admission")
+    windows = [first, last] if case == "suspend" else [first]
+    active = grants[-len(starts):]
+    for grant, start, index, (req, close) in zip(active, starts, cancels, windows, strict=True):
+        hook = int(times[index][1])
+        require(int(grant[2]) <= start <= req < hook <= close, "request or CLOSE out of order")
+        require(hook < start + 5_000_000, "possible read timeout")
+        require(close < req + 5_000_000, "late CLOSE")
+    if case == "expiry":
+        deadline = int(grants[1][3])
+        verified = [int(t) for action, t in times if action == "verified"]
+        require(first[0] < deadline <= cancel and any(first[0] < t < deadline for t in verified)
+                and max(verified) > deadline, "burst")
+        require(rows.index(deliveries[0]) > rows.index(f"cancel {cancel}"), "early delivery")
+        require(actions.count("disconnect-b") == 1, "sibling disconnect")
+        fallback = one(times, "fallback")
+        timer = actions[i-1:i+2] == ["tick", "cancel", "return"] and cancel < fallback
+        require(timer == (not disabled), "missing or unexpected timer cancellation")
+        if disabled:
+            require(actions[i-1] == "fallback" and "tick" not in actions, "control")
+            print("rejected missing timer despite later cancellation")
+        else:
+            require(cancel < first[1] < max(verified), "no verification after CLOSE")
+        print("expiry lag us", cancel - deadline)
+    else:
+        if case == "suspend":
+            require(actions[i-1:i+2] == ["suspend", "cancel", "return"], "suspension")
+            require(first[1] <= int(grants[1][2]), "reapproved before close")
+        reason = "close" if case == "suspend" else case
+        i = cancels[-1]
+        require(actions[i-1:i+3] == [reason, "cancel", "disconnect-a", "stopped"], reason)
+    require(one(times, "disconnect-a") >= int(times[cancels[-1]][1]), "early disconnect")
+
+
+def challenge(rows, first, last, replies):
+    # A late accept would fool a checker measuring from REQ. Move admission
+    # earlier, preserving the observed REQ, callback, CLOSE and cleanup.
+    begin = next(i for i, r in enumerate(rows) if r.startswith("begin "))
+    hook = next(int(r.split()[1]) for r in rows if r.startswith("cancel "))
+    approval = next(i for i, r in enumerate(rows) if r.startswith("approved "))
+    for replacement, expected in [
+        ([], "missing or duplicate admission"),
+        ([rows[begin]] * 2, "missing or duplicate admission"),
+        ([f"begin {hook - 5_000_000}"], "possible read timeout"),
+    ]:
+        changed = rows[:begin] + replacement + rows[begin+1:]
+        if expected == "possible read timeout":
+            changed[approval] = f"approved {a} {hook - 5_000_100} {hook + 14_999_900}"
+        try:
+            check(changed, first, last, replies)
+        except ValueError as error:
+            require(str(error) == expected, error)
+        else:
+            raise ValueError(("accepted bad admission", replacement))
+    print("rejected missing, duplicate and expired admission")
+
+
+require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper")
+peer = start("peer-a")
+peers = [peer]
+if case == "expiry":
+    sibling = start("peer-b")
+    peers.append(sibling)
+for p in peers:
+    read(p, "listening ")
+app = start("owner")
+read(app, "present ")
+deadline = time.monotonic() + 4
+while not verify(app.pid, waiting=True):
+    require(time.monotonic() < deadline, "window")
+    time.sleep(0.02)
+rows = []
+suspended = threading.Event()
+
+
+def collect():
+    for line in app.stdout:
+        print(app.pid, line.rstrip(), flush=True)
+        rows.append(line.rstrip())
+        if line.startswith("suspended "):
+            suspended.set()
+
+
+reader = threading.Thread(target=collect)
+reader.start()
+send(app, "go")
+req = request(peer)
+replies = [req]
+if case == "expiry":
+    other = request(sibling)
+    replies.insert(0, other)
+    closed(sibling, other)
+if case == "suspend":
+    send(app, "suspend")
+    first = req[1], closed(peer, req)
+    require(suspended.wait(2), "missed suspension")
+    send(app, "approve")
+    fresh = request(peer)
+    replies.append(fresh)
+    closed(peer, fresh)
+    req = request(peer)
+    verify(app.pid, close=True)
+elif case == "quit":
+    send(app, "quit")
+elif case == "interrupt":
+    verify(app.pid)
+    app.send_signal(signal.SIGINT)
+last = req[1], closed(peer, req)
+reader.join(4)
+require(not reader.is_alive(), "owner did not exit")
+exited(app)
+for p in peers:
+    send(p, "finished")
+    exited(p)
+try:
+    raise ValueError(("unexpected child", os.waitpid(-1, os.WNOHANG)))
+except ChildProcessError:
+    pass
+print("KWin", owner, focus, "no children", flush=True)
+check(rows, first if case == "suspend" else last, last, replies)
+if case == "suspend":
+    challenge(rows, first, last, replies)
+print("passed", case, int(disabled))
