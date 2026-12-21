@@ -66,7 +66,9 @@ The supervisor verifies window ownership and focus before sending input.
 - Suspend a silent request through a GTK button signal. Inject a signed
   callback locally before suspension. After fresh approval, reject the old
   decision, operation, grant and callback. Require a new connection and
-  delivery from the same source.
+  delivery from the same source. Bound cancellation from just before read
+  admission. Reject a delayed REQ trace where cancellation coincides with
+  the five-second deadline, plus missing and duplicate admission records.
 - Close that window with another read pending. Exercise scripted quit
   and SIGINT in separate processes. Require cancellation before disconnect,
   repeated stop, joined drivers and no remaining child.

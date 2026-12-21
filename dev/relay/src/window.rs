@@ -105,6 +105,8 @@ fn start(
     let (tx, rx) = oneshot::channel();
     let mut owner = host.borrow_mut();
     let op = if case == Case::Cancel {
+        // A delayed REQ cannot move the five-second read deadline.
+        mark("begin");
         owner.begin_with_cancel(grant, move || {
             mark("cancel");
             tx.send(()).expect("live SDK read");

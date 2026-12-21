@@ -94,7 +94,15 @@ def check(rows, first, last, replies):
     require(len(cancels) == 1 + int(case == "suspend"), "cancel count")
     i = cancels[0]
     cancel = int(times[i][1])
-    require(first[0] < cancel <= first[1] < first[0] + 5_000_000, first)
+    starts = [int(t) for action, t in times if action == "begin"]
+    require(len(starts) == len(cancels), "missing or duplicate admission")
+    windows = [first, last] if case == "suspend" else [first]
+    active = grants[-len(starts):]
+    for grant, start, index, (req, close) in zip(active, starts, cancels, windows, strict=True):
+        hook = int(times[index][1])
+        require(int(grant[2]) <= start <= req < hook <= close, "request or CLOSE out of order")
+        require(hook < start + 5_000_000, "possible read timeout")
+        require(close < req + 5_000_000, "late CLOSE")
     if case == "expiry":
         deadline = int(grants[1][3])
         verified = [int(t) for action, t in times if action == "verified"]
@@ -118,8 +126,30 @@ def check(rows, first, last, replies):
         reason = "close" if case == "suspend" else case
         i = cancels[-1]
         require(actions[i-1:i+3] == [reason, "cancel", "disconnect-a", "stopped"], reason)
-        require(last[0] < int(times[i][1]) <= last[1] < last[0] + 5_000_000, last)
     require(one(times, "disconnect-a") >= int(times[cancels[-1]][1]), "early disconnect")
+
+
+def challenge(rows, first, last, replies):
+    # A late accept would fool a checker measuring from REQ. Move admission
+    # earlier, preserving the observed REQ, callback, CLOSE and cleanup.
+    begin = next(i for i, r in enumerate(rows) if r.startswith("begin "))
+    hook = next(int(r.split()[1]) for r in rows if r.startswith("cancel "))
+    approval = next(i for i, r in enumerate(rows) if r.startswith("approved "))
+    for replacement, expected in [
+        ([], "missing or duplicate admission"),
+        ([rows[begin]] * 2, "missing or duplicate admission"),
+        ([f"begin {hook - 5_000_000}"], "possible read timeout"),
+    ]:
+        changed = rows[:begin] + replacement + rows[begin+1:]
+        if expected == "possible read timeout":
+            changed[approval] = f"approved {a} {hook - 5_000_100} {hook + 14_999_900}"
+        try:
+            check(changed, first, last, replies)
+        except ValueError as error:
+            require(str(error) == expected, error)
+        else:
+            raise ValueError(("accepted bad admission", replacement))
+    print("rejected missing, duplicate and expired admission")
 
 
 require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper")
@@ -185,4 +215,6 @@ except ChildProcessError:
     pass
 print("KWin", owner, focus, "no children", flush=True)
 check(rows, first if case == "suspend" else last, last, replies)
+if case == "suspend":
+    challenge(rows, first, last, replies)
 print("passed", case, int(disabled))
