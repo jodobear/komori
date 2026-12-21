@@ -222,7 +222,11 @@ now rejects a deliberately empty GTK snapshot before each capture. An
 empty paint tree during startup also needs another frame. The same
 three-second deadline covers waiting for dark pixels inside the WebKit widget, or
 their absence after refusal. This only selects a capture for the fixed
-black-on-white fixture. Review both GTK snapshots. [The checker](demo.py)
+black-on-white fixture. Each `KPAINT` line in the private log records start
+and finish in microseconds since capture was requested. `EmptyTree` means
+GTK supplied no paint node. `MissingInk` and `RetainedInk` describe the
+wrong preview for a heading and a refusal respectively. Even `Saved` fails
+at or beyond three seconds. Review each GTK snapshot. [The checker](demo.py)
 uses OCR for fixture,
 status and control labels and checks the exact title sequences. The
 supervisor checks focus and records two samples of GTK PID, resident KiB and

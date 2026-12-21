@@ -575,17 +575,52 @@ fn toolbar_cannot_satisfy_preview() {
     assert!(has_ink(&rgba, 16, &bounds));
 }
 
+#[derive(Debug, PartialEq)]
+enum Paint {
+    EmptyTree,
+    MissingInk,
+    RetainedInk,
+    Saved,
+}
+
+impl Paint {
+    fn complete(&self, elapsed: Duration) -> Result<bool, &'static str> {
+        if elapsed >= Duration::from_secs(3) {
+            return Err("preview paint deadline expired");
+        }
+        Ok(*self == Self::Saved)
+    }
+}
+
+#[test]
+fn only_a_timely_saved_preview_completes_capture() {
+    let limit = Duration::from_secs(3);
+    for paint in [
+        Paint::EmptyTree,
+        Paint::MissingInk,
+        Paint::RetainedInk,
+        Paint::Saved,
+    ] {
+        assert_eq!(
+            paint.complete(limit - Duration::from_nanos(1)),
+            Ok(paint == Paint::Saved)
+        );
+        assert_eq!(paint.complete(limit), Err("preview paint deadline expired"));
+        assert!(paint.complete(limit + Duration::from_nanos(1)).is_err());
+    }
+}
+
 fn capture(
     snapshot: gtk::Snapshot,
     root: &gtk::ApplicationWindow,
     view: &gtk::Widget,
     heading: bool,
     path: &str,
-) -> Result<bool, glib::BoolError> {
+) -> Result<Paint, glib::BoolError> {
     // GTK can have a mapped window but no paint node yet. Even a refusal
     // needs a real toolbar and a blank preview in the same frame.
     let Some(node) = snapshot.to_node() else {
-        return Ok(false);
+        return Ok(Paint::EmptyTree);
     };
     let width = root.width();
     let height = root.height();
@@ -601,10 +636,14 @@ fn capture(
     let mut pixels = vec![0; stride * texture.height() as usize];
     texture.download(&mut pixels, stride);
     if has_ink(&pixels, stride, &bounds) != heading {
-        return Ok(false);
+        return Ok(if heading {
+            Paint::MissingInk
+        } else {
+            Paint::RetainedInk
+        });
     }
     texture.save_to_png(path)?;
-    Ok(true)
+    Ok(Paint::Saved)
 }
 
 impl SimpleComponent for Demo {
@@ -893,31 +932,39 @@ impl SimpleComponent for Demo {
                 let window = self.root.clone();
                 let view = self.view.widget().clone();
                 let heading = !self.refused && !title.ends_with("\"refused-2\"]");
-                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                let started = std::time::Instant::now();
                 // Negative control before each live capture, including refusals.
                 assert!(matches!(
                     capture(gtk::Snapshot::new(), &window, &view, heading, path),
-                    Ok(false)
+                    Ok(Paint::EmptyTree)
                 ));
                 glib::timeout_add_local(Duration::from_millis(100), move || {
+                    let before = started.elapsed();
                     let snapshot = gtk::Snapshot::new();
                     gtk::WidgetPaintable::new(Some(&window)).snapshot(
                         &snapshot,
                         window.width().into(),
                         window.height().into(),
                     );
-                    match capture(snapshot, &window, &view, heading, path) {
-                        Ok(_) if std::time::Instant::now() >= deadline => {
-                            eprintln!("preview paint deadline expired");
+                    let paint =
+                        capture(snapshot, &window, &view, heading, path).unwrap_or_else(|err| {
+                            eprintln!("snapshot failed: {err}");
                             std::process::exit(1);
-                        }
+                        });
+                    let after = started.elapsed();
+                    eprintln!(
+                        "KPAINT {path} {paint:?} start_us={} end_us={}",
+                        before.as_micros(),
+                        after.as_micros()
+                    );
+                    match paint.complete(after) {
                         Ok(true) => {
                             println!("title {title}");
                             glib::ControlFlow::Break
                         }
                         Ok(false) => glib::ControlFlow::Continue,
                         Err(err) => {
-                            eprintln!("snapshot failed: {err}");
+                            eprintln!("{err}");
                             std::process::exit(1);
                         }
                     }
