@@ -4,6 +4,29 @@ C0 through C8 cover controlled experiments only. Keep the [inspector](../desktop
 unable to run author code. The [launch requirements](PROTOCOL.md#first-launch-profile)
 apply even if the development host or author requests fewer checks.
 
+## Development decision
+
+Keep WebKitGTK 6, GTK4 and Relm4. Match [pinned Kehto behavior](KEHTO.md#child-context-parity)
+first. Improve local enforcement and measure the remaining gaps. Investigate
+unconditional guarantees separately. This decision supersedes earlier
+instructions to wait for a universal guarantee before isolated integration.
+
+For child handling, retain the five guarded refusals and unlocked controls,
+revocation at hello, load, port input and deferred release, plus one delivery
+on two clean release attempts. Require independent observation and cleanup.
+Compare other behavior separately against the same reference mode and inputs.
+Missing evidence stays open. A regression blocks the affected path.
+
+Continue isolated Rust session, desktop and compatibility trials without
+waiting for a universal allocation veto. Keep the C8 timing difference visible.
+Report what the adapter prevents, what it detects after creation, what the
+outer lab enforces and what the observer can miss. Never credit an observed
+child as prevention. Retire on detection and reject stale effects.
+
+C0 remains the stronger assurance target. Keep the production inspector
+read-only pending independent prevention and cleanup review. Changing trust,
+permissions, supported artifacts or engine still requires explicit approval.
+
 ## C0. Trust and failure contract
 
 An author opens a signed local build. Show its identity and either a verified
@@ -316,3 +339,47 @@ Require trusted installation and execution evidence for the supported script
 semantics. Keep the [C1 inventory](#c1-coverage-inventory) open for all
 unobserved effects, resource bounds and cleanup during loss or suspension.
 Keep the inspector read-only until those checks pass.
+
+## C9 decision
+
+**Unconditional guarantees remain unproven.** Independent review
+of matching Debian WebKitGTK 2.54.3 GIR contracts found no supported universal
+pre-creation veto or installation-success hold. This establishes missing
+guarantees, not impossibility of every future adapter. Inspector stays read-only.
+
+| Contract reviewed | Supported observation and remaining gap |
+|---|---|
+| `PolicyDecisionType`, `WebView::decide-policy` | Decisions precede page navigation or new-window requests. No documented mandatory check before every descendant allocation, including blank contexts and replacement. Unresolved decisions default to use on final release; refusal requires an explicit ignore. |
+| `WebView::create` | Requests a new WebView. No universal descendant allocation contract. |
+| `ScriptWorld::window-object-cleared` | Notification after window clearing; returns void. Installation point, no creation veto. |
+| `WebPage::send-request` | Cancels resource loads. No allocation veto or author-execution hold. |
+| `UserScriptInjectionTime.START`, `UserContentManager.add_script` | Specifies insertion placement. No success acknowledgement that holds all author execution on failed installation. |
+
+C8 still releases one known module **after load**. The gate requires
+`document.readyState === 'complete'`, then dynamically appends the original
+module text. Text preservation does not preserve parser/module scheduling.
+The fixed module has no timing dependency. Arbitrary compatible signed builds
+cannot inherit that conclusion.
+
+On local implementation head `00cd50f`, independent transport and transient
+trials passed with immediate receipt replay. Transport recorded two native
+windows; transient recorded three while parent sampled zero children.
+`transport --disable-observer` refused with
+`transport or containment observation mismatch`. Reproduce with the
+[existing isolated commands](../dev/browser/README.md#native-frame-controls).
+These controls preserve the sampling counterexample. They establish no new
+failure of enabled Kehto guards. The outer supervisor adopted helpers in
+these original trials; no application-owned cleanup credit follows.
+
+Continue [isolated development](#development-decision). Revisit the universal claim only
+with supported pre-creation coverage and failure semantics, including
+replacement, plus trusted installation before author code under existing
+execution semantics. Existing [upstream capability question](UPSTREAM.md#webkitgtk-embedding)
+remains unfiled. Engine changes, artifact restrictions, relaxed no-child rules
+or a maintained fork need separate approval.
+
+At C9, restart, external effects, resource limits, combined loss and
+suspension, Paja compatibility and matched performance were still open.
+[Later trials](VERIFICATION.md#isolated-execution-limits) cover specific
+cases in isolation. Namespaces and whole-process limits belong to the lab.
+Production enforcement and cleanup remain open.

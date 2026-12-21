@@ -1,6 +1,6 @@
 # Koodu orchestrator handoff
 
-**C8 fixed lab only. General execution blocked.** See the [decision and remaining evidence](CONTAINMENT.md#c8-decision) and [author trial](../dev/browser/README.md#offline-author-trial). The [inspector](../desktop/) verifies builds without running them. The Rust host and browser lab run separately. [Current evidence](VERIFICATION.md) leaves U3 containment, parts of U4, U5 execution and U7 product qualification open. U6 uses isolated loopback only. Keep public relays and publication out of scope.
+**Keep WebKitGTK. Continue isolated development at [measured Kehto parity](CONTAINMENT.md#development-decision).** See the [C9 decision](CONTAINMENT.md#c9-decision), [C8 evidence](CONTAINMENT.md#c8-decision) and [author trial](../dev/browser/README.md#offline-author-trial). The [inspector](../desktop/) verifies builds without running them. The isolated parser trial now opens Rust sessions. [Current evidence](VERIFICATION.md) covers one third-party initialization and installed inspector measurements. U3 containment, parts of U4, broader U5 compatibility and U7 product qualification remain open. U6 uses isolated loopback only. Keep public relays and publication out of scope.
 
 ## Assignment
 
@@ -8,9 +8,32 @@ Deliver the [offline author workflow](PRODUCT.md#3-first-useful-workflow) on Deb
 
 Own the Koodu repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
 
+## Product roadmap
+
+Use U0–U7 for delivery. C numbers record containment investigations within
+U3. [C9](CONTAINMENT.md#c9-decision) settled how to proceed in isolation.
+It left production containment open. Use [current evidence](VERIFICATION.md)
+to find the first unmet outcome. Rerun affected U0–U2 checks when inputs change.
+
+| Work | When to proceed | Evidence needed |
+|---|---|---|
+| [U3 execution](#u3-real-webkitgtk-execution) | Start with measured Kehto parity in isolation. | Compare parser timing with delayed C8 release. Bind a verified document to Rust, retire it on replacement or loss and observe fresh delivery with no stale effects. |
+| U3 containment and recovery | Alongside integration, using the [coverage inventory](CONTAINMENT.md#c1-coverage-inventory). | Distinguish prevention, detection and outer isolation. Verify storage across restart, external effects, process-tree limits and cleanup under loss and suspension. Leave unobserved cases open. |
+| [U4 desktop](#u4-native-author-workflow) | Exercise read-only controls now and execution in isolation. | An author can identify the build, understand a refusal, reload and close. Verify keyboard, focus, scaling and clean restart with pending work. |
+| [U5 compatibility](#u5-independent-compatibility) | Select an original signed pair now. Execute only under verified lab isolation. | Compare the unchanged pair in a named Paja mode. Separately test [optional shell](PROTOCOL.md#6-capability-policy) absence, readiness and duplicate readiness without granting authority. |
+| [U6 host read](#u6-controlled-applecider-sdk-read) | Independent of offline launch. Use approved loopback only. | Independently observe scoped results, denied contact, dropped inserts, sibling progress and final driver shutdown. Keep the web relay domain unavailable. |
+| [U7 qualification](#u7-qualification) | Measure individual paths early. Qualify the installed workflow only after integration. | Repeat the [product cases](DELIVERY.md#product-cases) on target. Include failed runs, visible startup, reload, idle cost, whole-process memory and shutdown. |
+| [nappr SDK and CLI](#working-toward-nappr) | Run consumer trials as interfaces change. | A fresh agent can use public help or a compiling example, explain a refusal and recover without private source. Require cleanup evidence and recurring external use before [promotion](../CONTRIBUTING.md#developing-with-agents). |
+
+Keep the inspector read-only pending independent prevention and cleanup
+review. The [development decision](CONTAINMENT.md#development-decision)
+allows isolated work while stronger guarantees remain open. Pause only the
+affected path. Continue independent work within the assignment. Product
+qualification and [release](RELEASING.md) remain separate decisions.
+
 ## Working toward nappr
 
-Keep Linux first. Follow the [C8 decision](CONTAINMENT.md#c8-decision)
+Keep Linux first. Follow the [C9 decision](CONTAINMENT.md#c9-decision)
 and keep arbitrary builds disabled until prevention and cleanup are proven.
 
 Offline inspection is the first candidate for the [nappr CLI](PRODUCT.md#product-direction).
@@ -21,8 +44,8 @@ unchanged to a randomly named directory outside the checkout, using
 `manifest.json` and `index.html` throughout. Shuffle the pairs. Keep this
 handoff, original paths, tests and answer key away from the trial agent.
 
-Give a fresh agent only the pairs, the installed inspector, the
-[usage and exit codes](../desktop/README.md) and the following task.
+Give a fresh agent only the pairs, the installed inspector, its `--help`
+and the following task.
 
 > Use `koodu --inspect` offline. For each pair, show the command, exit
 > status and relevant output. Explain the result and suggest a safe next
@@ -35,10 +58,18 @@ Compare the answer with the [CLI output](../desktop/src/inspect.rs) and
 A byte mismatch hides domain declarations. A verified build can request
 an unavailable optional domain. Exit status alone cannot establish either.
 
-One blind run classified all four pairs and gave safe retries for both
-refusals. Keep the distinction between unknown and empty requests in nappr.
-Report availability separately from verification. This trial supplied the
-usage line and exit codes. It leaves discovery from CLI help alone open.
+Fresh help-only trial classified all four shuffled pairs, preserved unknown
+declarations after refusal and gave safe retries. No source or input contents
+read; no HTML executed. Keep unknown distinct from empty requests. Report
+availability separately from verification. Domain semantics, publisher trust
+and executable author behavior remain outside this inspection result.
+
+External Rust caller exercised public admission and Sessions outside checkout.
+Expiry rejected held work; sibling progressed; fresh grant delivered; close
+cancelled before disconnect; stop cleared sessions. Its standard `?` caller
+exposed missing `Refusal: Error`. Admission now owns redacted Display messages
+and implements Error. Same caller compiles; inspector reuses those messages.
+No package extraction or new SDK pin follows.
 
 Keep [shared logic](ARCHITECTURE.md#growing-the-nappr-sdk) in this repo.
 Revisit platform interfaces when Android work begins after the Linux
@@ -103,12 +134,13 @@ Bind an opaque host generation to the verified build, document and port. Recheck
 
 ## U3. Real WebKitGTK execution
 
-Start with the [C8 findings](CONTAINMENT.md#c8-decision). Require a supported
-prevention mechanism and trusted installation evidence before integration. Keep the [Kehto comparison](KEHTO.md)
+Start with the [C8 findings](CONTAINMENT.md#c8-decision). Connect the Rust
+owner in isolation. Compare normal module timing with the delayed C8 control.
+Keep unconditional prevention research separate from this work. Keep the [Kehto comparison](KEHTO.md)
 and [upstream opportunities](UPSTREAM.md) tied to reproducible controls.
 Reproduce the reference admission cases. Keep no-domain transport separate
 from optional shell, and collect independent evidence for both before claiming
-support. Keep author code disabled while prevention or cleanup remains open.
+support. Keep production execution disabled pending independent prevention and cleanup review.
 
 Use one GTK4 adapter. Keep native decisions separate from frame messages. Require the [launch contract](PROTOCOL.md#first-launch-profile) before admitting untrusted content. Observe containment independently of the page and the outer lab. Record effective engine version and settings. Block launch when enforcement cannot be demonstrated.
 
