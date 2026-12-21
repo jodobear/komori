@@ -97,6 +97,12 @@ def current_labels(labels):
     return text[:text.index('Recent decisions · newest first')]
 
 
+def check_shutdown(final, closed, pending, gone, start, close_times):
+    require(closed == [final] and not pending, ('wrong shutdown Close', closed))
+    require(len(gone) == 1 and gone[0][:2] == (final[0], ''), ('unexpected client change', gone))
+    require(len(close_times) == 1 and start < close_times[0] <= gone[0][2], 'Close outside shutdown')
+
+
 def observe():
     sys.path.insert(0, '/lab')
     from kwin import bus, focus, owner, verify
@@ -214,12 +220,13 @@ def observe():
         guard()
         if name in ('close', 'interrupt'):
             require(quit_at is None, 'duplicate stop')
-            quit_at = time.monotonic()
+            started = time.monotonic_ns()
+            quit_at = started / 1e9
             if name == 'close':
                 verify(app.pid, close=True)
             else:
                 app.send_signal(signal.SIGINT)
-            return
+            return started
         enabled, signature, _ = actions.Describe(name, timeout=2)
         require(not signature and pid_for(client) == app.pid, name)
         if expect_disabled:
@@ -229,12 +236,15 @@ def observe():
         require(enabled, name)
         if name == 'quit':
             require(quit_at is None, 'duplicate quit')
-            quit_at = time.monotonic()
+            started = time.monotonic_ns()
+            quit_at = started / 1e9
         if press:
             guard()
             return press(name)
         actions.Activate(name, dbus.Array([], signature='v'), dbus.Dictionary({}, signature='sv'), timeout=2)
         print('ACTION', name, flush=True)
+        if name == 'quit':
+            return started
 
     def tree():
         guard()
@@ -423,16 +433,15 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         # Drain through that signal so a second Close cannot hide behind the first.
         gone = []
         bus.add_signal_receiver(
-            lambda name, old, new: gone.append((old, new)), signal_name='NameOwnerChanged',
+            lambda name, old, new: gone.append((old, new, time.monotonic_ns())), signal_name='NameOwnerChanged',
             dbus_interface='org.freedesktop.DBus', bus_name='org.freedesktop.DBus',
             path='/org/freedesktop/DBus', arg0=final[0])
         stop = mode.removeprefix('pending-')
         print('STOP', stop, final[0], final[1], flush=True)
-        send(stop)
+        started = send(stop)
         wait_for(lambda: gone, 'chooser client stayed on the bus', timeout=5)
-        require(gone == [(final[0], '')], ('unexpected client change', gone))
-        require(closed == [final] and not pending, ('wrong shutdown Close', closed))
-        print('DISCONNECTED', final[0], flush=True)
+        check_shutdown(final, closed, pending, gone, started, close_times)
+        print('DISCONNECTED', final[0], started, close_times[0], gone[0][2], flush=True)
         return
 
     send('open')
