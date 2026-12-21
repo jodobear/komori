@@ -20,6 +20,13 @@ CHOOSER = 'org.freedesktop.portal.FileChooser'
 DESKTOP = '/org/freedesktop/portal/desktop'
 SERVICE = 'org.freedesktop.portal.Desktop'
 KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12')
+POLICY = ('No grant · No bound document · No available domains\n'
+          'Execution blocked until browser containment is verified.')
+READ_STATES = {
+    'reading': ('Choosing files…', 'Verifying build…'),
+    'cancelling': ('Verifying build…', 'Cancelling inspection…'),
+    'discarded': ('Cancelling inspection…', 'Inspection cancelled'),
+}
 
 
 def require(condition, reason):
@@ -96,6 +103,37 @@ def keyboard(owner, clock=time.monotonic_ns):
 def current_labels(labels):
     text = [title for role, title in labels if role == 'label']
     return text[:text.index('Recent decisions · newest first')]
+
+
+def identity_text(event):
+    tags = {k: v for k, v in event['tags']}
+    return (f"Identifier    {tags['d']}\nPublisher     {event['pubkey']}\n"
+            f"Manifest ID   {event['id']}\nSHA-256       {tags['x']}")
+
+
+def check_read_sample(stage, current, settled=False):
+    before, wanted = READ_STATES[stage]
+    report = current[current.index('Quit') + 1:]
+    require(report == [wanted, POLICY, ''] or (not settled and report == [before, POLICY, '']),
+            (stage, 'unexpected inspection report'))
+
+
+def check_read_states(lines, replacement):
+    for line in lines:
+        if not line.startswith(b'STATE '):
+            continue
+        stage, record = line[6:].split(b' [', 1)
+        opened, labels = json.loads(b'[' + record)
+        stage = stage.decode()
+        current = current_labels(labels)
+        if stage in READ_STATES:
+            check_read_sample(stage, current, settled=True)
+        elif stage == 'reloaded optional':
+            require(current[current.index('Quit') + 1:] == [
+                'Verified build', POLICY, identity_text(replacement), 'Required    None\nOptional    shell'
+            ], 'wrong replacement report')
+        require(opened == {'reading': [1], 'discarded': [2], 'reloaded optional': [1, 2]}.get(stage, []),
+                (stage, 'wrong file opens'))
 
 
 def sample_offsets(text):
@@ -389,6 +427,8 @@ def observe():
             nodes = tree()
             labels = [(role, name) for role, name, _ in nodes]
             current = current_labels(labels)
+            if delayed and stage in READ_STATES:
+                check_read_sample(stage, current)
             if not wanted or wanted in current or time.monotonic() > deadline:
                 break
         actual = events()
@@ -396,9 +436,7 @@ def observe():
         require(actual == list(opened), (stage, actual, opened))
         text = [title for role, title in labels if role == 'label']
         joined = ' '.join(text)
-        policy = ('No grant · No bound document · No available domains\n'
-                  'Execution blocked until browser containment is verified.')
-        require(text.count(policy) == 1, 'missing blocked policy')
+        require(text.count(POLICY) == 1, 'missing blocked policy')
         if not pair and stage == 'idle':
             for button in ('Open', 'Reload', 'Quit'):
                 require(any(r == 'button' and n.startswith(button) for r, n in labels), f'missing {button}')
@@ -411,9 +449,7 @@ def observe():
             known.update(fields)
             if manifest == expected:
                 wanted_fields = fields
-                tags = {k: v for k, v in event['tags']}
-                identity = (f"Identifier    {tags['d']}\nPublisher     {event['pubkey']}\n"
-                            f"Manifest ID   {event['id']}\nSHA-256       {tags['x']}")
+                identity = identity_text(event)
         require({field for field in known if field in joined} == wanted_fields, (stage, 'incorrect identity'))
         outcomes = {'Verified build', 'Build refused', 'Missing required domains'}
         expected_outcomes = [wanted] if wanted in outcomes else []
@@ -434,7 +470,7 @@ def observe():
             elif verdict == 'Missing required domains':
                 identity = 'Launch refused. This build requires unavailable domains.'
             guard()
-            report_bounds(stage, nodes, [wanted, policy, identity, *declarations])
+            report_bounds(stage, nodes, [wanted, POLICY, identity, *declarations])
             guard()
 
     if installed:
@@ -777,6 +813,7 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
     require(stages == expected, ('incomplete run', stages))
     check_reports(result.stdout.splitlines(), expected)
     if mode == 'cancel-read':
+        check_read_states(result.stdout.splitlines(), json.loads((dev / 'admission/optional.json').read_bytes()))
         sizes = {name: (dev / 'admission' / name).stat().st_size
                  for name in ('valid.json', 'optional.json', 'index.html')}
         chooser.check_cancel_trace(result.stdout.decode().splitlines(), out['pid'], sizes)

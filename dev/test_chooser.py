@@ -3,6 +3,7 @@ import json
 import unittest
 from chooser import check_cancel_trace, verify
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
+from picker import POLICY, check_read_sample, check_read_states
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
 INTERVALS = [(10**9, 2 * 10**9, [7, 8]), (3 * 10**9, 4 * 10**9, [7, 9])]
@@ -26,6 +27,24 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_cancel_samples(self):
+        waiting = ['Quit', 'Cancelling inspection…', POLICY, '']
+        check_read_sample('discarded', waiting)
+        with self.assertRaises(RuntimeError):
+            check_read_sample('discarded', waiting, settled=True)
+        with self.assertRaises(RuntimeError):
+            check_read_sample('discarded', ['Quit', 'Verified build', POLICY, 'old ID'])
+        with self.assertRaises(RuntimeError):
+            check_read_sample('cancelling', [*waiting, 'old ID'])
+        replacement = {'pubkey': 'author', 'id': 'new', 'tags': [['d', 'name'], ['x', 'hash']]}
+        identity = 'Identifier    name\nPublisher     author\nManifest ID   new\nSHA-256       hash'
+        text = ['Quit', 'Verified build', POLICY, identity, 'Required    None\nOptional    shell',
+                'Recent decisions · newest first']
+        row = b'STATE reloaded optional ' + json.dumps([[1, 2], [('label', t) for t in text]]).encode()
+        check_read_states([row], replacement)
+        with self.assertRaisesRegex(RuntimeError, 'wrong replacement report'):
+            check_read_states([row.replace(b'   new', b'   old')], replacement)
+
     def test_delayed_read(self):
         held = (1200000000, 1400000000)
         lines = [line + ' <0.000000>' for line in FIRST + RELOAD]
@@ -34,10 +53,14 @@ class ChooserTest(unittest.TestCase):
             lines[i] = lines[i].replace(' 1.100000 ', ' 1.600000 ')
         verify(lines + EXITS, 7, INTERVALS, SIZES, held)
         record = ['ACTION open', 'ACTION cancel', 'DISABLED open', 'DISABLED reload',
-                  'HELD 1200000000 1400000000', 'ACTION reload', 'ACTION quit',
-                  *['INTERVAL ' + json.dumps(row) for row in INTERVALS],
+                  'HELD 1200000000 1400000000', 'INTERVAL ' + json.dumps(INTERVALS[0]),
+                  'ACTION reload', 'INTERVAL ' + json.dumps(INTERVALS[1]), 'ACTION quit',
                   *['TRACE ' + row for row in lines + EXITS]]
         check_cancel_trace(record, 7, SIZES)
+        with self.assertRaisesRegex(ValueError, 'wrong cancellation actions'):
+            check_cancel_trace([record[4], *record[:4], *record[5:]], 7, SIZES)
+        with self.assertRaisesRegex(ValueError, 'worker exited'):
+            verify(lines + ['8 1.300000 +++ exited with 0 +++', *EXITS[1:]], 7, INTERVALS, SIZES, held)
         for i in range(9):
             with self.subTest(missing=i), self.assertRaises(ValueError):
                 check_cancel_trace(record[:i] + record[i+1:], 7, SIZES)
@@ -129,6 +152,7 @@ class ChooserTest(unittest.TestCase):
             access(8, 0, 'valid.json', 3) + GOOD,
             access(8, 2, 'valid.json', 3) + GOOD[4:],
             access(6, 1, 'valid.json', 3) + GOOD[4:],
+            access(7, 1, 'valid.json', 3) + GOOD[4:],
             access(8, 1, 'index.html', 3) + GOOD[4:],
             FIRST + access(9, 3, 'valid.json', 3) + GOOD[12:],
             FIRST + RELOAD + FIRST + EXITS,
@@ -144,6 +168,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 7 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 8 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

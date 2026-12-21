@@ -123,7 +123,7 @@ def verify(lines, inspector, intervals, sizes, held=None):
     expected = [(i, '/tmp/.' + name, sizes[source])
                 for i, manifest in enumerate(('valid.json', 'optional.json'))
                 for name, source in [('valid.json', manifest), ('index.html', 'index.html')]]
-    exits, workers = set(), set()
+    exits, workers = set(), {}
     opened = None
     previous_end = 0
     for line in lines:
@@ -133,6 +133,8 @@ def verify(lines, inspector, intervals, sizes, held=None):
         require(re.fullmatch(r'\d+\.\d{6}', stamp), 'invalid timestamp')
         timestamp = int(stamp.replace('.', '')) * 1000
         if call == '+++ exited with 0 +++':
+            if tid in workers:
+                require(timestamp > workers[tid], 'worker exited before task sample')
             if tid == inspector:
                 require(not expected and timestamp > intervals[1][1], 'premature inspector exit')
             exits.add(tid)
@@ -141,7 +143,7 @@ def verify(lines, inspector, intervals, sizes, held=None):
         index, path, size = expected[0]
         start, end, tasks = intervals[index]
         require(start < timestamp < end, 'fixture access outside selection or reload')
-        require(tid in tasks and inspector in tasks, 'unattributed file access')
+        require(tid != inspector and tid in tasks and inspector in tasks, 'unattributed file access')
         if held is not None:
             timed = re.fullmatch(r'(.+) <(\d+\.\d{6})>', call)
             require(timed, 'missing syscall duration')
@@ -150,7 +152,7 @@ def verify(lines, inspector, intervals, sizes, held=None):
             require(timestamp + 1000 >= previous_end, 'overlapping fixture access')
             previous_end = timestamp + int(timed[2].replace('.', '')) * 1000
             require(previous_end < end, 'unfinished fixture access')
-        workers.add(tid)
+        workers[tid] = end
         if call.startswith('statx(') and call.endswith(' = 0'):
             continue
         if opened is None:
@@ -177,16 +179,15 @@ def verify(lines, inspector, intervals, sizes, held=None):
         require(read and not eof and 0 <= int(read[2]) <= int(read[1]) and int(read[1]) > 0, call)
         total += int(read[2])
         eof = int(read[2]) == 0
-    require(not expected and workers | {inspector} <= exits, 'missing reads or cleanup')
+    require(not expected and set(workers) | {inspector} <= exits, 'missing reads or cleanup')
 
 
 def check_cancel_trace(lines, inspector, sizes):
-    actions = [line for line in lines if line.startswith(('ACTION ', 'DISABLED '))]
-    require(actions == ['ACTION open', 'ACTION cancel', 'DISABLED open', 'DISABLED reload',
-                        'ACTION reload', 'ACTION quit'], 'wrong cancellation actions')
-    holds = [line for line in lines if line.startswith('HELD ')]
-    require(len(holds) == 1, 'missing or duplicate delay observation')
-    before, after = map(int, holds[0].split()[1:])
+    actions = [line for line in lines if line.startswith(('ACTION ', 'DISABLED ', 'HELD ', 'INTERVAL '))]
+    order = [line.split()[0] if line.startswith(('HELD ', 'INTERVAL ')) else line for line in actions]
+    require(order == ['ACTION open', 'ACTION cancel', 'DISABLED open', 'DISABLED reload', 'HELD',
+                      'INTERVAL', 'ACTION reload', 'INTERVAL', 'ACTION quit'], 'wrong cancellation actions')
+    before, after = map(int, actions[4].split()[1:])
     trace_rows = [line[6:] for line in lines if line.startswith('TRACE ')]
     intervals = [json.loads(line[9:]) for line in lines if line.startswith('INTERVAL ')]
     verify(trace_rows, inspector, intervals, sizes, (before, after))
