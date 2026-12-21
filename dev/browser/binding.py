@@ -8,6 +8,9 @@ _RETIRE = ["invalidate-1", "close-1", "remove-1"]
 _FRESH = ["open-2", "bind-2"]
 _FINISH = ["invalidate-2", "close-2", "remove-2"]
 _PENDING = _BOUND + ["pending"]
+_LOADED = _BOUND + ["load-1"]
+_HELD = _LOADED + ["hold-envelope"]
+_RECOVER = _FRESH + ["fresh-delivery"] + _FINISH
 
 _TRIALS = {
     "bind-valid": _BOUND + _RETIRE,
@@ -26,13 +29,26 @@ _TRIALS = {
                                     "reject-close", "remove-1"],
     "bind-shape": _OPEN + ["malformed", "invalidate-1", "reject-close", "remove-1"],
     "bind-type": _OPEN + ["wrong-type", "invalidate-1", "reject-close", "remove-1"],
+    "bind-child-hello": _OPEN + ["child-hello", "invalidate-1", "reject-close", "remove-1"]
+                        + _RECOVER,
+    "bind-child-load": _BOUND + ["child-load"] + _RETIRE + _RECOVER,
+    "bind-child-port": _LOADED + ["child-port"] + _RETIRE + _RECOVER,
+    "bind-child-release": _HELD + ["child-release"] + _RETIRE + ["late-discard"] + _RECOVER,
+    "bind-clean-release": _HELD + ["fresh-delivery"] + _RETIRE,
+    "bind-demo": _BOUND + _RETIRE + _FRESH + _FINISH,
 }
 CASES = tuple(_TRIALS)
+_REPLACEMENT = ("bind-stale", "bind-reload", "bind-demo")
 
 
 def _native(case, lines):
     # Assign frame roles by creation order only for these single-page inputs.
-    count = {"bind-foreign": 3, "bind-stale": 3, "bind-reload": 3, "bind-sibling": 4}.get(case, 2)
+    nested = case.startswith("bind-child-")
+    count = 2
+    if nested or case == "bind-sibling":
+        count = 4
+    elif case == "bind-foreign" or case in _REPLACEMENT:
+        count = 3
     windows = []
     frames = set()
     page = None
@@ -53,6 +69,11 @@ def _native(case, lines):
     release = [line.replace("window", "release") for line in windows]
     one = ["KFRAME message 1"]
     expected = ["KFRAME init", windows[0], windows[1]]
+    if nested:
+        child = [windows[2]]
+        expected += child + one if case == "bind-child-hello" else one + child
+        return (expected + [release[2], release[1], windows[3]] + one
+                + [release[3], release[0]])
     expected += {"bind-missing": [], "bind-malformed": ["KFRAME message 2"],
                  "bind-duplicate": one + one, "bind-held-duplicate": one + one}.get(case, one)
     if case == "bind-foreign":
@@ -63,7 +84,7 @@ def _native(case, lines):
         return (expected + [windows[2]] + one + [release[1], windows[3]] + one
                 + [release[3], release[2], release[0]])
     expected.append(release[1])
-    if case in ("bind-stale", "bind-reload"):
+    if case in _REPLACEMENT:
         expected += [windows[2]] + one + [release[2]]
     return expected + [release[0]]
 
