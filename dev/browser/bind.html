@@ -221,8 +221,13 @@ async function open(hold = false) {
     } else if (author) {
         await until(() => slot.loads === 1 || !sessions.has(slot));
         if (!slot.port) await wait(300);
-        if (!current(slot, 'release')) throw Error('retired before release');
-        const result = slot.port ? releaseFixture(slot.id) : 'timeout';
+        let result = 'timeout';
+        for (let attempt = 0; attempt < 50 && slot.port; ++attempt) {
+            if (!current(slot, 'release')) throw Error('retired before release');
+            result = releaseFixture(slot.id);
+            if (result !== 'checking-policy') break;
+            await wait(20);
+        }
         if (result !== 'released') {
             events.push(result);
             retire(slot);

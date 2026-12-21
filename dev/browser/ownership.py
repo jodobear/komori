@@ -30,6 +30,11 @@ def check(case, record):
     if not (stop < owner["exited"] <= stop + 5_000_000_000
             and stop < times["disconnect"] <= stop + 5_000_000_000):
         raise ValueError("owner exceeded original deadline")
+    if case.startswith("author-"):
+        close = times["close"]
+        if not (type(close) is int and 0 < close < times["pending"]
+                and max(owner["exited"], times["disconnect"]) <= close + 5_000_000_000):
+            raise ValueError("owner exceeded Close budget")
     if suspended and not (times["pending"] < owner["frozen"] <= stop - 500_000_000
                           and stop < owner["resumed"] < owner["exited"]):
         raise ValueError("deadline outside suspension")

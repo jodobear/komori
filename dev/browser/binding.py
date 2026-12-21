@@ -80,7 +80,7 @@ def _author(case, windows, release):
         trace.extend([windows[index], f"KFRAME watch {frame}"])
         if index == 1 or case != "author-missing":
             verdict = "released" if index == 1 else _REFUSALS.get(case, "released")
-            trace.extend(["KFRAME message 1", f"KFRAME gate {frame} {verdict}"])
+            trace.extend([f"KFRAME namespace {frame}", "KFRAME message 1", f"KFRAME gate {frame} {verdict}"])
             if verdict == "released" and case != "author-inert":
                 trace.append(f"KFRAME read {frame} module code@about:srcdoc:5:19 {_MODULE}")
         trace.append(release[index])

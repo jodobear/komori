@@ -21,6 +21,15 @@ class OwnerTest(unittest.TestCase):
             check("bind-valid", dict(record, adopted=[[17, 0]]))
         with self.assertRaises(ValueError):
             check("bind-valid", dict(record, timeline=dict(record["timeline"], disconnect=60_000_000_010)))
+        close = dict(record, timeline=dict(record["timeline"], close=1, pending=2))
+        check("author-ready", close)
+        for at in (False, 2, 3):
+            with self.assertRaises(ValueError):
+                check("author-ready", dict(close, timeline=dict(close["timeline"], close=at)))
+        with self.assertRaises(ValueError):
+            check("author-ready", dict(close, owner=dict(record["owner"], exited=5_000_000_002)))
+        with self.assertRaises(ValueError):
+            check("author-ready", dict(close, timeline=dict(close["timeline"], disconnect=5_000_000_002)))
         loss = copy.deepcopy(record)
         loss["owner"]["reaped"][0][1] = 143
         check("bind-death", loss)

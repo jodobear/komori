@@ -2,6 +2,7 @@
 import unittest
 
 import demo
+import frames
 
 from binding import AUTHOR, BINDING, CASES, check
 
@@ -135,12 +136,12 @@ class BindingTest(unittest.TestCase):
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
         for case, (tail, verdict) in cases.items():
             events = (prefix + tail).split()
-            trace = HOST + FIRST + ["KFRAME watch 11", "KFRAME message 1", "KFRAME gate 11 released"]
+            trace = HOST + FIRST + ["KFRAME watch 11", "KFRAME namespace 11", "KFRAME message 1", "KFRAME gate 11 released"]
             if case != "author-inert":
                 trace.append("KFRAME read 11 " + site)
             trace += RELEASE + [SECOND[0], "KFRAME watch 12"]
             if verdict:
-                trace += ONE + ["KFRAME gate 12 " + verdict]
+                trace += ["KFRAME namespace 12"] + ONE + ["KFRAME gate 12 " + verdict]
             if case == "author-ready":
                 trace += ["KFRAME read 12 " + site]
             trace += SECOND[2:] + END
@@ -154,6 +155,9 @@ class BindingTest(unittest.TestCase):
             for bad in (*mutations(trace), trace[:-2] + ["KFRAME read 11 " + site] + trace[-2:]):
                 with self.assertRaises(ValueError):
                     check(case, events, bad)
+            mixed = trace[:-2] + ["kwin: warningKFRAME read 12 " + site] + trace[-2:]
+            with self.assertRaises(ValueError):
+                check(case, events, frames.records(mixed))
             if case == "author-ready":
                 for replacement in ("KFRAME read 11 " + site, "KFRAME read 12 " + site[:-1]):
                     with self.assertRaises(ValueError):

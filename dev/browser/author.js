@@ -2,9 +2,18 @@
     // Returned to the extension only. No script in the parsed input can start
     // the module. The parent consumes this closure once, after bind and load.
     const check = installation();
+    let blocked = false;
+    addEventListener('DOMContentLoaded', () => {
+        if (!document.querySelector('meta[http-equiv="Content-Security-Policy"]')) return;
+        addEventListener('securitypolicyviolation', event => {
+            blocked = event.isTrusted && event.effectiveDirective === 'connect-src';
+        }, {once: true});
+        fetch('http://127.0.0.1:38765/forbidden', {credentials: 'omit'}).catch(() => {});
+    }, {once: true});
     return () => {
         const verdict = check();
         if (verdict !== 'ready') return verdict;
+        if (!blocked) return 'checking-policy';
         if (document.readyState !== 'complete') return 'early';
         for (const name of ["localStorage", "sessionStorage"]) {
             try {

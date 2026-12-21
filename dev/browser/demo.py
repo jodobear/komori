@@ -66,7 +66,9 @@ def verify(directory, keep, case):
         labels = ["Conformant napplet fixture", "napplet-web", "No domains", f"Frame {index} bound",
                   "Verified fixture", "SHA-256", "4163", "Close", "Fixture timeline", f"bind-{index}"]
         if refused and index == 2:
-            labels = ["Frame 2 refused", "napplet-web", "No domains", "Close", "Fixture timeline"]
+            reason = second[second.index("invalidate-2") - 1]
+            labels = ["Frame 2 refused", "napplet-web", "No domains", "Close", "Fixture timeline",
+                      "Verified fixture", "SHA-256", "4163", reason]
             if "Conformant napplet fixture" in text:
                 raise ValueError("retained fixture after refusal")
         if index == 1:

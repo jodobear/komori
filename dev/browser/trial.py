@@ -239,19 +239,18 @@ def launch(case, disable, saved=None):
     if guarded or bound:
         lines = (directory / "log").read_text().splitlines()
         if author:
-            navigation = [line for line in lines if line.startswith("KNAV")]
+            navigation = frames.records(lines, "KNAV")
             if navigation != ["KNAV start", "KNAV srcdoc", "KNAV refused", "KNAV srcdoc"]:
                 raise ValueError("navigation policy observation mismatch")
         checker = binding if bound else containment
-        checker.check(case, records[0]["observed"],
-                      [line for line in lines if line.startswith("KFRAME")])
+        checker.check(case, records[0]["observed"], frames.records(lines))
         print(f"{'Binding' if bound else 'Containment'} fixture matched {case}")
     if case == "ports":
         challenge(records[0])
     if case in WEB:
         challenge_web(case, records[0])
         lines = (directory / "log").read_text().splitlines()
-        frames.check(case, [line for line in lines if line.startswith("KFRAME")])
+        frames.check(case, frames.records(lines))
         print("Native window and wrapper release controls matched")
     if case in ("nested", "transient"):
         print(
@@ -301,8 +300,6 @@ def check(case, record):
     if case in binding.AUTHOR:
         fields.add("close")
         demo.resources(record, "renderer", "web_samples")
-        if not 0 < timeline["close"] < timeline["pending"] < record["owner"]["exited"] <= timeline["close"] + 5_000_000_000:
-            raise ValueError("owner exceeded Close budget")
     if (
         set(timeline) != fields
         or any(type(t) is not int for t in timeline.values())

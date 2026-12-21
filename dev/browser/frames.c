@@ -75,6 +75,10 @@ static guint generation;
 
 static void property_read(const char *caller, gpointer id)
 {
+    if (g_str_equal(caller, "watch") || g_str_equal(caller, "namespace")) {
+        g_printerr("KFRAME %s %s\n", caller, (char *)id);
+        return;
+    }
     JSCContext *context = jsc_context_get_current();
     g_autoptr(JSCValue) value = jsc_context_evaluate(context,
         "document.scripts.length === 2 && document.scripts[1].type === 'module'"
@@ -108,6 +112,10 @@ static char *release_fixture(gint number, gpointer unused)
     if (!jsc_value_is_string(result))
         g_error("no installation verdict");
     char *verdict = jsc_value_to_string(result);
+    if (g_str_equal(verdict, "checking-policy")) {
+        g_object_set_data_full(G_OBJECT(active), "gate", g_steal_pointer(&gate), g_object_unref);
+        return verdict;
+    }
     g_printerr("KFRAME gate %" G_GUINT64_FORMAT " %s\n", id, verdict);
     return verdict;
 }
@@ -135,7 +143,6 @@ static void stage_author(WebKitFrame *frame)
         g_autoptr(JSCValue) result = jsc_value_function_call(watch, JSC_TYPE_VALUE, read, G_TYPE_NONE);
         if (jsc_context_get_exception(context))
             g_error("read observer failed");
-        g_printerr("KFRAME watch %s\n", id);
     }
     JSCValue *gate = evaluate_file(context, generation == 1 ? "/lab/first.js" : "/lab/second.js");
     g_object_set_data_full(G_OBJECT(frame), "gate", gate, g_object_unref);

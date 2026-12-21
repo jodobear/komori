@@ -43,7 +43,7 @@ fn main() -> io::Result<()> {
         .as_deref()
             != Some(DIGEST)
     {
-        return Err(io::Error::other("expected isolated bind-demo supervisor"));
+        return Err(io::Error::other("expected isolated fixture supervisor"));
     }
     let app = RelmApp::new("org.koodu.Fixture");
     app.allow_multiple_instances(true);
@@ -149,7 +149,7 @@ mod webkit {
         }
 
         fn restrict_navigation(&self) {
-            let started = std::cell::Cell::new(false);
+            let step = std::cell::Cell::new(0);
             self.0.connect_local("decide-policy", false, move |args| {
                 let decision = args[1].get::<glib::Object>().expect("WebKitPolicyDecision");
                 // SAFETY: decide-policy supplies a WebKitPolicyDecisionType.
@@ -164,16 +164,22 @@ mod webkit {
                             );
                             let request = webkit_navigation_action_get_request(action);
                             let uri = webkit_uri_request_get_uri(request);
+                            assert!(!uri.is_null(), "missing navigation URI");
                             match std::ffi::CStr::from_ptr(uri).to_bytes() {
-                                b"http://127.0.0.1:38765/start" if !started.replace(true) => {
+                                b"http://127.0.0.1:38765/start" if step.get() == 0 => {
+                                    step.set(1);
                                     eprintln!("KNAV start");
                                     true
                                 }
-                                b"about:srcdoc" if started.get() => {
+                                b"about:srcdoc" if matches!(step.get(), 1 | 3) => {
+                                    step.set(step.get() + 1);
                                     eprintln!("KNAV srcdoc");
                                     true
                                 }
-                                b"http://127.0.0.1:38765/forbidden-navigation" => {
+                                b"http://127.0.0.1:38765/forbidden-navigation"
+                                    if step.get() == 2 =>
+                                {
+                                    step.set(3);
                                     eprintln!("KNAV refused");
                                     false
                                 }
@@ -470,11 +476,14 @@ impl SimpleComponent for Demo {
                     } else if title.ends_with("\"bind-2\"]") || title.ends_with("\"released-2\"]") {
                         ("Frame 2 bound", "/tmp/demo-2.png")
                     } else {
-                        self.status.set_label(if title.ends_with("\"remove-2\"]") {
-                            "Frame 2 retired"
+                        if title.ends_with("\"remove-2\"]") {
+                            self.status.set_label("Frame 2 retired");
+                        } else if title.ends_with("\"refused-2\",\"closed\"]") {
+                            self.status.set_label("Closed after refusal");
                         } else {
-                            "Unexpected fixture report"
-                        });
+                            eprintln!("unexpected fixture report");
+                            std::process::exit(1);
+                        }
                         println!("title {title}");
                         return;
                     };
@@ -502,7 +511,7 @@ impl SimpleComponent for Demo {
                 }
             }
             Action::Invalid => {
-                eprintln!("invalid bind-demo control sequence");
+                eprintln!("invalid fixture control sequence");
                 std::process::exit(1)
             }
         }
