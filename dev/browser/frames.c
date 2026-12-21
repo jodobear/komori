@@ -23,6 +23,24 @@ static void observe(WebKitFrame *frame)
     }
 }
 
+// Passive count on the trusted parent. Never read a payload or retain a port.
+static void message(JSCValue *event, gpointer unused)
+{
+    g_autoptr(JSCValue) ports = jsc_value_object_get_property(event, "ports");
+    g_autoptr(JSCValue) length = jsc_value_object_get_property(ports, "length");
+    g_printerr("KFRAME message %d\n", jsc_value_to_int32(length));
+}
+
+static void observe_parent(WebKitFrame *frame)
+{
+    g_autoptr(JSCContext) context = webkit_frame_get_js_context(frame);
+    g_autoptr(JSCValue) window = jsc_context_get_global_object(context);
+    g_autoptr(JSCValue) listener = jsc_value_new_function(context, NULL,
+        G_CALLBACK(message), NULL, NULL, G_TYPE_NONE, 1, JSC_TYPE_VALUE);
+    g_autoptr(JSCValue) result = jsc_value_object_invoke_method(window, "addEventListener",
+        G_TYPE_STRING, "message", JSC_TYPE_VALUE, listener, G_TYPE_NONE);
+}
+
 static void disposed(gpointer data, GObject *object)
 {
     g_printerr("KFRAME release %s\n", (char *)data);
@@ -35,7 +53,10 @@ static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *
         webkit_web_page_get_id(page), webkit_frame_get_id(frame), webkit_frame_is_main_frame(frame));
     g_printerr("KFRAME window %s\n", ids);
     g_object_weak_ref(G_OBJECT(frame), disposed, ids);
-    if (!webkit_frame_is_main_frame(frame) && g_file_test("/lab/plans.json", G_FILE_TEST_EXISTS))
+    if (webkit_frame_is_main_frame(frame) && g_file_test("/lab/bind.html", G_FILE_TEST_EXISTS))
+        observe_parent(frame);
+    else if (!webkit_frame_is_main_frame(frame) && !g_file_test("/lab/bind.html", G_FILE_TEST_EXISTS)
+             && g_file_test("/lab/plans.json", G_FILE_TEST_EXISTS))
         observe(frame);
 }
 

@@ -19,6 +19,8 @@ echo "Logs $TMPDIR"
 if [[ ${1-} != runtime ]]; then
   python3 dev/browser/test_frames.py
   python3 dev/browser/test_containment.py
+  python3 dev/browser/test_binding.py
+  python3 dev/browser/test_ownership.py
   # Observe the actual interpreter mode without editing either sealed checker.
   for checker in dev/check-grants.py dev/check-headless.py; do
     python3 dev/run-control.py "$checker"
