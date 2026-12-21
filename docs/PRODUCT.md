@@ -10,9 +10,12 @@ and recover from failure using the shipped examples, help and diagnostics.
 
 | Name | Intended use |
 |---|---|
-| nappr SDK | Build Rust tools and hosts that verify artifacts and manage napplet sessions. Koodu is the first consumer of this work. |
-| `nappr` CLI | Inspect and validate existing builds offline. Add testing, runtime launch and authoring workflows as real projects need them. |
-| Koodu | Run signed web napplets unchanged. Linux and Android are ports of one runtime, each responsible for its own UI, containment and cleanup. |
+| nappr SDK | The Rust core. Verifies builds and owns grants, sessions, expiry and cleanup order. Has no browser engine and no UI. Koodu and other hosts build on it. |
+| `nappr` CLI | A developer tool built on the SDK. Inspects and validates builds offline. Testing and authoring workflows come later, as real projects need them. It does not run napplets. |
+| Koodu | The runtime app. Runs signed web napplets unchanged. Linux comes first, Android later. Each version adds a browser engine, containment, trusted approval UI and cleanup to the SDK. |
+
+nappr is a developer toolkit, not an end-user product. Koodu is the product.
+Koodu is the working name. The planned name for the runtime is Pyxis.
 
 The SDK and CLI share a name. Use "nappr SDK" for the library and "Applecider
 SDK" for the Nostr dependency. Existing SDK pins and replay checks refer to
@@ -37,10 +40,17 @@ what it needs, run it unchanged and explain a failure without a production
 account. A runtime developer should be able to replay the same case without
 a display for decisions owned by Rust. Browser behavior needs a real engine.
 
-Ship a local developer application first. The Rust core must work without
-a window system. A separately running service with local or remote clients
-is a later deployment choice. Keep UI and service lifetimes distinct in the
-design even while one application starts and stops both.
+Ship a local developer application first. The Rust core belongs to the nappr
+SDK and must work without a window system. Tests then replay Rust-owned
+decisions without a display, and the Android version reuses the same core.
+The core is not a runtime. A napplet is HTML and JavaScript, so running one
+needs a browser engine, and only the runtime has one.
+
+We do not plan a headless runtime or a server mode. A napplet with no UI is
+a Nostr bot, and a native bot is simpler and safer. A server runtime viewed
+from a phone adds a host that holds keys or grants, while the phone can read
+relays directly. If authors need automated tests in a real engine, add them
+as a nappr workflow, not a separate product.
 
 ## 3. First useful workflow
 
@@ -69,7 +79,7 @@ selection belongs to trusted host code. Keep the existing build bytes intact.
 Do not translate HTML into native widgets.
 
 Paja supplies comparison workflows. The [Kehto map](KEHTO.md) separates
-browser duties, headless runtime policy and SDK services.
+browser duties, Rust policy and SDK services.
 Earlier experiments with Napp and the scripted host supply test ideas. Recheck each against
 [the pinned contracts](PROTOCOL.md). Keep those runtimes independent.
 The Linux milestone requires neither a separate nappr release nor a new

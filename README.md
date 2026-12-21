@@ -1,8 +1,12 @@
 # Koodu
 
 Koodu is a native runtime for signed web napplets. Linux comes first, Android later.
-We are developing [nappr, our planned Rust SDK and CLI](docs/PRODUCT.md#product-direction),
-alongside Koodu. The current inspector builds as `koodu`. There is no separate `nappr` release yet.
+Koodu is the working name. The planned name is Pyxis.
+
+Koodu is built on [nappr, our planned Rust SDK and CLI](docs/PRODUCT.md#product-direction).
+nappr holds the shared core and a CLI for inspecting builds. It has no browser engine and runs no napplets.
+Each Koodu version adds the engine, containment and trusted UI for its OS.
+The current inspector builds as `koodu`. There is no separate `nappr` release yet.
 
 Start the [GTK4 and Relm4 inspector](desktop/) with `koodu`. Choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
 

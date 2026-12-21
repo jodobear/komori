@@ -49,6 +49,29 @@ from the current binding, check grant and limits, start permitted work, then
 recheck the generation before exposing anything. Return only the requested
 projection. Native approval prompts travel separately from napplet messages.
 
+### nappr and the runtime
+
+The nappr SDK holds the Rust core from the table above. The `nappr` CLI and
+each runtime version call it. The trusted execution adapter and native client
+belong to the runtime version for each OS.
+
+```text
+nappr SDK          rules, no engine, no UI
+├── nappr CLI      inspect, validate, later test
+├── Koodu Linux    GTK UI, WebKitGTK, Linux containment
+├── Koodu Android  Android UI, WebView, Android containment
+└── other hosts    built by third parties on the SDK
+```
+
+Place new code with one test. Code that needs a browser engine or trusted UI
+belongs to a runtime version. A rule about bytes, identity or grant state
+belongs to the SDK. A developer workflow that needs no engine belongs to the
+CLI.
+
+Today the core lives in the `koodu` crate, and `koodu --inspect` hosts the
+first CLI workflow. Both move to nappr when it splits out. Koodu's command
+line then keeps only runtime options.
+
 ### Growing the nappr SDK
 
 Keep one implementation of each rule. The [inspector](../desktop/src/inspect.rs)
