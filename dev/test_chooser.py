@@ -1,7 +1,7 @@
-"""Challenge the file attribution checker without a display or tracer."""
+"""Challenge file attribution and chooser shutdown without a display or tracer."""
 import unittest
 from chooser import verify
-from picker import check_shutdown, current_labels
+from picker import check_prompt, check_shutdown, current_labels
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
 INTERVALS = [(10**9, 2 * 10**9, [7, 8]), (3 * 10**9, 4 * 10**9, [7, 9])]
@@ -25,6 +25,16 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_prompt_order(self):
+        manifest = 'Choose the signed manifest (1 of 2)'
+        html = 'Choose the napplet HTML (2 of 2)'
+        check_prompt('choose manifest', manifest)
+        check_prompt('pending HTML', html)
+        with self.assertRaises(RuntimeError):
+            check_prompt('pending HTML', manifest)
+        with self.assertRaises(RuntimeError):
+            check_prompt('choose manifest', html)
+
     def test_shutdown(self):
         final = ('client', 'html')
         gone = [('client', '', 30)]
@@ -65,6 +75,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 3 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 4 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

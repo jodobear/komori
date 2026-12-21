@@ -73,6 +73,7 @@ python3 -B dev/picker.py "$binary" --lost-portal
 python3 -B dev/picker.py "$binary" --pending-quit
 python3 -B dev/picker.py "$binary" --pending-close
 python3 -B dev/picker.py "$binary" --pending-interrupt
+python3 -B dev/picker.py "$binary" --pending-f12
 python3 -B dev/picker.py "$binary" --keyboard
 python3 -B dev/picker.py "$binary" --keyboard-2x
 python3 -B dev/picker.py "$binary" --keyboard --cpu-load
@@ -88,9 +89,9 @@ HTML on reload, and quit while choosing. Require the correct portal Close on
 cancel and quit. The pair and portal failure runs start with both paths, then check initial
 inspection, an absent portal and loss of the portal name while choosing.
 
-The three pending cases return the manifest and hold the HTML choice.
-Send the GTK Quit action, close the focused window through KWin or send
-SIGINT to the inspector. Require one Close for that HTML request before
+The four pending cases return the manifest and hold the HTML choice.
+Send the GTK Quit action, close the focused window through KWin, send
+SIGINT or press F12. Require one Close for that HTML request before
 the client leaves the bus. Check both inputs stay unopened and the process
 exits normally within five seconds with no surviving children. These cases
 cover a pending chooser. They do not exercise a blocked filesystem read.
