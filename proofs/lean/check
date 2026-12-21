@@ -10,6 +10,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 os.chdir(HERE)
+GRANT = ("Grant", 11, "claims.txt")
+CONTAINMENT = ("Containment", 9, "containment.txt")
 
 
 def output(*cmd):
@@ -22,9 +24,10 @@ def changed(source, needle, replacement):
     return source.replace(needle, replacement)
 
 
-def audit(transcript):
-    reports = re.findall(r"^'Grant\.(\w+)' (.*)$", transcript, re.M)
-    if len(reports) != 11 or len(dict(reports)) != 11:
+def audit(transcript, suite):
+    namespace, count, claims = suite
+    reports = re.findall(rf"^'{namespace}\.(\w+)' (.*)$", transcript, re.M)
+    if len(reports) != count or len(dict(reports)) != count:
         return "missing or duplicate axiom reports"
     for name, report in reports:
         if report == "does not depend on any axioms":
@@ -32,7 +35,7 @@ def audit(transcript):
         match = re.fullmatch(r"depends on axioms: \[(.*)\]", report)
         if not match or set(match[1].split(", ")) - {"propext", "Quot.sound"}:
             return f"unapproved assumption in {name}"
-    expected = Path("claims.txt").read_text()
+    expected = Path(claims).read_text()
     if transcript != expected:
         diff = difflib.unified_diff(expected.splitlines(), transcript.splitlines())
         return "claim changed\n" + "\n".join(diff)
@@ -56,7 +59,27 @@ def controls():
         ("late", "ms ≥ s.expires", "ms > s.expires",
          "(run 1 { } (old ++ [advance 5])).a.phase = Phase.expired\nis false"),
     ]
-    scratch = Path(tempfile.mkdtemp(prefix="koodu-lean-"))
+    challenge(GRANT, source, faults)
+    source = (Path("Containment.lean").read_text()
+              + changed(Path("ContainmentAudit.lean").read_text(), "import Containment", ""))
+    witness = "theorem stale : ¬ Accepted (start 0 ++ [invalidate .reload] ++ start 1) 0 .callback"
+    challenge(CONTAINMENT, source, [
+        ("missing", "theorem stale", "theorem renamed", "unknown identifier 'Containment.stale'"),
+        ("weaker", witness + " := by decide", "theorem stale : True := by trivial", None),
+        ("assumption", witness + " := by decide", witness.replace("theorem", "axiom"), None),
+        ("no-install", ".launch, .installed =>", ".launch, _ =>",
+         "¬Accepted [] 0 Request.launch\nis false"),
+        ("no-launch", ".firstScript, .launched =>", ".firstScript, _ =>",
+         "¬Accepted [attempt 0 Request.verified] 0 Request.firstScript\nis false"),
+        ("reuse", "s.generation + 1", "s.generation",
+         "¬Accepted [invalidate Reason.installFailed] 0 Request.verified\nis false"),
+        ("stale", "if g ≠ s.generation", "if False",
+         "¬Accepted (start 0 ++ [invalidate Reason.reload] ++ start 1) 0 Request.callback\nis false"),
+    ])
+
+
+def challenge(suite, source, faults):
+    scratch = Path(tempfile.mkdtemp(prefix=f"koodu-lean-{suite[0]}-"))
     print(f"Lean controls in {scratch}", flush=True)
     for label, needle, replacement, diagnostic in faults:
         file = scratch / f"{label}.lean"
@@ -68,7 +91,7 @@ def controls():
             rejected = p.returncode == 1 and diagnostic in p.stdout
         else:
             reason = "claim changed" if label == "weaker" else "unapproved assumption in stale"
-            rejected = p.returncode == 0 and (audit(p.stdout) or "").startswith(reason)
+            rejected = p.returncode == 0 and (audit(p.stdout, suite) or "").startswith(reason)
         if not rejected:
             raise SystemExit(f"Missing intended rejection for {label}, inspect {file.with_suffix('.log')}")
         print(f"Rejected {label}", flush=True)
@@ -76,7 +99,7 @@ def controls():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--faults", action="store_true", help="also challenge six disposable copies")
+    parser.add_argument("--faults", action="store_true", help="also challenge disposable copies")
     args = parser.parse_args()
     if (Path("lean-toolchain").read_text().strip() != "leanprover/lean4:v4.19.0"
             or "version 4.19.0," not in output("lean", "--version")
@@ -86,9 +109,10 @@ def main():
         if re.search(r"\b(sorry|axiom|admit|native_decide)\b", path.read_text()):
             raise SystemExit(f"Unsupported assumption or proof shortcut in {path}")
     subprocess.run(["lake", "build"], check=True)
-    if problem := audit(output("lake", "env", "lean", "Audit.lean")):
-        raise SystemExit(problem)
-    print("11 declarations audited", flush=True)
+    for suite, file in [(GRANT, "Audit.lean"), (CONTAINMENT, "ContainmentAudit.lean")]:
+        if problem := audit(output("lake", "env", "lean", file), suite):
+            raise SystemExit(f"{suite[0]}: {problem}")
+        print(f"{suite[1]} {suite[0]} declarations audited", flush=True)
     if args.faults:
         controls()
 
