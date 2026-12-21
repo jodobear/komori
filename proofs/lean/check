@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 os.chdir(HERE)
 GRANT = ("Grant", 11, "claims.txt")
 CONTAINMENT = ("Containment", 11, "containment.txt")
+RUNTIME = ("Runtime", 14, "runtime.txt")
 
 
 def output(*cmd):
@@ -78,6 +79,35 @@ def controls():
         ("stale", "if g ≠ s.generation", "if False",
          "¬Accepted (start 0 ++ [invalidate Reason.reload] ++ start 1) 0 Request.callback\nis false"),
     ])
+    source = (Path("Containment.lean").read_text()
+              + changed(Path("Runtime.lean").read_text(), "import Containment", "")
+              + changed(Path("RuntimeAudit.lean").read_text(), "import Runtime", ""))
+    witness = "theorem stale : (release replaced false (hold (start 0))).2 = false"
+    reject = "| .absent | .incomplete => invalidate .installFailed"
+    challenge(RUNTIME, source, [
+        ("missing", witness, witness.replace("stale", "renamed"), "unknown identifier 'Runtime.stale'"),
+        ("weaker", witness + " := by decide", "theorem stale : True := by trivial", None),
+        ("assumption", witness + " := by decide", witness.replace("theorem", "axiom"), None),
+        *((f"skip-{site}", "if child then", f"if child && _site != .{site} then",
+           f"check xs Site.{site} true ticket\nis not definitionally equal to the right-hand side\n"
+           "  (invalidate Reason.retire, false)")
+          for site in ("hello", "load", "incoming", "deferred")),
+        ("refuse-only", "(invalidate .retire, false) else", "(attempt ticket .verified, false) else",
+         "(release replaced false (hold (start 0))).snd = false\nis false"),
+        ("deliver-first", "(invalidate .retire, false) else",
+         "(invalidate .retire, (step (run xs) (attempt ticket .callback)).2) else",
+         "(release (start 0) true (hold (start 0))).snd = false\nis false"),
+        ("relabel", "check xs .deferred child held", "check xs .deferred child (run xs).generation",
+         "(release replaced false (hold (start 0))).snd = false\nis false"),
+        ("absent", reject, "| .absent => attempt g .verified\n  | .incomplete => invalidate .installFailed",
+         "(release [report 0 Installation.absent, attempt 0 Request.launch, attempt 0 Request.firstScript] "
+         "false 0).snd = false\nis false"),
+        ("partial", reject, "| .absent => invalidate .installFailed\n  | .incomplete => attempt g .verified",
+         "(release [report 0 Installation.incomplete, attempt 0 Request.launch, attempt 0 Request.firstScript] "
+         "false 0).snd =\n    false\nis false"),
+        ("deny-all", "(callback, (step (run xs) callback).2)", "(callback, false)",
+         "(release replaced false (hold replaced)).snd = true\nis false"),
+    ])
 
 
 def challenge(suite, source, faults):
@@ -111,7 +141,8 @@ def main():
         if re.search(r"\b(sorry|axiom|admit|native_decide)\b", path.read_text()):
             raise SystemExit(f"Unsupported assumption or proof shortcut in {path}")
     subprocess.run(["lake", "build"], check=True)
-    for suite, file in [(GRANT, "Audit.lean"), (CONTAINMENT, "ContainmentAudit.lean")]:
+    for suite, file in [(GRANT, "Audit.lean"), (CONTAINMENT, "ContainmentAudit.lean"),
+                        (RUNTIME, "RuntimeAudit.lean")]:
         if problem := audit(output("lake", "env", "lean", file), suite):
             raise SystemExit(f"{suite[0]}: {problem}")
         print(f"{suite[1]} {suite[0]} declarations audited", flush=True)

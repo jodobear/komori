@@ -42,6 +42,12 @@ and exact HTML on both sides. The Rust CLI verifies the signature. Kehto receive
 the artifact as a trusted host input. Compare only refusal before assignment or
 eligibility with no domains. No author code runs.
 
+The [transport trial](../dev/kehto/tripwire.mjs) checks nine module hashes,
+loads them in memory and requires five named outcomes. Run
+`node dev/kehto/tripwire.mjs "$KEHTO_WEB"` alone for the synthetic side of
+[child detection parity](KEHTO.md#child-context-parity). Run the [browser
+cases](../dev/browser/README.md#binding-and-process-ownership) separately.
+
 The [registry trial](../dev/kehto/registry.mjs) additionally pins the real session
 registry and holds the permission decision. It checks active, replaced and
 cancelled lifecycles with a sibling. A successful replay **reproduces a cleanup

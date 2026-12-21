@@ -3,7 +3,7 @@ defaultTargets = ["Proof", "history"]
 
 [[lean_lib]]
 name = "Proof"
-roots = ["Model", "Proof", "Containment"]
+roots = ["Model", "Proof", "Containment", "Runtime"]
 
 [[lean_exe]]
 name = "history"

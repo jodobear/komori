@@ -6,7 +6,9 @@ Start the [GTK4 and Relm4 inspector](desktop/) with `koodu`. Choose **Open**, th
 
 With no desktop portal, run `koodu MANIFEST HTML`. Use `koodu --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
 
-**Execution is blocked.** The [isolated WebKitGTK lab](dev/browser/README.md#guarded-fixtures) pairs Kehto preparation with native observation. Guards refused five named child cases. Each unlocked control produced an extra window. [Coverage and cleanup gaps](docs/CONTAINMENT.md) still block arbitrary builds. [Host and SDK tests](docs/VERIFICATION.md) run separately. No web domain is available.
+**The inspector cannot execute napplets.** A separate [Relm4 lab demo](dev/browser/README.md#isolated-relm4-demo) renders one frozen signed fixture on a private display, captures reload and closes. [C7](docs/CONTAINMENT.md#c7-decision) compares four runtime child checks with Kehto.
+
+The [isolated WebKitGTK lab](dev/browser/README.md#guarded-fixtures) pairs Kehto preparation with native observation. Guards refused five named child cases. Each unlocked control produced an extra window. [Coverage and cleanup gaps](docs/CONTAINMENT.md) still block arbitrary builds. [Host and SDK tests](docs/VERIFICATION.md) run separately. No web domain is available.
 
 ## Start here
 
@@ -20,7 +22,7 @@ dev/check
 | Question | Owner |
 |---|---|
 | What can an author do first? | [Product](docs/PRODUCT.md) |
-| What still blocks execution? | [C6 decision and evidence](docs/CONTAINMENT.md#c6-decision) |
+| What still blocks execution? | [C7 decision and evidence](docs/CONTAINMENT.md#c7-decision) |
 | Which fixes could help other projects? | [Upstream opportunities](docs/UPSTREAM.md) |
 | Which Kehto behaviors belong in Koodu? | [Runtime comparison and gaps](docs/KEHTO.md) |
 | Which drafts, capabilities and launch rules apply? | [Protocol](docs/PROTOCOL.md) |

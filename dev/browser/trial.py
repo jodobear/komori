@@ -2,6 +2,7 @@
 
 import argparse
 import binding
+import demo
 import containment
 import frames
 import ownership
@@ -51,7 +52,8 @@ def launch(case, disable, saved=None):
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
     bound = case in binding.CASES
-    name = "independent" if case in WEB or bound else "valid"
+    staged = case.startswith("stage-")
+    name = "independent" if case in WEB or bound or staged else "valid"
     if case in ("optional", "changed", "required"):
         name = case
     verdict = sp.check_output(
@@ -86,7 +88,20 @@ def launch(case, disable, saved=None):
     if guarded or bound:
         page = "bind.html" if bound else "guarded.html"
         generator = HERE / ("bind.mjs" if bound else "prepare.mjs")
+        if staged:
+            generator = HERE / "stage.mjs"
         plans = sp.check_output(["node", generator, case], timeout=30)
+        if staged:
+            parts = json.loads(plans)
+            plans = json.dumps([parts["inert"]]).encode()
+            gate = (HERE / "stage.js").read_text()
+            if gate.count("__MODULE__") != 1:
+                raise ValueError("expected one module slot")
+            if case == "stage-partial":
+                # Simulate one unavailable pin while preserving the other default locks.
+                gate = ("Object.defineProperty(Document.prototype, 'createElementNS', "
+                        "{configurable:false, writable:false});\n" + gate)
+            keep("stage.js", gate.replace("__MODULE__", json.dumps(parts["moduleText"])).encode())
         keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]
     files.append(directory / "input.html")
@@ -99,6 +114,13 @@ def launch(case, disable, saved=None):
         files.append(path)
     if guarded or bound:
         files.append(directory / "plans.json")
+    if staged:
+        files.append(directory / "stage.js")
+    if case == "bind-demo":
+        keep("demo", demo.build(ROOT))
+        if not saved:
+            (directory / "demo").chmod(0o700)
+        files.append(directory / "demo")
     if bound:
         keep("owner", ownership.build())
         if not saved:
@@ -108,6 +130,11 @@ def launch(case, disable, saved=None):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
     args = command(directory, keep, files, case, disable)
+    if staged:
+        files.append(HERE / "stage.js")
+    if case == "bind-demo":
+        files += [HERE / "demo.rs", HERE / "demo.py", ROOT / "desktop/Cargo.toml",
+                  ROOT / "desktop/Cargo.lock", Path("/usr/bin/tesseract")]
     if guarded or bound:
         files.extend([generator, HERE.parent / "kehto/source.mjs"])
     if bound:
@@ -154,6 +181,8 @@ def launch(case, disable, saved=None):
     start, end = map(int, (directory / "times").read_text().split())
     if not 0 < start < end or (directory / "status").read_bytes() != b"0":
         raise RuntimeError((directory / "log").read_text()[-1500:])
+    if case == "bind-demo":
+        demo.verify(directory, keep)
     hashes = {
         n: digest(directory / n)
         for n in ("meta.json", "output", "log", "times", "status")
@@ -192,6 +221,8 @@ def launch(case, disable, saved=None):
             "Counterexample: child context created. Containment open."
         )
 
+    return directory
+
 
 def check(case, record):
     if record["display"] != "koodu-test" or not exact(record["network"], [[1, "lo"]]):
@@ -202,6 +233,8 @@ def check(case, record):
     if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != 3:
         raise ValueError("ambiguous process")
     hits = [["/start", None], ["/control", "control=1"]]
+    if case in ("bind-child-load", "bind-child-hello"):
+        hits.extend([["/barrier", None], ["/resume", "control=1"]])
     times = record["port_times"]
     bound = case in binding.CASES
     if bound or case in containment.CASES:
@@ -215,6 +248,9 @@ def check(case, record):
         raise ValueError("unexpected network or cookie observations")
     action = case.removeprefix("bind-") if bound else case
     samples = {"death": 3, "suspend": 5}.get(action, 4)
+    if case == "bind-demo":
+        demo.resources(record)
+        samples += 2
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
         raise ValueError("window ownership")
     if record["case"] != case or record["action"] != (
@@ -395,8 +431,18 @@ if __name__ == "__main__":
     parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--verify", type=Path)
+    parser.add_argument("--replay", action="store_true",
+                        help="verify the saved evidence immediately after each launch")
     options = parser.parse_args()
     if options.verify and (options.case in selection or options.disable_observer):
         parser.error("verify one enabled case at a time")
-    for name in selection.get(options.case, [options.case]):
-        launch(name, options.disable_observer, options.verify)
+    if options.replay and (options.verify or options.disable_observer):
+        parser.error("replay needs a fresh launch with observers")
+    cases = selection.get(options.case, [options.case])
+    if not cases or len(set(cases)) != len(cases):
+        parser.error("empty or duplicate selection")
+    for name in cases:
+        directory = launch(name, options.disable_observer, options.verify)
+        if options.replay:
+            launch(name, False, directory)
+            print(f"Replayed {name} in {directory}", flush=True)

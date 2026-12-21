@@ -57,8 +57,15 @@ fn main() -> io::Result<()> {
     if unsafe { prctl(PR_SET_CHILD_SUBREAPER, 1_usize, 0_usize, 0_usize, 0_usize) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    let mut probe = Command::new("/usr/bin/python3")
-        .args(["-IB", "/lab/probe.py"])
+    let demo = std::env::var("CASE").as_deref() == Ok("bind-demo");
+    let mut client = if demo {
+        Command::new("/lab/demo")
+    } else {
+        let mut python = Command::new("/usr/bin/python3");
+        python.args(["-IB", "/lab/probe.py"]);
+        python
+    };
+    let mut probe = client
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
@@ -70,6 +77,14 @@ fn main() -> io::Result<()> {
         return Err(io::Error::other("expected go"));
     }
     writeln!(input, "go")?;
+    if demo {
+        for expected in ["reload", "retire"] {
+            if command()? != format!("{expected}\n") {
+                return Err(io::Error::other("unexpected demo command"));
+            }
+            writeln!(input, "{expected}")?;
+        }
+    }
     let quit = match command()?.as_str() {
         "stop\n" => true,
         "loss\n" => false,

@@ -1,5 +1,6 @@
 """Disposable session supervisor. Only run via trial.py."""
 
+import base64
 import ctypes
 import hashlib
 import http.server
@@ -40,6 +41,7 @@ else:
     ).encode()
 hits, port_times = [], []
 timeline = {}
+barrier = threading.Event()
 pending = threading.Event()
 disconnected = threading.Event()
 
@@ -49,6 +51,11 @@ class Witness(http.server.BaseHTTPRequestHandler):
         if self.path in ("/armed", "/delayed", "/observed"):
             port_times.append(time.monotonic_ns())
         hits.append([self.path, self.headers.get("Cookie")])
+        if self.path == "/barrier":
+            if not barrier.wait(6):
+                raise ValueError("unreleased load barrier")
+        if self.path == "/resume":
+            barrier.set()
         if self.path == "/pending":
             timeline["pending"] = time.monotonic_ns()
             pending.set()
@@ -105,6 +112,21 @@ engine = json.loads(read())
 require(engine[3:] == [True, False, False], engine)
 verify(client)
 write("go")
+if case == "bind-demo":
+    samples = []
+    for number, action in enumerate(("reload", "retire"), start=1):
+        line = read()
+        require(line.startswith("title "), "missing demo frame")
+        verify(client)
+        status = Path(f"/proc/{client}/status").read_text().splitlines()
+        rss, = [line.split() for line in status if line.startswith("VmRSS:")]
+        require(rss[2] == "kB", "unexpected RSS unit")
+        samples.append([client, int(rss[1]), len(list(Path(f"/proc/{client}/fd").iterdir()))])
+        print("STATE", line[6:])
+        image = Path(f"/tmp/demo-{number}.png").read_bytes()
+        require(0 < len(image) < 2 << 20, "invalid capture size")
+        print("PNG", base64.b64encode(image).decode("ascii"))
+        write(action)
 require(pending.wait(18), ("pending request absent", hits))
 verify(client)
 title = read()
@@ -204,6 +226,7 @@ print(
         {
             "engine": engine,
             "client": client,
+            **({"gtk_samples": samples} if case == "bind-demo" else {}),
             "renderer": pid,
             "status": exit_code,
             "adopted": reaped,

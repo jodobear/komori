@@ -10,6 +10,11 @@ def _record(verdict, generation=1, hello=1, first=1, contexts=0):
 _READY = _record("ready")
 _PARTIAL = _record("locks-missing", first=0)
 _TRIALS = {
+    "stage-ready": [_record("completed")],
+    "stage-missing": [_record("no-bootstrap", hello=0, first=0)],
+    "stage-frame": [_record("no-frame-lock", first=0)],
+    "stage-partial": [_record("incomplete-frame-lock", first=0)],
+    "stage-hint": [_record("no-hint-lock", first=0)],
     "guard-transport": [_READY],
     "guard-static": [_record("static-refused", hello=0, first=0)],
     "guard-blank": [_record("blank-createElement-refused")],
@@ -88,6 +93,9 @@ def check(case, observed, lines):
             if expected[index - 1]["first"]:
                 prefix = "control" if case.startswith("control-") else "armed"
                 pending = [f"{prefix}-{index}", f"first-{index}"]
+                if case == "stage-ready":
+                    # Exact module with entry and completion probes.
+                    pending[1] += " dcaebb08f25d8670430d0936954657363925ae87004d66045dfdebb865b9f601"
             else:
                 pending = [f"failed-{index}"]
         windows.append(frame)

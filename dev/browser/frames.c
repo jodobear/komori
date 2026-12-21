@@ -1,8 +1,19 @@
-// Fixed lab telemetry only. No callable global, page data or commands.
+// Fixed lab observer. Staging trials also install a single-use listener.
 #include <webkit/webkit-web-process-extension.h>
 
 static void marker(gpointer record)
 {
+    if (g_str_has_suffix(record, " first-1") && g_file_test("/lab/stage.js", G_FILE_TEST_EXISTS)) {
+        // Check the actual module at entry, independently of the generator.
+        JSCContext *context = jsc_context_get_current();
+        g_autoptr(JSCValue) value = jsc_context_evaluate(context,
+            "document.scripts.length === 2 && document.scripts[1].type === 'module'"
+            " && document.scripts[1].textContent", -1);
+        g_autofree char *source = jsc_value_to_string(value);
+        g_autofree char *hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, source, -1);
+        g_printerr("KFRAME marker %s %s\n", (char *)record, hash);
+        return;
+    }
     g_printerr("KFRAME marker %s\n", (char *)record);
 }
 
@@ -20,6 +31,16 @@ static void observe(WebKitFrame *frame)
             G_CALLBACK(marker), record, g_free, G_TYPE_NONE, 0);
         g_autoptr(JSCValue) result = jsc_value_object_invoke_method(window, "addEventListener",
             G_TYPE_STRING, event, JSC_TYPE_VALUE, listener, G_TYPE_NONE);
+    }
+    if (g_file_test("/lab/stage.js", G_FILE_TEST_EXISTS)) {
+        // Only the launcher supplies this frozen, read-only test program.
+        g_autofree gchar *script = NULL;
+        gsize length;
+        if (!g_file_get_contents("/lab/stage.js", &script, &length, NULL))
+            g_error("missing staged fixture");
+        g_autoptr(JSCValue) result = jsc_context_evaluate(context, script, length);
+        if (jsc_context_get_exception(context))
+            g_error("staging listener failed");
     }
 }
 
