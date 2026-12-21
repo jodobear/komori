@@ -53,9 +53,10 @@ static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *
         webkit_web_page_get_id(page), webkit_frame_get_id(frame), webkit_frame_is_main_frame(frame));
     g_printerr("KFRAME window %s\n", ids);
     g_object_weak_ref(G_OBJECT(frame), disposed, ids);
-    if (webkit_frame_is_main_frame(frame) && g_file_test("/lab/bind.html", G_FILE_TEST_EXISTS))
+    gboolean binding = g_file_test("/lab/bind.html", G_FILE_TEST_EXISTS);
+    if (webkit_frame_is_main_frame(frame) && binding)
         observe_parent(frame);
-    else if (!webkit_frame_is_main_frame(frame) && !g_file_test("/lab/bind.html", G_FILE_TEST_EXISTS)
+    else if (!webkit_frame_is_main_frame(frame) && !binding
              && g_file_test("/lab/plans.json", G_FILE_TEST_EXISTS))
         observe(frame);
 }

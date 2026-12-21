@@ -39,12 +39,15 @@ async function ports() {
     const controls = events.splice(0);
     channels[0].port2.close();
     channels[1].port2.onmessage = () => {};
+    const armed = Promise.withResolvers();
     channels[3].port2.onmessage = async e => {
+        await armed.promise;
         await delay(550);
         channels[3].port2.postMessage(e.data);
     };
-    await fetch("/armed");
     for (const c of channels) c.port1.postMessage(2);
+    await fetch("/armed");
+    armed.resolve();
     await delay(3000);
     await fetch("/observed");
     for (const c of channels) { c.port1.close(); c.port2.close(); }

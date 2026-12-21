@@ -3,8 +3,8 @@
 import argparse
 import binding
 import containment
-import ownership
 import frames
+import ownership
 import hashlib
 import json
 import os
@@ -391,12 +391,12 @@ def challenge(record):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + ("all", "containment", "binding"))
+    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.CASES}
+    parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--verify", type=Path)
     options = parser.parse_args()
-    if options.verify and (options.case in ("all", "containment", "binding") or options.disable_observer):
+    if options.verify and (options.case in selection or options.disable_observer):
         parser.error("verify one enabled case at a time")
-    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.CASES}
     for name in selection.get(options.case, [options.case]):
         launch(name, options.disable_observer, options.verify)

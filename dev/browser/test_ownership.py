@@ -10,7 +10,8 @@ class OwnerTest(unittest.TestCase):
         record = dict(client=11, renderer=15, adopted=[], timeline=dict(pending=1, stop=10, disconnect=20),
                       owner=dict(pid=10, parent=14, helper="bwrap", reaped=[[14, 0], [16, 0]], exited=25))
         check("bind-valid", record)
-        for key, value in (("parent", 15), ("parent", 10), ("helper", "other"), ("pid", 11), ("pid", 15), ("pid", True), ("exited", 9),
+        for key, value in (("parent", 15), ("parent", 10), ("helper", "other"), ("pid", 11),
+                           ("pid", 15), ("pid", True), ("exited", 9),
                            ("exited", 5_000_000_011), ("reaped", []), ("reaped", [[11, 0]]),
                            ("reaped", [[10, 0]]), ("reaped", [[15, 0], [15, 0]]),
                            ("reaped", [[15, False]]), ("reaped", [[16, 143]])):
@@ -54,6 +55,6 @@ class OwnerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 2 or result.skipped:
+    if not result.wasSuccessful() or result.testsRun != 2 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete owner controls")
     print("Ownership controls passed")
