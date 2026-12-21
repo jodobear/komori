@@ -1,0 +1,55 @@
+"""Build and observe the isolated GTK demo. No desktop dependency changes."""
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import tomllib
+
+
+def build(root):
+    # Copy the desktop graph outside the checkout, using only the lab entry point.
+    target = Path(os.environ["CARGO_TARGET_DIR"])
+    if not target.is_absolute() or target.resolve().is_relative_to(root):
+        raise ValueError("expected external absolute target")
+    project = target / "demo-build"
+    project.mkdir(exist_ok=True)
+    desktop = root / "desktop"
+    template = (desktop / "Cargo.toml").read_text()
+    manifest = template.replace('path = ".."', 'path = ' + json.dumps(str(root)))
+    manifest = manifest.replace('name = "koodu"', 'name = "demo"')
+    manifest = manifest.replace('path = "src/main.rs"', 'path = ' + json.dumps(str(Path(__file__).with_suffix(".rs"))))
+    if tomllib.loads(manifest)["bin"] != [{"name": "demo", "path": str(Path(__file__).with_suffix(".rs"))}]:
+        raise ValueError("unexpected desktop target")
+    (project / "Cargo.toml").write_text(manifest)
+    (project / "Cargo.lock").write_bytes((desktop / "Cargo.lock").read_bytes())
+    result = subprocess.check_output([
+        "cargo", "+1.100.1", "build", "--offline", "--locked", "--manifest-path",
+        project / "Cargo.toml", "--bin", "demo", "--message-format=json-render-diagnostics",
+    ], cwd=root, text=True)
+    binary, = [Path(row["executable"]) for row in map(json.loads, result.splitlines())
+               if row["reason"] == "compiler-artifact" and row["target"]["name"] == "demo"
+               and row["manifest_path"] == str(project / "Cargo.toml") and row.get("executable")]
+    if not binary.resolve().is_relative_to(target.resolve()):
+        raise ValueError("unexpected lab binary")
+    return binary.read_bytes()
+
+
+def verify(directory, keep):
+    first = ["policy", "open-1", "bind-1"]
+    second = first + ["invalidate-1", "close-1", "remove-1", "open-2", "bind-2"]
+    lines = (directory / "output").read_text().splitlines()
+    frames = [line for line in lines if line.startswith(("STATE ", "PNG "))]
+    if len(frames) != 4:
+        raise ValueError("missing or repeated captured frame")
+    for index, expected in enumerate((first, second), start=1):
+        state, png = frames[2 * index - 2:2 * index]
+        if not state.startswith("STATE ") or json.loads(state[6:]) != expected or not png.startswith("PNG "):
+            raise ValueError("incorrect demo sequence")
+        data = base64.b64decode(png[4:], validate=True)
+        keep(f"demo-{index}.png", data)
+        text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
+                                       input=data, timeout=15).decode()
+        for label in ("Conformant napplet fixture", "napplet-web", "No domains", f"Frame {index} bound"):
+            if label not in text:
+                raise ValueError(f"missing demo label {label!r} in {text!r}")

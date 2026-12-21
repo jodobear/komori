@@ -2,6 +2,7 @@
 
 import argparse
 import binding
+import demo
 import containment
 import frames
 import ownership
@@ -99,6 +100,11 @@ def launch(case, disable, saved=None):
         files.append(path)
     if guarded or bound:
         files.append(directory / "plans.json")
+    if case == "bind-demo":
+        keep("demo", demo.build(ROOT))
+        if not saved:
+            (directory / "demo").chmod(0o700)
+        files.append(directory / "demo")
     if bound:
         keep("owner", ownership.build())
         if not saved:
@@ -108,6 +114,9 @@ def launch(case, disable, saved=None):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
     args = command(directory, keep, files, case, disable)
+    if case == "bind-demo":
+        files += [HERE / "demo.rs", HERE / "demo.py", ROOT / "desktop/Cargo.toml",
+                  ROOT / "desktop/Cargo.lock", Path("/usr/bin/tesseract")]
     if guarded or bound:
         files.extend([generator, HERE.parent / "kehto/source.mjs"])
     if bound:
@@ -154,6 +163,8 @@ def launch(case, disable, saved=None):
     start, end = map(int, (directory / "times").read_text().split())
     if not 0 < start < end or (directory / "status").read_bytes() != b"0":
         raise RuntimeError((directory / "log").read_text()[-1500:])
+    if case == "bind-demo":
+        demo.verify(directory, keep)
     hashes = {
         n: digest(directory / n)
         for n in ("meta.json", "output", "log", "times", "status")
@@ -217,6 +228,8 @@ def check(case, record):
         raise ValueError("unexpected network or cookie observations")
     action = case.removeprefix("bind-") if bound else case
     samples = {"death": 3, "suspend": 5}.get(action, 4)
+    if case == "bind-demo":
+        samples += 2
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
         raise ValueError("window ownership")
     if record["case"] != case or record["action"] != (

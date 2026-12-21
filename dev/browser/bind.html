@@ -188,7 +188,7 @@ async function open(hold = false) {
     if (slot.testPeer) {
         // The fixed image blocks load until the host has sampled hello.
         const barrier = ['bind-child-hello', 'bind-child-load'].includes(scenario)
-            ? '<img src="/barrier">' : '';
+            ? '<img crossorigin="anonymous" src="/barrier">' : '';
         frame.srcdoc = '<body>' + barrier + '<script>(' + testPeer + ')('
             + JSON.stringify(scenario) + ')<\/script>';
     }

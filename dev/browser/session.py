@@ -1,5 +1,6 @@
 """Disposable session supervisor. Only run via trial.py."""
 
+import base64
 import ctypes
 import hashlib
 import http.server
@@ -111,6 +112,16 @@ engine = json.loads(read())
 require(engine[3:] == [True, False, False], engine)
 verify(client)
 write("go")
+if case == "bind-demo":
+    for number, action in enumerate(("reload", "retire"), start=1):
+        line = read()
+        require(line.startswith("title "), "missing demo frame")
+        verify(client)
+        print("STATE", line[6:])
+        image = Path(f"/tmp/demo-{number}.png").read_bytes()
+        require(0 < len(image) < 2 << 20, "invalid capture size")
+        print("PNG", base64.b64encode(image).decode("ascii"))
+        write(action)
 require(pending.wait(18), ("pending request absent", hits))
 verify(client)
 title = read()
