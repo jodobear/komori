@@ -18,6 +18,13 @@ Run GUI trials on a disposable KWin virtual display. Give each run its own HOME,
 
 Test application quit, window close and SIGINT separately with work pending. Repeat stop during shutdown. Cancel outstanding work once, discard queued actions and preserve the first shutdown deadline and any earlier work deadline. Require observed authority removal, no late delivery, normal exit and independent confirmation that every child was reaped. An EOF alone proves nothing. Fail on timeout, watchdog intervention, forced cleanup or any unreaped process. Record the tested binaries, display, exit status and cleanup on every run.
 
+## Isolated development
+
+Use [measured Kehto parity](CONTAINMENT.md#development-decision) as the
+minimum for each comparable behavior. Continue unrelated work when a stronger
+claim lacks evidence. Record limitations beside results. Product qualification
+below remains separate from permission to run controlled experiments.
+
 ## Product cases
 
 See [local drivers and gaps](VERIFICATION.md). No row below establishes product support.
@@ -47,7 +54,7 @@ Review expectation changes independently. Keep regression inputs after fixes.
 
 ## Selected desktop stack
 
-Use WebKitGTK 6 on GTK4. Start with Relm4 for trusted native controls. Keep a single execution adapter. The isolated comparison informed engine selection only. No release qualification, production containment, real grants or unchanged third-party app followed from the lab.
+Use WebKitGTK 6 on GTK4. Start with Relm4 for trusted native controls. Keep a single execution adapter. The isolated comparison informed engine selection only. One unchanged third-party build reached [canvas initialization](VERIFICATION.md#compatibility-comparison) in isolation. Production containment, grants in the browser and release qualification remain open.
 
 Recheck the actual engine build, effective settings, package update path and resource limits on Debian/KDE Wayland. Keep software rendering and optimized runs distinct. Measure first usable interaction, reload, idle CPU, process-tree memory and shutdown on matched inputs. Count every descendant. Do not substitute a title update for visible paint or real keyboard input.
 

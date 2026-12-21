@@ -105,7 +105,7 @@ still apply. The [launch audit](CONTAINMENT.md) records requirements, positive
 controls, model assumptions and gaps. Preserve the original unguarded trials
 as independent counterexamples to sampling.
 
-After prevention and lifecycle checks pass, compare the same signed build
+Under the [development decision](CONTAINMENT.md#development-decision), compare the same signed build in isolation
 with Paja memory mode on shared visible behavior. Opening HTML in Paja alone
 cannot establish signed identity equivalence. Qualify optional shell and
 each requested operation separately.

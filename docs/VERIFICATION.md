@@ -3,11 +3,105 @@
 ## What runs
 
 - U2. [Admission](../src/admission.rs) checks a signed manifest up to 64 KiB and exact UTF-8 HTML up to 4 MiB. [Sessions](../src/sessions.rs) owns up to eight verified documents. Each approval covers one native kind-0 scope, one live read at a time and eight input attempts across that grant. Missing authority denies access. [Public tests](../tests/sessions.rs) exercise repeated retirement, stale prompts, held work and cancellation across deadlines. No document can call the trusted API.
-- U3. [Transport and nested-context trials](../dev/browser/README.md) use a fixed private probe. The unguarded transient child disappeared before the parent sampled it on WebKitGTK 2.54.3. The [C5 experiment](CONTAINMENT.md#c5-decision) paired five guarded refusals with five observed child windows in unlocked controls. The [C6 trials](../dev/browser/README.md#binding-and-process-ownership) exercise real transfers and a separate Rust test owner. The [C7 lab](CONTAINMENT.md#c7-decision) adds observed child revocation, staged release and a separate rendered demo. The [C8 trial](CONTAINMENT.md#c8-decision) combines native reload with a per-window read witness. [Coverage limits](CONTAINMENT.md#c6-decision) still exclude production launch, renderer resource bounds, arbitrary-content containment and product-owned helper reaping.
-- U4. The [native inspector](../desktop/) accepts local paths or requests both files through the desktop portal. The [private picker trial](../dev/picker.py) drives the real inspector through a scripted portal and checks file opens, reported identity and request closure. Test the installed KDE chooser separately. The six-entry decision history excludes payloads. No privileged session exists. External verification of keyboard routing, readable layout at scale and cancellation under load remains open.
-- U5. The pinned napplet/web showcase includes direct hash releases of Freeze Frame Response, Stick Brawl and Poly Dogfight. Original signed pairs passed offline inspection. Keep browser execution and Paja runtime-pointer memory mode comparison open. Never rebuild or resign a compatibility input.
-- U6. [Isolated relay checks](../dev/relay/) exercise a local WebSocket subscription, scoped results, dropped inserts at EOSE, cancellation after sibling progress and driver shutdown. The client and witness use the same process. No web relay API or permission to contact a public destination follows.
-- U7. The [isolated desktop check](../dev/desktop.py) observes the installed inspector. Mapping a focused window does not establish paint or interaction. Full launch, resource and release qualification require a contained application.
+- U3. The [child trials](CONTAINMENT.md#c5-decision) paired five guarded refusals with five observed child windows. An unguarded transient child disappeared before the parent sampled it. [Parser and staged trials](../dev/browser/README.md#offline-author-trial) observed the same module look up the unavailable `napplet.storage` property before DOMContentLoaded and after load respectively. Only the parser trials connect the verified build to Rust Sessions. The post-load check cannot prevent earlier execution.
+- U4. The [inspector](../desktop/) and [scripted portal](../dev/picker.py) exercised Open, Reload, Escape and Quit at 1× and 2× on virtual KWin. Each scale passed 28 checks including identity, refusal, focus, failed reload and cancellation. With [single-CPU contention](../desktop/README.md#offline-picker-trial), Escape closed the matching request and a late reply left the new choice intact. See the [installed chooser observations](#installed-chooser) for file monitoring limits.
+- U5. Original signed Freeze Frame Response, Stick Brawl and Poly Dogfight pairs passed offline inspection. One reached [canvas initialization](#compatibility-comparison). [Shell readiness](TESTING.md#kehto-reference) uses the pinned prelude and transport with real Node ports and a simulated window.
+- U6. [Isolated relay checks](../dev/relay/) exercise scoped results, a dropped insert at EOSE, explicit cancellation after sibling delivery and driver shutdown. The client and wire witness share a process. No web relay API or permission to contact a public destination follows.
+- U7. [Installed inspector measurements](#installed-inspector) cover read-only use. Product launch, resource and release qualification remain open.
+
+### Isolated execution limits
+
+On WebKitGTK 2.54.3 GTK verified the signed build before launch. The native
+handoff triggered a fresh unanswered Rust decision in each generation.
+The [retry case](../dev/browser/README.md#offline-author-trial) refused
+a changed byte, cleared the preview and identity, then reopened the
+original in the same window. Expiry and replacement rejected stale decisions.
+During [renderer death and suspension](../dev/browser/README.md#offline-author-trial)
+two WebKit views shared one Rust Sessions owner. After retiring the affected
+document, the host observed a new navigation attempt from the surviving view,
+blocked it and rejected that view's original prompt. Global shutdown revoked
+a fresh pending prompt. Both renderer helpers exited and no session remained.
+The [replacement trial](../dev/browser/README.md#binding-and-process-ownership)
+separately checks a sibling port round trip. The interruption trials cover a
+fixed parent and a pending decision. No service request or grant ran.
+
+Some runs during concurrent builds missed the three-second preview paint
+deadline after the host opened the session. The cause remains open in
+[#36](https://github.com/jodobear/koodu/issues/36). A successful replay
+cannot establish reliable first paint under load.
+
+[Storage trials](../dev/browser/README.md#storage-across-restart) recovered
+HTTP-only cookies and localStorage in a persistent control. Two ephemeral
+launches started empty. Navigation refusal, one blocked fetch destination
+and [external cgroup limits](../dev/browser/README.md#whole-process-limits)
+cover specific effects. They leave general external I/O, exhaustion, other
+stores, indefinite suspension and product-owned cleanup open.
+
+### Compatibility comparison
+
+The MIT-licensed napplet/web tree at `f9e9af50227a140ae3982ec78283805796fd089a`
+supplied Freeze Frame Response. Preserve the original signed manifest with event ID
+`3e45de6048a3ca8b6ebe068ef084cb7a33c05657370d7c50522d64a02ee62480`
+and HTML SHA-256 `b5633add0b6e43317322ebcc40b452159d3d40b16f9879b4ea28701f9b541e5b`.
+No rebuilding or re-signing.
+
+In private WebKitGTK trials, compare Koodu's no-domain handoff with Paja
+0.42.2 runtime-pointer memory mode, Open file. The local reference used
+locked esbuild inputs from the Kehto pin, storage and config disabled.
+Koodu verified the signed pair. Paja assigned an unsigned local identity.
+Both transferred one port, exposed neither optional domain and reached
+canvas tabindex 0 at DOMContentLoaded. Only Paja exposed shell.
+The observer hashed the live module text as
+`f58bd35ad88de43bf32af44ced51f1510aecf392cbb5e44681d4137db29f474c`.
+Without a UTF-8 response header the lab decoded the wrapper as Windows-1252,
+changing the module digest. [The parent](../dev/browser/bind.html) now
+checks the encoding before assigning content. This single comparison
+excludes interaction, later animation, general compatibility and upstream
+distribution equivalence.
+
+In two further isolated Paja runs, a test observer watched both ends of
+the transferred port. One run kept the bootstrap's single `shell.ready`.
+The other sent a duplicate on the same port. Each received one `shell.init`
+before a FIFO marker. The ready promise returned a frozen environment with
+shell and without storage or config. This observation covers Paja's memory
+mode only. Koodu exposed no shell or relay domain.
+
+### Installed chooser
+
+In a separate local trial, the installed KDE portal 6.3.5 and XDG desktop
+portal 1.20.3 ran on a private bus under virtual KWin. At both 1× and 2×,
+Escape cancelled each chooser step and focus returned to the inspector.
+Selecting the signed pair and reloading it showed the expected identity.
+These runs used temporary local files without a document portal mount.
+
+The file watcher also saw opens before both choices were complete.
+A portal-only control without Koodu reproduced an extra manifest open
+when the dialog reopened. Inotify can merge repeated events and supplies
+no caller PID. Keep the scripted portal check for exact file-open order.
+The installed chooser trial cannot attribute individual reads to Koodu.
+
+### Installed inspector
+
+Debian 13 amd64, virtual KWin 6.3.6, software rendering, 1×. One warmup
+per installed build followed by three pairs in alternating order. All eight
+runs passed. Both builds used the inspector source and lockfiles at
+`00cd50f`. The optimized build used Cargo's `--release` profile.
+Medians include observer costs. Samples appear in run order per build.
+
+| Observation | Unoptimized samples | Median | Optimized samples | Median |
+|---|---|---:|---|---:|
+| First Wayland presentation, ms | 574.2, 783.4, 846.9 | 783.4 | 651.2, 731.4, 738.4 | 731.4 |
+| Verified identity, focus and Reload available, ms | 658.6, 889.6, 977.9 | 889.6 | 725.4, 831.4, 833.9 | 831.4 |
+| Ctrl+R through verified replacement and presentation, ms | 82.0, 99.2, 110.6 | 99.2 | 78.4, 37.6, 36.7 | 37.6 |
+| Peak sampled process tree RSS, KiB | 196112, 195496, 195716 | 195716 | 194788, 194432, 192464 | 194432 |
+| Ctrl+Q through exit, ms | 15.72, 15.41, 15.47 | 15.47 | 15.69, 15.56, 31.57 | 15.69 |
+
+Both builds recorded zero CPU ticks at 100 Hz over about 2.08 idle seconds.
+Each run sampled the process tree 23 times. Sampling can miss short-lived
+children. Startup excludes KWin. Reload used the same HTML with a different
+signed manifest declaring optional shell. Presentation feedback cannot
+identify pixels. These samples cannot establish a stable speedup or napplet
+execution cost.
 
 ## Local gate
 
@@ -166,14 +260,14 @@ the original unguarded browser counterexample.
 ## Remaining application sequence
 
 1. Keep verified builds and single-use prompts in Rust. Drive the host clock independently of the renderer and measure cancellation latency with actual pending work.
-2. Follow the [C8 decision](CONTAINMENT.md#remaining-acceptance). Require evidence of
+2. Follow the [development decision](CONTAINMENT.md#development-decision). Require evidence of
    prevention and cleanup before connecting the adapter to the inspector.
    Direct signals retire immediately. Deadlines establish unresponsiveness.
    Keep idle privileges disabled. Acknowledgements cannot renew authority.
-3. Extend the existing GTK4 and Relm4 inspector. Prove keyboard, focus,
-   scaling, reload, exit and restart in the target environment. Then compare
-   a compatible third-party artifact and named Paja mode.
+3. Extend the [virtual KWin checks](../desktop/README.md) to physical input
+   and readable layout. Check file reads per process with the installed
+   chooser. Preserve the [Paja
+   comparison](#compatibility-comparison) when the adapter changes.
 4. Keep controlled relay work separate. Applecider owns verification and store
-   semantics. No SDK change follows from the prompt or port findings. Before
-   adoption, separately observe refusal versus retained data at EOSE and last
-   driver cleanup. Follow [paired replay](TESTING.md#sdk-replay).
+   semantics. Preserve the [drop, sibling and driver checks](../dev/relay/)
+   across SDK changes. Follow [paired replay](TESTING.md#sdk-replay).
