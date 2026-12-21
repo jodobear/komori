@@ -169,11 +169,13 @@ def check_bounds(window, rows, expected):
         require(all(type(i) is int for i, _ in samples)
                 and [i for i, _ in samples] == sample_offsets(text), 'missing character sample')
         require(all(fits(rect, box) for _, rect in samples), 'character outside label')
-        if samples:
-            positions = dict(samples)
-            for i, char in enumerate(text):
-                if char == '\n':
-                    require(positions[i - 1][1] < positions[i + 1][1], 'lines out of order')
+        row_bottom = 0
+        for (i, prev), (j, rect) in zip(samples, samples[1:]):
+            row_bottom = max(row_bottom, prev[1] + prev[3])
+            if '\n' not in text[i:j] and prev[1] == rect[1]:
+                require(prev[0] + prev[2] <= rect[0], 'characters out of order')
+            else:
+                require(row_bottom <= rect[1], 'lines out of order')
 
 
 def check_reports(lines, stages):
