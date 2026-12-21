@@ -26,13 +26,17 @@ separately checks a sibling port round trip. The interruption trials cover a
 fixed parent and a pending decision. No service request or grant ran.
 
 Some runs during concurrent builds missed the three-second preview paint
-deadline after the host opened the session. The cause remains open in
-[#36](https://github.com/jodobear/koodu/issues/36). A successful replay
-cannot establish reliable first paint under load.
+deadline after the host opened the session. [#36](https://github.com/jodobear/koodu/issues/36)
+documented a delay in the capture path under load. The [updated observer](../dev/browser/README.md#offline-author-trial)
+records when each attempt starts and ends. This distinguishes late capture
+from missing preview content without establishing reliable first paint.
 
 [Storage trials](../dev/browser/README.md#storage-across-restart) recovered
-HTTP-only cookies and localStorage in a persistent control. Two ephemeral
-launches started empty. Navigation refusal, one blocked fetch destination
+HTTP-only cookies, localStorage and the original IndexedDB marker in the
+final persistent session. Both intervening ephemeral sessions started
+empty. Each launch read back its own fresh marker after reopening the
+database. This covers the fixed top-level page on one loopback origin.
+Navigation refusal, one blocked fetch destination
 and [external cgroup limits](../dev/browser/README.md#whole-process-limits)
 cover specific effects. They leave general external I/O, exhaustion, other
 stores, indefinite suspension and product-owned cleanup open.
