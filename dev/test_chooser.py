@@ -59,6 +59,9 @@ class ChooserTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'lines out of order'):
             backwards = [*separate, (3, [9, 22, 8, 8])]
             check_bounds(window, [('A\nBC', box, backwards)], ['A\nBC'])
+        with self.assertRaisesRegex(RuntimeError, 'lines out of order'):
+            tall = [(0, [1, 22, 8, 10]), (1, [9, 22, 8, 8]), (3, [1, 31, 8, 8])]
+            check_bounds(window, [('AB\nC', box, tall)], ['AB\nC'])
         check_bounds(window, [title, ('ID  abc', box, ends)], expected)
         for label, samples in [
             ([1, 22, 760, 18], ends), ([1, 22, 100, 619], ends),
