@@ -29,28 +29,36 @@ function instrument(generation) {
       window.MessageChannel = Channel;
       port = this.port1;
       port.addEventListener('message', observe);
-      port.start();
     }
   };
-  const seen = [];
+  const early = [], late = [];
   let shell, pending;
   addEventListener('fixture-entry', () => {
     const mark = label => dispatchEvent(new Event('KOODU_TEST-' + label + '-' + generation));
-    mark('armed');
     shell = window.napplet.shell;
     const names = Reflect.ownKeys(window.napplet);
-    if ('nostr' in window || names.some(name => typeof name !== 'string')) throw Error('unexpected API');
+    const pinned = key => {
+      const desc = Object.getOwnPropertyDescriptor(Document.prototype, key);
+      return typeof desc?.value === 'function' && !desc.writable && !desc.configurable;
+    };
+    const csp = document.head.firstElementChild;
+    if ('nostr' in window || 'RTCPeerConnection' in window || !window.trustedTypes?.defaultPolicy
+        || !pinned('createElement') || !pinned('createElementNS')
+        || csp.httpEquiv !== 'Content-Security-Policy' || !csp.content.includes("connect-src 'none'")
+        || !csp.content.includes("require-trusted-types-for 'script'")
+        || JSON.stringify(names) !== JSON.stringify(shell ? ['shell'] : [])) throw Error('unexpected API or locks');
+    mark('armed');
     mark('first');
     // Delimit automatic traffic before calling any shell method.
     port.postMessage({ fixture: 'entry', names });
     if (shell) {
-      shell.onReady(env => seen.push(env));
+      shell.onReady(env => early.push(env));
       pending = shell.ready();
     }
     let resolved = false;
     pending?.then(() => { resolved = true; });
     queueMicrotask(() => {
-      if (resolved || seen.length) throw Error('early readiness');
+      if (resolved || early.length) throw Error('early readiness');
       port.postMessage({ fixture: 'waiting' });
       if (!shell) port.postMessage({ type: 'shell.ready' });
       port.postMessage({ type: 'shell.ready' });
@@ -67,13 +75,14 @@ function instrument(generation) {
     event.stopImmediatePropagation();
     if (shell) {
       const env = await pending;
-      shell.onReady(value => seen.push(value));
-      if (seen.length !== 2 || seen.some(value => value !== env) || await shell.ready() !== env
+      if (early.length !== 1 || early[0] !== env) throw Error('bad early callback');
+      shell.onReady(value => late.push(value));
+      if (late.length !== 1 || late[0] !== env || await shell.ready() !== env
           || ![env, env.capabilities, env.capabilities.domains, shell.services].every(Object.isFrozen)
           || !shell.supports('shell') || shell.supports('relay') || shell.services.length
           || JSON.stringify(env.capabilities.domains) !== '["shell"]') throw Error('bad environment');
     }
-    port.postMessage({ fixture: 'done', replies, callbacks: seen.length });
+    port.postMessage({ fixture: 'done', replies, early: early.length, late: late.length });
   }
 }
 

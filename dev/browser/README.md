@@ -146,10 +146,13 @@ channel inside the fixed child. It leaves Kehto's prelude intact. The
 Across three successive frames offer shell, omit it, then offer it again.
 Require one opaque-origin hello with one port per frame. Count automatic
 ready messages before any shell method call. Expect one, zero and one.
-Hold initialization until the early callback is registered. Send extra
+Check CSP, Trusted Types, locked factories and globals before marking the
+frame armed. Only the bootstrap starts its port. Require initialization on
+the first ready when offered. Hold delivery until the early callback is
+registered and check the count before any duplicate. Send extra
 ready messages over the actual port until each frame has sent two.
 A marker on that same port bounds the reply observation. Require one, zero
-and one initialization at both ends, matching early and late callbacks,
+and one initialization at both ends, one matching callback per registration,
 frozen environment and zero service calls. Reuse the window ID and replay
 the retired callback. Require no stale dispatch, explicit port closure,
 empty registries, frame removal, native wrapper release and helper cleanup.

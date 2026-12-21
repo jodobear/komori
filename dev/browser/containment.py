@@ -17,7 +17,7 @@ _TRIALS = {
     "stage-hint": [_record("no-hint-lock", first=0)],
     "guard-shell": [
         dict(generation=i, hello=1, first=1, wire=2, ready=2, auto=n, sent=n, init=n,
-             waiting=True, callbacks=2 * n,
+             waiting=True, early=n, late=n,
              drained=True, closed=1, revoked=1, contexts=0, removed=True)
         for i, n in enumerate((1, 0, 1), 1)
     ],

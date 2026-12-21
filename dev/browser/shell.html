@@ -69,9 +69,9 @@ async function run() {
         const held = [];
         port.postMessage = (...args) => {
             if (!same(args[0], init) || args.length !== 1) fail('unexpected reply');
+            if (current.ready !== 1 || current.waiting) fail('init outside first ready');
             current.sent++;
-            if (current.waiting) send(...args);
-            else held.push(args);
+            held.push(args);
         };
         transport.handleMessage(event);
         check(originRegistry.getPort('A') === port && typeof port.onmessage === 'function', 'unbound');
@@ -94,6 +94,7 @@ async function run() {
                 row.auto = row.wire;
             } else if (data?.fixture === 'waiting') {
                 check(row.first === 1 && !row.waiting, 'missing entry');
+                check(held.length === domains.length, 'wrong init count before duplicate');
                 row.waiting = true;
                 for (const args of held) send(...args);
             } else if (data?.fixture === 'drain') {
@@ -104,7 +105,8 @@ async function run() {
             } else if (data?.fixture === 'done') {
                 check(row.drained && same(data.replies, domains.length ? [init] : []), 'bad init');
                 row.init = data.replies.length;
-                row.callbacks = data.callbacks;
+                row.early = data.early;
+                row.late = data.late;
                 active.done();
             } else fail('unexpected port message');
         });
