@@ -35,6 +35,49 @@ def wait_for(predicate, label):
         time.sleep(.01)
 
 
+def keyboard(owner):
+    # Bind only the disposable compositor already authenticated by kwin.verify.
+    import socket
+    peer = socket.socket(socket.AF_UNIX)
+    peer.settimeout(2)
+    peer.connect('/run/test/koodu-test')
+    require(struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0] == owner,
+            'wrong keyboard peer')
+    def words(*values):
+        return struct.pack(f'={len(values)}I', *values)
+    def string(text):
+        buf = text.encode() + b'\0'
+        return words(len(buf)) + buf + bytes(-len(buf) % 4)
+    def send(obj, op, args):
+        peer.sendall(words(obj, (8 + len(args)) << 16 | op) + args)
+    def events():
+        send(1, 0, words(3))  # wl_display.sync
+        while True:
+            obj, header = struct.unpack('=II', peer.recv(8, socket.MSG_WAITALL))
+            size, op = header >> 16, header & 65535
+            require(8 <= size <= 4096, 'bad Wayland event size')
+            payload = peer.recv(size - 8, socket.MSG_WAITALL) if size > 8 else b''
+            require(len(payload) == size - 8 and (obj, op) != (1, 0), 'failed Wayland request')
+            if (obj, op) == (3, 0):
+                return
+            yield obj, op, payload
+    send(1, 1, words(2))  # wl_display.get_registry
+    interface = 'org_kde_kwin_fake_input'
+    [name] = [struct.unpack_from('=I', data)[0] for obj, op, data in events()
+              if (obj, op) == (2, 0) and data[4:-4] == string(interface)
+              and struct.unpack('=I', data[-4:])[0] >= 4]
+    send(2, 0, words(name) + string(interface) + words(4, 4))
+    send(4, 0, string('Koodu picker test') + string('Check inspector keyboard shortcuts'))
+    def press(name):
+        keys = {'open': (29, 24), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16)}[name]
+        for code in keys:
+            send(4, 10, words(code, 1))
+        for code in reversed(keys):
+            send(4, 10, words(code, 0))
+        print('KEY', name, flush=True)
+    return press
+
+
 def observe():
     sys.path.insert(0, '/lab')
     from kwin import bus, focus, owner, verify
@@ -99,6 +142,8 @@ def observe():
     else:
         require(SERVICE not in bus.list_names(), 'unexpected portal')
     start = set(bus.list_names())
+    if mode in ('keyboard', 'keyboard-2x'):
+        os.environ['WAYLAND_DEBUG'] = 'client'
     app = subprocess.Popen(['./koodu', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
 
     def mapped():
@@ -131,6 +176,8 @@ def observe():
 
     quit_at = None
 
+    press = keyboard(owner) if mode in ('keyboard', 'keyboard-2x') else None
+
     def send(name, expect_disabled=False):
         nonlocal quit_at
         guard()
@@ -144,6 +191,10 @@ def observe():
         if name == 'quit':
             require(quit_at is None, 'duplicate quit')
             quit_at = time.monotonic()
+        if press:
+            guard()
+            press(name)
+            return
         actions.Activate(name, dbus.Array([], signature='v'), dbus.Dictionary({}, signature='sv'), timeout=2)
         print('ACTION', name, flush=True)
 
@@ -349,11 +400,33 @@ def exercise(send, check, events, paths, pending, closed, guard, bus, app, pid_f
     require(closed == [retired, final], ('wrong shutdown Close', closed))
 
 
+def verify_keyboard(trace, scale):
+    import re
+    # Compare actual events at the GTK client with the fixed picker workflow.
+    expected = []
+    for key in [24] * 4 + [19] * 4 + [24, 24, 1, 24, 19, 19, 24, 16]:
+        if key == 1:
+            expected.extend([(1, 1), (1, 0)])
+        else:
+            expected.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
+    keys = re.findall(r'wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)', trace)
+    require([(int(code), int(state)) for code, state in keys] == expected, 'wrong GTK key sequence')
+    require('org_kde_kwin_fake_input' not in trace, 'input protocol visible to inspector')
+    require(re.findall(r'wl_output#\d+\.scale\((\d+)\)', trace) == [str(scale)], 'wrong output scale')
+    require(re.findall(r'wp_fractional_scale_v1#\d+\.preferred_scale\((\d+)\)', trace)
+            == [str(scale * 120)], 'wrong surface scale')
+    require('set_window_geometry(0, 0, 760, 640)' in trace, 'wrong logical window')
+    dimensions = f'0, {760 * scale}, {640 * scale}, {3040 * scale}, 0)'
+    require(re.search(r'create_buffer\(new id wl_buffer#\d+, ' + re.escape(dimensions), trace),
+            'missing scaled GTK buffer')
+    require(re.search(r'wp_presentation_feedback#\d+\.presented\(', trace), 'missing presentation feedback')
+
+
 def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ('pair', 'empty-cancel', 'no-portal', 'lost-portal'):
+    for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
     args = parser.parse_args()
     mode = args.mode or 'open'
@@ -370,6 +443,31 @@ def launch():
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
              *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
     cmd = command(dest, keep, paths, mode)
+    if mode in ('keyboard', 'keyboard-2x'):
+        scale = 2 if mode == 'keyboard-2x' else 1
+        # Only the observer gets KWin's emulated input protocol. This entry,
+        # menu and output configuration exist only inside the disposable bwrap.
+        entry = b"""[Desktop Entry]
+Name=Koodu keyboard trial
+Type=Application
+Exec=/lab/observer
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
+"""
+        keep('org.koodu.Observer.desktop', entry)
+        keep('applications.menu', b'<Menu><Name>Applications</Name><AppDir>/home/lab/.local/share/applications</AppDir><Include><All/></Include></Menu>')
+        keep('kwinoutputconfig.json', json.dumps([
+            dict(name='outputs', data=[dict(connectorName='Virtual-1', scale=scale)]),
+            dict(name='setups', data=[dict(outputs=[dict(outputIndex=0, enabled=True, priority=0, position=dict(x=0, y=0))])]),
+        ]).encode())
+        index = cmd.index('/usr/bin/dbus-run-session')
+        cmd[index:index] = ['--ro-bind', str(dest / 'applications.menu'), '/etc/xdg/menus/applications.menu',
+                            '--ro-bind', str(dest / 'kwinoutputconfig.json'), '/etc/xdg/kwinoutputconfig.json',
+                            '--ro-bind', str(Path('/usr/bin/python3').resolve()), '/lab/observer',
+                            '--ro-bind', str(dest / 'org.koodu.Observer.desktop'),
+                            '/home/lab/.local/share/applications/org.koodu.Observer.desktop']
+        cmd[-1] = '/lab/observer -IB /lab/session.py'
+        cmd[cmd.index('--virtual') + 1:cmd.index('--virtual') + 1] = ['--scale', str(scale)]
+        paths += [dest / 'applications.menu', dest / 'kwinoutputconfig.json', dest / 'org.koodu.Observer.desktop', Path('/usr/bin/python3').resolve()]
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
@@ -400,6 +498,8 @@ def launch():
     elif mode == 'lost-portal':
         expected = ['pair', 'before disconnect', 'lost-portal']
     require(stages == expected, ('incomplete run', stages))
+    if mode in ('keyboard', 'keyboard-2x'):
+        verify_keyboard(result.stderr.decode(), scale)
     print('PASS', mode)
 
 

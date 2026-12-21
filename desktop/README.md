@@ -69,6 +69,8 @@ python3 -B dev/picker.py "$binary" --empty-cancel
 python3 -B dev/picker.py "$binary" --pair
 python3 -B dev/picker.py "$binary" --no-portal
 python3 -B dev/picker.py "$binary" --lost-portal
+python3 -B dev/picker.py "$binary" --keyboard
+python3 -B dev/picker.py "$binary" --keyboard-2x
 ```
 
 The first two runs launch without paths. Each uses real GTK actions with
@@ -77,11 +79,15 @@ empty URI list on cancellation in the first run and no fields in the second.
 Require both. Check missing and replaced identity, rejected multi-file and
 nonlocal answers, a late HTML reply after cancellation, changed and restored
 HTML on reload, and quit while choosing. Require the correct portal Close on
-cancel and quit. The other runs start with both paths, then check initial
+cancel and quit. The pair and portal failure runs start with both paths, then check initial
 inspection, an absent portal and loss of the portal name while choosing.
 
 Each run prints a private evidence directory with input hashes, stdout
 and stderr. KWin checks focus and owner. AT-SPI exposes reported text.
-Inotify watches private copies. This does not test the installed portal UI,
-keyboard routing, actual paint, subscription memory reclamation or document
-execution. Keep the separate desktop shutdown trials.
+Inotify watches private copies. The keyboard runs repeat the full picker
+sequence at 1× and 2× on virtual KWin. Only the isolated observer receives
+KWin's emulated input interface. Check the inspector's Wayland trace for
+Ctrl+O, Ctrl+R, Escape and Ctrl+Q, logical geometry, scaled buffers and
+presentation feedback. This excludes physical hardware, pixel readability,
+the installed portal UI, subscription memory reclamation and document execution.
+Keep the separate desktop shutdown trials.
