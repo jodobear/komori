@@ -94,6 +94,14 @@ new identity and optional shell declaration. These intervals start at
 emulated input. Keep the scripted portal for exact reply order. Document
 portal mounts, physical input and pixel readability remain unverified.
 
+At each scale the scripted keyboard trial checked eight current reports.
+AT-SPI placed the status, policy, identity or refusal and declarations
+inside the 760×640 logical window without overlapping labels. A control
+that moved the report below the window passed the text checks and failed
+the [bounds check](../desktop/README.md#offline-picker-trial). Only ASCII
+labels have character samples. GTK placed the first character after the
+policy's newline on the preceding line in the accessibility response.
+
 ### Installed inspector
 
 Debian 13 amd64, virtual KWin 6.3.6, software rendering, 1×. One warmup

@@ -98,6 +98,16 @@ cover a pending chooser. They do not exercise a blocked filesystem read.
 
 Each run prints a private evidence directory with input hashes, stdout
 and stderr. KWin checks focus and owner. AT-SPI exposes reported text.
+For each settled build or refusal, `BOUNDS` records the current status,
+policy, identity or reason, and any declarations before the history section.
+Require nonoverlapping label rectangles inside the 760×640 logical window.
+For ASCII labels, check both ends of each line and the start of each
+field value. Samples must fit the label in reading order without overlap.
+Each new line must start below the previous line's end.
+For other labels, check exact text and label
+bounds only. GTK reported wrong character positions after middle dots.
+These checks cannot establish paint, contrast or visibility through a scroll clip.
+
 Inotify watches private copies. The keyboard runs repeat the full picker
 sequence at 1× and 2× on virtual KWin. Only the isolated observer receives
 KWin's emulated input interface. Check the inspector's Wayland trace for

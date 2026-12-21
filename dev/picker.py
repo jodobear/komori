@@ -98,6 +98,97 @@ def current_labels(labels):
     return text[:text.index('Recent decisions · newest first')]
 
 
+def sample_offsets(text):
+    # GTK returned first-line coordinates for the next line after two middle dots.
+    if not text.isascii():
+        return []
+    offsets = []
+    start = 0
+    for line in text.split('\n'):
+        # The fixtures separate each field name and its value with padding.
+        value = line.partition('  ')[2].lstrip()
+        offsets.extend([start, start + len(line) - 1])
+        if value:
+            offsets.append(start + len(line) - len(value))
+        start += len(line) + 1
+    return sorted(set(offsets))
+
+
+def check_bounds(window, rows, expected):
+    def fits(box, outer):
+        x, y, w, h = box
+        left, top, width, height = outer
+        return (all(type(n) is int for n in box) and w > 0 and h > 0 and x >= left and y >= top
+                and x + w <= left + width and y + h <= top + height)
+
+    require(window == [0, 0, 760, 640], 'unexpected inspector bounds')
+    require([text for text, _, _ in rows] == expected, 'wrong current report')
+    bottom = 0
+    for text, box, samples in rows:
+        require(fits(box, window), 'report label outside window')
+        require(box[1] >= bottom, 'overlapping report labels')
+        bottom = box[1] + box[3]
+        require(all(type(i) is int for i, _ in samples)
+                and [i for i, _ in samples] == sample_offsets(text), 'missing character sample')
+        require(all(fits(rect, box) for _, rect in samples), 'character outside label')
+        row_bottom = 0
+        for (i, prev), (j, rect) in zip(samples, samples[1:]):
+            row_bottom = max(row_bottom, prev[1] + prev[3])
+            if '\n' not in text[i:j] and prev[1] == rect[1]:
+                require(prev[0] + prev[2] <= rect[0], 'characters out of order')
+            else:
+                require(row_bottom <= rect[1], 'lines out of order')
+
+
+def check_reports(lines, stages):
+    reports = {'pair', 'verified A', 'required', 'optional', 'required again', 'restored A',
+               'verified B', 'bad B', 'good B', 'reloaded optional'}
+    waiting = None
+    seen = []
+    for line in lines:
+        if line.startswith(b'STATE '):
+            require(waiting is None, 'missing report bounds')
+            stage, record = line[6:].split(b' [', 1)
+            if stage.decode() in reports:
+                _, labels = json.loads(b'[' + record)
+                text = current_labels(labels)
+                start, = [i for i, label in enumerate(text)
+                          if label in ('Verified build', 'Missing required domains', 'Build refused')]
+                waiting = (stage.decode(), [label for label in text[start:] if label])
+        elif line.startswith(b'BOUNDS '):
+            stage, window, rows = json.loads(line[7:])
+            require(waiting and waiting[0] == stage, 'unexpected report bounds')
+            check_bounds(window, rows, waiting[1])
+            seen.append(stage)
+            waiting = None
+    require(waiting is None and seen == [s for s in stages if s in reports], 'missing report bounds')
+
+
+def report_bounds(stage, nodes, expected):
+    import dbus
+
+    def bounds(node):
+        component = dbus.Interface(node, 'org.a11y.atspi.Component')
+        return list(map(int, component.GetExtents(dbus.UInt32(1), timeout=2)))
+
+    window, = [node for role, _, node in nodes if role == 'window']
+    rows = []
+    for role, text, node in nodes:
+        if role != 'label' or not text:
+            continue
+        if text == 'Recent decisions · newest first':
+            break
+        if not rows and text != expected[0]:
+            continue
+        api = dbus.Interface(node, 'org.a11y.atspi.Text')
+        samples = [(i, list(map(int, api.GetCharacterExtents(i, dbus.UInt32(1), timeout=2))))
+                   for i in sample_offsets(text)]
+        rows.append((text, bounds(node), samples))
+    size = bounds(window)
+    check_bounds(size, rows, expected)
+    print('BOUNDS', json.dumps([stage, size, rows]), flush=True)
+
+
 def check_prompt(stage, title):
     expected = {
         'choose manifest': 'Choose the signed manifest (1 of 2)',
@@ -269,7 +360,7 @@ def observe():
                 obj = dbus.Interface(node, accessible)
                 role = str(obj.GetRoleName(timeout=2))
                 name = str(dbus.Interface(node, dbus.PROPERTIES_IFACE).Get(accessible, 'Name', timeout=2))
-                labels.append((role, name))
+                labels.append((role, name, node))
                 for sender, child in obj.GetChildren(timeout=2):
                     require(sender == address, 'different owner')
                     visit(child)
@@ -291,7 +382,8 @@ def observe():
         wanted = 'Verified build' if expected else verdict
         while True:
             time.sleep(.2)
-            labels = tree()
+            nodes = tree()
+            labels = [(role, name) for role, name, _ in nodes]
             current = current_labels(labels)
             if not wanted or wanted in current or time.monotonic() > deadline:
                 break
@@ -315,6 +407,9 @@ def observe():
             known.update(fields)
             if manifest == expected:
                 wanted_fields = fields
+                tags = {k: v for k, v in event['tags']}
+                identity = (f"Identifier    {tags['d']}\nPublisher     {event['pubkey']}\n"
+                            f"Manifest ID   {event['id']}\nSHA-256       {tags['x']}")
         require({field for field in known if field in joined} == wanted_fields, (stage, 'incorrect identity'))
         outcomes = {'Verified build', 'Build refused', 'Missing required domains'}
         expected_outcomes = [wanted] if wanted in outcomes else []
@@ -329,8 +424,14 @@ def observe():
                 (stage, 'wrong declarations'))
         if wanted:
             require(current.count(wanted) == 1, stage)
-        if verdict == 'Build refused':
-            require('HTML differs' in ' '.join(current), stage)
+        if wanted in outcomes:
+            if verdict == 'Build refused':
+                identity = 'Bytes · HTML differs from the signed hash. Select the exact build.'
+            elif verdict == 'Missing required domains':
+                identity = 'Launch refused. This build requires unavailable domains.'
+            guard()
+            report_bounds(stage, nodes, [wanted, policy, identity, *declarations])
+            guard()
 
     if installed:
         intervals = chooser.exercise(app.pid, servers[0].pid, send, press, check, events, paths)
@@ -659,6 +760,7 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
     elif mode.startswith('pending-'):
         expected = ['idle', 'choose manifest', 'pending HTML']
     require(stages == expected, ('incomplete run', stages))
+    check_reports(result.stdout.splitlines(), expected)
     if mode in KEYBOARD_CASES:
         verify_keyboard(result.stderr.decode(), scale, args.kde_chooser, mode == 'pending-f12')
     if args.cpu_load:
