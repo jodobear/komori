@@ -54,7 +54,7 @@ def check(case, observed, lines):
         if not isinstance(line, str):
             raise ValueError("malformed native frame event")
         if line.startswith("KFRAME marker "):
-            if direct not in live or not pending or line != "KFRAME marker " + pending[0]:
+            if direct not in live or not pending or line != f"KFRAME marker {direct} {pending[0]}":
                 raise ValueError("unexpected containment marker")
             pending.pop(0)
             continue

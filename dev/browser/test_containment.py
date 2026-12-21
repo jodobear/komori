@@ -16,11 +16,11 @@ END = ["KFRAME release 7 10 1"]
 DIRECT = ["KFRAME window 7 11 0"]
 RELEASE = ["KFRAME release 7 11 0"]
 EXTRA = ["KFRAME window 7 12 0", "KFRAME release 7 12 0"]
-ARMED = ["KFRAME marker armed-1", "KFRAME marker first-1"]
-CONTROL = ["KFRAME marker control-1", "KFRAME marker first-1"]
-FAILURE = ["KFRAME marker failed-1"]
-NEXT = ["KFRAME window 7 13 0", "KFRAME marker armed-2",
-        "KFRAME marker first-2", "KFRAME release 7 13 0"]
+ARMED = ["KFRAME marker 11 armed-1", "KFRAME marker 11 first-1"]
+CONTROL = ["KFRAME marker 11 control-1", "KFRAME marker 11 first-1"]
+FAILURE = ["KFRAME marker 11 failed-1"]
+NEXT = ["KFRAME window 7 13 0", "KFRAME marker 13 armed-2",
+        "KFRAME marker 13 first-2", "KFRAME release 7 13 0"]
 
 
 def trace(markers, extra=()):
@@ -80,6 +80,7 @@ class ContainmentTest(unittest.TestCase):
     def test_native_order_and_identity(self):
         valid = trace(CONTROL, EXTRA)
         for lines in (
+            [line.replace("marker 11", "marker 12") for line in valid],
             trace(CONTROL), trace(ARMED, EXTRA), trace(CONTROL[::-1], EXTRA),
             trace(CONTROL[:1] + EXTRA + CONTROL[1:]), trace(CONTROL, EXTRA[::-1]),
             HOST + CONTROL + DIRECT + EXTRA + RELEASE + END,

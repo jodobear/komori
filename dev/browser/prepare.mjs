@@ -12,7 +12,7 @@ assert.equal(raw.trim(), '<!doctype html><title>Probe</title><script>' + author 
 // This lab never leaves a parser-executable author script after the prelude.
 // Release the single known script only after this realm passes its checks.
 function start(generation, control, mode, source) {
-  const mark = label => console.log('KOODU_TEST ' + label + '-' + generation);
+  const mark = label => dispatchEvent(new Event('KOODU_TEST-' + label + '-' + generation));
   const report = verdict => parent.postMessage({ generation, verdict }, '*');
   const pinned = key => {
     const desc = Object.getOwnPropertyDescriptor(Document.prototype, key);
@@ -30,7 +30,7 @@ function start(generation, control, mode, source) {
   }
   mark(control ? 'control' : 'armed');
   const script = document.createElement('script');
-  script.textContent = 'console.log("KOODU_TEST first-' + generation + '");' + source;
+  script.textContent = 'dispatchEvent(new Event("KOODU_TEST-first-' + generation + '"));' + source;
   document.head.append(script);
 
   addEventListener('DOMContentLoaded', () => {
