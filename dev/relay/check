@@ -41,3 +41,4 @@ test "$(grep -Fxc 'pool driver joined' "$tmp/log")" = 1
 test "$(grep -c '^host delivered ' "$tmp/log")" = 2
 test "$(grep -Fxc 'host revoked on loss' "$tmp/log")" = 1
 test "$(grep -Fxc 'peer observed CLOSE after cancellation hook' "$tmp/log")" = 1
+test "$(grep -Fxc 'host cancelled live read after sibling delivery' "$tmp/log")" = 1

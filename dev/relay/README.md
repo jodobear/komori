@@ -43,6 +43,9 @@ document. Check every requested destination against the active read scope
 before SDK work. After the signed reply require the exact event ID and
 source through Sessions::commit, deliver and profile. A reported drop must
 retire the grant without exposing a result. Keep one silent read open
-while a sibling delivers. Revoke the silent grant through Sessions, require
+while a sibling delivers. Require the silent operation to remain live at
+its original source after delivery. Deny it before the five-second host
+timeout and check the hook on both sides of denial. An early timeout
+also fires the hook and cannot count as explicit cancellation. Require
 the registered hook to cancel the SDK read and observe CLOSE. Require no
 retired profile, no surviving document and no ambient approval.

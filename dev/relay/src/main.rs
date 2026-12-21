@@ -281,6 +281,7 @@ async fn cancellation(
     let (cancel, cancelled) = oneshot::channel();
     let revoked = std::rc::Rc::new(std::cell::Cell::new(false));
     let witness = revoked.clone();
+    let started = std::time::Instant::now();
     let op = host
         .begin_with_cancel(&grant, move || {
             witness.set(true);
@@ -296,7 +297,13 @@ async fn cancellation(
         async {
             requested.await.unwrap();
             let sibling = finite(host, pool, Case::Allow, denied).await;
+            assert!(!revoked.get(), "silent read ended before sibling delivery");
+            assert_eq!(host.effect(&op).unwrap().source(), format!("ws://{addr}/"));
             host.deny(&port).unwrap();
+            // The same hook also fires on timeout during deny's initial sweep.
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(revoked.get(), "denial missed the live operation");
+            println!("host cancelled live read after sibling delivery");
             sibling
         }
     );
