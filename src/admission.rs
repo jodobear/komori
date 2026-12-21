@@ -26,6 +26,29 @@ pub enum Refusal {
     Required(Vec<String>),
 }
 
+// Domain names remain available through the typed refusal, never its message.
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = match self {
+            Self::ManifestTooLarge => "Manifest exceeds 64 KiB.",
+            Self::ArtifactTooLarge => "HTML exceeds 4 MiB.",
+            Self::Manifest => "Expected a single valid event object.",
+            Self::Encoding => "Expected UTF-8 HTML.",
+            Self::Signature => "Event ID or signature failed verification.",
+            Self::Kind => "Expected a kind 35129 manifest.",
+            Self::Description => "Missing plain-text description.",
+            Self::Identifier => "Expected one nonempty d tag.",
+            Self::Hash => "Expected one lowercase SHA-256 x tag.",
+            Self::Bytes => "HTML differs from the signed hash. Select the exact build.",
+            Self::Declaration => "Malformed domain declaration.",
+            Self::Required(_) => "Required domains unavailable.",
+        };
+        f.write_str(message)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
 /// Immutable verified bytes and signed metadata, independent of the input files.
 /// Render all text as untrusted plain text, never markup.
 pub struct Build {

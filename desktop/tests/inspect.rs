@@ -1,5 +1,29 @@
 //! CLI and native shell must inspect exactly the same immutable input.
 use std::{path::Path, process::Command};
+
+#[test]
+fn help_explains_offline_decisions_without_display_or_inputs() {
+    for flag in ["--help", "-h"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_koodu"))
+            .arg(flag)
+            .env_clear()
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        assert!(output.stderr.is_empty());
+        let text = String::from_utf8(output.stdout).unwrap();
+        for required in [
+            "koodu --inspect MANIFEST HTML",
+            "manifest 64 KiB; HTML 4 MiB",
+            "no domains are available",
+            "Missing output does not mean no requests",
+            "0 verified; 1 refused or unreadable; 2 usage error",
+        ] {
+            assert!(text.contains(required), "missing {required}: {text}");
+        }
+    }
+}
+
 #[test]
 fn inspect_offline_without_a_renderer() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/admission");

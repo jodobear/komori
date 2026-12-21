@@ -22,7 +22,8 @@ request handle tokens. The host requests a modal dialog without a platform
 window handle. The desktop controls its placement. If the portal is missing,
 use `koodu MANIFEST HTML` to start with two local paths.
 
-Use `koodu --inspect MANIFEST HTML` without a display. Exit codes are 0 for
+Use `koodu --help` or `koodu -h` for inputs, limits, refusal recovery and
+exit codes without a display. Use `koodu --inspect MANIFEST HTML` without a display. Exit codes are 0 for
 verified, 1 for refused, 2 for incorrect usage. For GUI trials follow [desktop isolation](../docs/DELIVERY.md#desktop-isolation-and-shutdown).
 
 Choose local regular files. The inspector rejects final symlinks, reads at
