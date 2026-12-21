@@ -112,7 +112,7 @@ engine = json.loads(read())
 require(engine[3:] == [True, False, False], engine)
 verify(client)
 write("go")
-if case == "bind-demo":
+if Path("demo").is_file():
     samples = []
     for number, action in enumerate(("reload", "retire"), start=1):
         line = read()
@@ -226,7 +226,7 @@ print(
         {
             "engine": engine,
             "client": client,
-            **({"gtk_samples": samples} if case == "bind-demo" else {}),
+            **({"gtk_samples": samples} if Path("demo").is_file() else {}),
             "renderer": pid,
             "status": exit_code,
             "adopted": reaped,

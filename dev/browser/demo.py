@@ -47,9 +47,24 @@ def resources(record):
             raise ValueError("invalid GTK sample")
 
 
-def verify(directory, keep):
+def verify(directory, keep, case):
     first = ["policy", "open-1", "bind-1"]
     second = first + ["invalidate-1", "close-1", "remove-1", "open-2", "bind-2"]
+    refused = case.startswith("author-") and case not in ("author-ready", "author-inert")
+    if case.startswith("author-"):
+        first += ["released-1"]
+        second = first + ["invalidate-1", "close-1", "remove-1", "open-2"]
+        if case != "author-missing":
+            second += ["bind-2"]
+        if refused:
+            reason = {"author-frame": "no-frame-lock", "author-hint": "no-hint-lock",
+                      "author-partial": "incomplete-frame-lock", "author-missing": "timeout"}[case]
+            second += [reason, "invalidate-2"]
+            if case != "author-missing":
+                second += ["close-2"]
+            second += ["remove-2", "late-discard", "refused-2"]
+        else:
+            second += ["late-discard", "fresh-delivery", "already-released", "released-2"]
     lines = (directory / "output").read_text().splitlines()
     frames = [line for line in lines if line.startswith(("STATE ", "PNG "))]
     if len(frames) != 4:
@@ -64,6 +79,10 @@ def verify(directory, keep):
                                        input=data, timeout=15).decode()
         labels = ["Conformant napplet fixture", "napplet-web", "No domains", f"Frame {index} bound",
                   "Verified fixture", "SHA-256", "4163", "Close", "Fixture timeline", f"bind-{index}"]
+        if refused and index == 2:
+            labels = ["Frame 2 refused", "napplet-web", "No domains", "Close", "Fixture timeline"]
+            if "Conformant napplet fixture" in text:
+                raise ValueError("retained fixture after refusal")
         if index == 1:
             labels.append("Reload")
         for label in labels:

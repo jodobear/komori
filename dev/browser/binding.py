@@ -42,7 +42,8 @@ _TRIALS = {
     ],
     "bind-demo": _BOUND + _RETIRE + _FRESH + _FINISH,
 }
-CASES = tuple(_TRIALS)
+AUTHOR = tuple("author-" + mode for mode in ("ready", "inert", "missing", "frame", "hint", "partial"))
+CASES = tuple(_TRIALS) + AUTHOR
 _REPLACEMENT = ("bind-stale", "bind-reload", "bind-demo")
 
 

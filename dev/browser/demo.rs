@@ -14,7 +14,16 @@ fn main() -> io::Result<()> {
     if env::args_os().len() != 1
         || env::current_exe()? != Path::new("/lab/demo")
         || fs::read_link(format!("/proc/{parent}/exe"))? != Path::new("/lab/owner")
-        || env::var("CASE").as_deref() != Ok("bind-demo")
+        || !matches!(
+            env::var("CASE").as_deref(),
+            Ok("bind-demo"
+                | "author-ready"
+                | "author-inert"
+                | "author-missing"
+                | "author-frame"
+                | "author-hint"
+                | "author-partial")
+        )
         || env::var("WAYLAND_DISPLAY").as_deref() != Ok("koodu-test")
         || env::var("XDG_RUNTIME_DIR").as_deref() != Ok("/run/test")
         || env::var("GDK_BACKEND").as_deref() != Ok("wayland")
@@ -391,25 +400,28 @@ impl SimpleComponent for Demo {
                 self.view.evaluate(c"globalThis.retireFixture()");
             }
             Action::Title(title) => {
-                if title.len() > 256 || title.chars().any(char::is_control) {
+                if title.len() > 384 || title.chars().any(char::is_control) {
                     std::process::exit(1);
                 }
                 self.history
                     .set_label(&title.replace(['[', ']', '"'], "").replace(',', " · "));
-                let (status, path) = if title.ends_with("\"bind-1\"]") {
-                    self.reload.set_sensitive(true);
-                    ("Frame 1 bound", "/tmp/demo-1.png")
-                } else if title.ends_with("\"bind-2\"]") {
-                    ("Frame 2 bound", "/tmp/demo-2.png")
-                } else {
-                    self.status.set_label(if title.ends_with("\"remove-2\"]") {
-                        "Frame 2 retired"
+                let (status, path) =
+                    if title.ends_with("\"bind-1\"]") || title.ends_with("\"released-1\"]") {
+                        self.reload.set_sensitive(true);
+                        ("Frame 1 bound", "/tmp/demo-1.png")
+                    } else if title.ends_with("\"refused-2\"]") {
+                        ("Frame 2 refused", "/tmp/demo-2.png")
+                    } else if title.ends_with("\"bind-2\"]") || title.ends_with("\"released-2\"]") {
+                        ("Frame 2 bound", "/tmp/demo-2.png")
                     } else {
-                        "Unexpected fixture report"
-                    });
-                    println!("title {title}");
-                    return;
-                };
+                        self.status.set_label(if title.ends_with("\"remove-2\"]") {
+                            "Frame 2 retired"
+                        } else {
+                            "Unexpected fixture report"
+                        });
+                        println!("title {title}");
+                        return;
+                    };
                 self.status.set_label(status);
                 let window = self.root.clone();
                 // Let WebKit present its content and GTK paint the new labels

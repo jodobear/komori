@@ -47,12 +47,22 @@ def exact(a, b):
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
+def program(gate, partial):
+    source = (HERE / "installation.js").read_text() + gate
+    if partial:
+        # One locked original survives despite both lock groups being requested.
+        source = ("Object.defineProperty(Document.prototype, 'createElementNS', "
+                  "{configurable:false, writable:false});\n" + source)
+    return ("(() => {\n" + source.replace("(function ", "return (function ", 1) + "\n})()").encode()
+
+
 def launch(case, disable, saved=None):
     directory = saved or Path(tempfile.mkdtemp(prefix="koodu-browser-"))
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
     bound = case in binding.CASES
     staged = case.startswith("stage-")
+    author = case in binding.AUTHOR
     name = "independent" if case in WEB or bound or staged else "valid"
     if case in ("optional", "changed", "required"):
         name = case
@@ -88,20 +98,34 @@ def launch(case, disable, saved=None):
     if guarded or bound:
         page = "bind.html" if bound else "guarded.html"
         generator = HERE / ("bind.mjs" if bound else "prepare.mjs")
-        if staged:
+        if author:
+            stage = HERE / "stage.mjs"
+            def prepare(mode):
+                return json.loads(sp.check_output(["node", stage, "stage-" + mode], timeout=30))
+            first = prepare("ready")
+            mode = case.removeprefix("author-")
+            second = first if mode in ("ready", "inert") else prepare(mode)
+            if first["moduleText"] != second["moduleText"]:
+                raise ValueError("module changed across reload")
+            plans = json.dumps([first["inert"], second["inert"]]).encode()
+            gate = (HERE / "author.js").read_text().replace("__MODULE__", json.dumps(first["moduleText"]))
+            gate = gate.replace("__TYPE__", json.dumps("text/plain" if mode == "inert" else "module"))
+            for name in ("first.js", "second.js"):
+                keep(name, program(gate, name == "second.js" and mode == "partial"))
+            if not disable:
+                keep("witness.js", (HERE / "witness.js").read_bytes())
+        elif staged:
             generator = HERE / "stage.mjs"
-        plans = sp.check_output(["node", generator, case], timeout=30)
+        if not author:
+            plans = sp.check_output(["node", generator, case], timeout=30)
         if staged:
             parts = json.loads(plans)
             plans = json.dumps([parts["inert"]]).encode()
             gate = (HERE / "stage.js").read_text()
             if gate.count("__MODULE__") != 1:
                 raise ValueError("expected one module slot")
-            if case == "stage-partial":
-                # Simulate one unavailable pin while preserving the other default locks.
-                gate = ("Object.defineProperty(Document.prototype, 'createElementNS', "
-                        "{configurable:false, writable:false});\n" + gate)
-            keep("stage.js", gate.replace("__MODULE__", json.dumps(parts["moduleText"])).encode())
+            gate = gate.replace("__MODULE__", json.dumps(parts["moduleText"]))
+            keep("stage.js", program(gate, case == "stage-partial"))
         keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]
     files.append(directory / "input.html")
@@ -114,9 +138,13 @@ def launch(case, disable, saved=None):
         files.append(path)
     if guarded or bound:
         files.append(directory / "plans.json")
+    if author:
+        files.extend([directory / "first.js", directory / "second.js"])
+        if not disable:
+            files.append(directory / "witness.js")
     if staged:
         files.append(directory / "stage.js")
-    if case == "bind-demo":
+    if case == "bind-demo" or case in binding.AUTHOR:
         keep("demo", demo.build(ROOT))
         if not saved:
             (directory / "demo").chmod(0o700)
@@ -126,13 +154,18 @@ def launch(case, disable, saved=None):
         if not saved:
             (directory / "owner").chmod(0o700)
         files.append(directory / "owner")
-    if case in WEB or ((guarded or bound) and not disable):
+    if case in WEB or (author or ((guarded or bound) and not disable)):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
     args = command(directory, keep, files, case, disable)
+    if author or staged:
+        files.append(HERE / "installation.js")
+    if author:
+        files.extend([HERE / "author.js", HERE / "witness.js", stage,
+                      Path("/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-6.0.so.1")])
     if staged:
         files.append(HERE / "stage.js")
-    if case == "bind-demo":
+    if case == "bind-demo" or case in binding.AUTHOR:
         files += [HERE / "demo.rs", HERE / "demo.py", ROOT / "desktop/Cargo.toml",
                   ROOT / "desktop/Cargo.lock", Path("/usr/bin/tesseract")]
     if guarded or bound:
@@ -181,8 +214,8 @@ def launch(case, disable, saved=None):
     start, end = map(int, (directory / "times").read_text().split())
     if not 0 < start < end or (directory / "status").read_bytes() != b"0":
         raise RuntimeError((directory / "log").read_text()[-1500:])
-    if case == "bind-demo":
-        demo.verify(directory, keep)
+    if case == "bind-demo" or case in binding.AUTHOR:
+        demo.verify(directory, keep, case)
     hashes = {
         n: digest(directory / n)
         for n in ("meta.json", "output", "log", "times", "status")
@@ -248,7 +281,7 @@ def check(case, record):
         raise ValueError("unexpected network or cookie observations")
     action = case.removeprefix("bind-") if bound else case
     samples = {"death": 3, "suspend": 5}.get(action, 4)
-    if case == "bind-demo":
+    if case == "bind-demo" or case in binding.AUTHOR:
         demo.resources(record)
         samples += 2
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
@@ -427,7 +460,7 @@ def challenge(record):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.CASES}
+    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.CASES, "author": binding.AUTHOR}
     parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--verify", type=Path)
