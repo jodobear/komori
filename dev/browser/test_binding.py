@@ -76,7 +76,7 @@ TRIALS = {
         "remove-1 late-discard open-2 bind-2 late-discard fresh-delivery invalidate-2 close-2 remove-2",
         NESTED),
     "bind-clean-release": (
-        "policy open-1 bind-1 load-1 hold-envelope fresh-delivery invalidate-1 close-1 remove-1",
+        "policy open-1 bind-1 load-1 hold-envelope fresh-delivery already-released invalidate-1 close-1 remove-1",
         HOST + FIRST + ONE + RELEASE + END),
     "bind-repeat": (
         "policy " + " ".join(f"open-{i} bind-{i} invalidate-{i} close-{i} remove-{i}" for i in range(1, 9)),
@@ -171,6 +171,8 @@ class BindingTest(unittest.TestCase):
             ):
                 with self.subTest(case=case, lines=bad), self.assertRaises(ValueError):
                     check(case, events.split(), bad)
+        with self.assertRaises(ValueError):
+            check("bind-clean-release", clean.replace("already-released", "fresh-delivery").split(), single)
         held, nested = TRIALS["bind-child-release"]
         with self.assertRaises(ValueError):
             check("bind-child-release", held.replace("late-discard", "fresh-delivery").split(), nested)

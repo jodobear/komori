@@ -35,7 +35,7 @@ _TRIALS = {
     "bind-child-port": _LOADED + ["child-port"] + _RETIRE + _RECOVER,
     "bind-child-release": _HELD + ["child-release"] + _RETIRE + ["late-discard"] + _FRESH
                           + ["late-discard", "fresh-delivery"] + _FINISH,
-    "bind-clean-release": _HELD + ["fresh-delivery"] + _RETIRE,
+    "bind-clean-release": _HELD + ["fresh-delivery", "already-released"] + _RETIRE,
     "bind-repeat": ["policy"] + [
         f"{event}-{i}" for i in range(1, 9)
         for event in ("open", "bind", "invalidate", "close", "remove")
