@@ -97,6 +97,10 @@ def launch(case, disable, saved=None):
             gate = (HERE / "stage.js").read_text()
             if gate.count("__MODULE__") != 1:
                 raise ValueError("expected one module slot")
+            if case == "stage-partial":
+                # Simulate one unavailable pin while preserving the other default locks.
+                gate = ("Object.defineProperty(Document.prototype, 'createElementNS', "
+                        "{configurable:false, writable:false});\n" + gate)
             keep("stage.js", gate.replace("__MODULE__", json.dumps(parts["moduleText"])).encode())
         keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]

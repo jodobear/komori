@@ -37,6 +37,7 @@ class ContainmentTest(unittest.TestCase):
             "stage-ready": ([dict(READY, verdict="completed")], trace(ARMED)),
             "stage-missing": ([dict(FAILED, verdict="no-bootstrap")], trace(FAILURE)),
             "stage-frame": ([dict(PARTIAL, verdict="no-frame-lock")], trace(FAILURE)),
+            "stage-partial": ([dict(PARTIAL, verdict="incomplete-frame-lock")], trace(FAILURE)),
             "stage-hint": ([dict(PARTIAL, verdict="no-hint-lock")], trace(FAILURE)),
             "guard-transport": ([READY], trace(ARMED)),
             "guard-static": ([dict(FAILED, verdict="static-refused", removed=None)], HOST + END),

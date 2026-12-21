@@ -13,6 +13,7 @@ _TRIALS = {
     "stage-ready": [_record("completed")],
     "stage-missing": [_record("no-bootstrap", hello=0, first=0)],
     "stage-frame": [_record("no-frame-lock", first=0)],
+    "stage-partial": [_record("incomplete-frame-lock", first=0)],
     "stage-hint": [_record("no-hint-lock", first=0)],
     "guard-transport": [_READY],
     "guard-static": [_record("static-refused", hello=0, first=0)],

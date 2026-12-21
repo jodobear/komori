@@ -10,7 +10,7 @@ assert.equal(createHash('sha256').update(input).digest('hex'),
 const [, moduleText] = input.match(/<script type="module">([^<]+)<\/script>/);
 const slot = '<script type="module">' + moduleText + '</script>';
 const caseName = process.argv[2];
-assert.ok(['stage-ready', 'stage-missing', 'stage-frame', 'stage-hint'].includes(caseName));
+assert.ok(['stage-ready', 'stage-missing', 'stage-frame', 'stage-hint', 'stage-partial'].includes(caseName));
 const prepare = await loadPreparation(process.env.KEHTO_WEB);
 const prepared = caseName === 'stage-missing' ? input : prepare(input, {
     domains: [],
