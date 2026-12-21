@@ -1,4 +1,4 @@
-"""Run from Koodu root. Private KWin and AT-SPI, real GTK client, scripted portal."""
+"""Run from Koodu root. Private KWin and AT-SPI, real GTK client, scripted or installed portal."""
 import argparse
 from contextlib import contextmanager
 import ctypes
@@ -25,9 +25,9 @@ def require(condition, reason):
         raise RuntimeError(reason)
 
 
-def wait_for(predicate, label):
+def wait_for(predicate, label, timeout=6):
     from gi.repository import GLib
-    limit = time.monotonic() + 6
+    limit = time.monotonic() + timeout
     context = GLib.MainContext.default()
     while not predicate():
         if time.monotonic() > limit:
@@ -36,7 +36,7 @@ def wait_for(predicate, label):
         time.sleep(.01)
 
 
-def keyboard(owner):
+def keyboard(owner, clock=time.monotonic_ns):
     # Bind only the disposable compositor already authenticated by kwin.verify.
     import socket
     peer = socket.socket(socket.AF_UNIX)
@@ -70,8 +70,18 @@ def keyboard(owner):
     send(2, 0, words(name) + string(interface) + words(4, 4))
     send(4, 0, string('Koodu picker test') + string('Check inspector keyboard shortcuts'))
     def press(name):
+        if name in ('/tmp/.valid.json', '/tmp/.index.html'):
+            codes = dict(zip('qwertyuiopasdfghjklzxcvbnm./',
+                             [*range(16, 26), *range(30, 39), *range(44, 51), 52, 53], strict=True))
+            for code in [codes[c] for c in name] + [28]:
+                if code == 28:
+                    submit = clock()
+                send(4, 10, words(code, 1))
+                send(4, 10, words(code, 0))
+                time.sleep(.03)
+            return submit
         keys = {'open': (29, 24), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16)}[name]
-        started = time.monotonic_ns()
+        started = clock()
         for code in keys:
             send(4, 10, words(code, 1))
         for code in reversed(keys):
@@ -81,20 +91,26 @@ def keyboard(owner):
     return press
 
 
+def current_labels(labels):
+    text = [title for role, title in labels if role == 'label']
+    return text[:text.index('Recent decisions · newest first')]
+
+
 def observe():
     sys.path.insert(0, '/lab')
     from kwin import bus, focus, owner, verify
     import dbus.service
 
     mode = os.environ['CASE']
+    installed = 'KDE_CHOOSER' in os.environ
     pair = mode in ('pair', 'no-portal', 'lost-portal')
     libc = ctypes.CDLL(None)
     require(libc.prctl(36, 1, 0, 0, 0) == 0, 'cannot observe orphaned children')
     fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
     require(fd >= 0, 'inotify')
-    paths = [Path('/tmp') / name for name in FILES]
-    for index, path in enumerate(paths, 1):
-        path.write_bytes(Path(path.name).read_bytes())
+    paths = [Path('/tmp') / ('.' + name if installed else name) for name in FILES]
+    for index, (path, source) in enumerate(zip(paths, FILES, strict=True), 1):
+        path.write_bytes(Path(source).read_bytes())
         require(libc.inotify_add_watch(fd, bytes(path), 32) == index, 'private file watch')
 
     def events():
@@ -142,7 +158,11 @@ def observe():
             pending.append((sender, title, options, path))
             return path
 
-    if mode != 'no-portal':
+    prefix = []
+    if installed:
+        import chooser
+        servers, prefix = chooser.start(bus, pid_for, wait_for, paths)
+    elif mode != 'no-portal':
         portal = Portal(dbus.service.BusName(SERVICE, bus), DESKTOP)
     else:
         require(SERVICE not in bus.list_names(), 'unexpected portal')
@@ -151,13 +171,13 @@ def observe():
         os.environ['WAYLAND_DEBUG'] = 'client'
     if 'CPU_LOAD' in os.environ:
         os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-    app = subprocess.Popen(['./koodu', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
+    app = subprocess.Popen([*prefix, './koodu', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
 
     def mapped():
         require(app.poll() is None, f'exited before mapping, code {app.returncode}')
         return verify(app.pid, waiting=True)
 
-    wait_for(mapped, 'missing inspector window')
+    wait_for(mapped, 'missing inspector window', timeout=20 if installed else 6)
 
     def guard():
         require(app.poll() is None, f'inspector exited, code {app.returncode}')
@@ -183,7 +203,10 @@ def observe():
 
     quit_at = None
 
-    press = keyboard(owner) if mode in ('keyboard', 'keyboard-2x') else None
+    # strace -ttt uses wall time. Loaded cancellation measures elapsed time.
+    press = None
+    if mode in ('keyboard', 'keyboard-2x'):
+        press = keyboard(owner, time.time_ns if installed else time.monotonic_ns)
 
     def send(name, expect_disabled=False):
         nonlocal quit_at
@@ -239,7 +262,8 @@ def observe():
         while True:
             time.sleep(.2)
             labels = tree()
-            if not wanted or ('label', wanted) in labels or time.monotonic() > deadline:
+            current = current_labels(labels)
+            if not wanted or wanted in current or time.monotonic() > deadline:
                 break
         actual = events()
         print('STATE', stage, json.dumps([actual, labels]), flush=True)
@@ -262,8 +286,6 @@ def observe():
             if manifest == expected:
                 wanted_fields = fields
         require({field for field in known if field in joined} == wanted_fields, (stage, 'incorrect identity'))
-        # A one-event history can repeat the current verdict verbatim.
-        current = text[:text.index('Recent decisions · newest first')]
         outcomes = {'Verified build', 'Build refused', 'Missing required domains'}
         expected_outcomes = [wanted] if wanted in outcomes else []
         require([name for name in current if name in outcomes] == expected_outcomes, stage)
@@ -275,12 +297,14 @@ def observe():
             declarations = [f'Required    None\nOptional    {optional}']
         require([name for name in text if name.startswith(('Required ', 'Optional '))] == declarations,
                 (stage, 'wrong declarations'))
-        if verdict:
-            require(verdict in text, stage)
+        if wanted:
+            require(current.count(wanted) == 1, stage)
         if verdict == 'Build refused':
-            require('HTML differs' in joined, stage)
+            require('HTML differs' in ' '.join(current), stage)
 
-    if pair:
+    if installed:
+        intervals = chooser.exercise(app.pid, servers[0].pid, send, press, check, events, paths)
+    elif pair:
         check('pair', FILES[0], [1, 2])
         if mode != 'pair':
             send('open')
@@ -307,6 +331,8 @@ def observe():
     require(status == 0 and not events(), 'abnormal exit or late file open')
     registry.terminate()
     registry.wait(3)
+    if installed:
+        chooser.finish(servers, app.pid, intervals)
     try:
         os.waitpid(-1, os.WNOHANG)
     except ChildProcessError:
@@ -450,11 +476,12 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
     require(closed == [retired, final], ('wrong shutdown Close', closed))
 
 
-def verify_keyboard(trace, scale):
+def verify_keyboard(trace, scale, installed=False):
     import re
     # Compare actual events at the GTK client with the fixed picker workflow.
     expected = []
-    for key in [24] * 4 + [19] * 4 + [24, 24, 1, 24, 19, 19, 24, 16]:
+    sequence = [24, 24, 24, 19, 16] if installed else [24] * 4 + [19] * 4 + [24, 24, 1, 24, 19, 19, 24, 16]
+    for key in sequence:
         if key == 1:
             expected.extend([(1, 1), (1, 0)])
         else:
@@ -480,7 +507,11 @@ def launch():
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
     parser.add_argument('--cpu-load', action='store_true',
                         help='compete for one CPU during keyboard cancellation')
+    parser.add_argument('--kde-chooser', action='store_true',
+                        help='exercise installed KDE portal and trace inspector fixture reads')
     args = parser.parse_args()
+    if args.kde_chooser and (args.cpu_load or args.mode not in ('keyboard', 'keyboard-2x')):
+        parser.error('--kde-chooser requires --keyboard or --keyboard-2x without --cpu-load')
     if args.cpu_load and args.mode not in ('keyboard', 'keyboard-2x'):
         parser.error('--cpu-load requires --keyboard or --keyboard-2x')
     mode = args.mode or 'open'
@@ -496,6 +527,12 @@ def launch():
     keep('session.py', Path(__file__).read_bytes())
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
              *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
+    if args.kde_chooser:
+        import shutil
+        import chooser
+        tracer = shutil.which('strace')
+        require(tracer, 'installed chooser trial requires strace')
+        paths.extend([dev / 'chooser.py', Path(tracer).absolute()])
     cmd = command(dest, keep, paths, mode)
     if mode in ('keyboard', 'keyboard-2x'):
         scale = 2 if mode == 'keyboard-2x' else 1
@@ -514,6 +551,8 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
             dict(name='setups', data=[dict(outputs=[dict(outputIndex=0, enabled=True, priority=0, position=dict(x=0, y=0))])]),
         ]).encode())
         index = cmd.index('/usr/bin/dbus-run-session')
+        if args.kde_chooser:
+            cmd[index:index] = ['--setenv', 'KDE_CHOOSER', '1']
         if args.cpu_load:
             cmd[index:index] = ['--setenv', 'CPU_LOAD', '1']
         cmd[index:index] = ['--ro-bind', str(dest / 'applications.menu'), '/etc/xdg/menus/applications.menu',
@@ -526,6 +565,8 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         paths += [dest / 'applications.menu', dest / 'kwinoutputconfig.json', dest / 'org.koodu.Observer.desktop', Path('/usr/bin/python3').resolve()]
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
+    if args.kde_chooser:
+        tracked += [Path(exe) for exe, _ in chooser.SERVERS] + [Path('/usr/share/xdg-desktop-portal/kde-portals.conf')]
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     keep('inputs.json', json.dumps(dict(command=cmd, revision=revision,
          hashes={str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in tracked})).encode())
@@ -547,7 +588,9 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         'staged A', 'held A HTML', 'cancelled from host', 'new B manifest', 'late A reply',
         'new B HTML', 'verified B', 'bad B', 'good B', 'pending quit',
     ]
-    if mode == 'pair':
+    if args.kde_chooser:
+        expected = ['idle', 'cancelled', 'cancelled HTML', 'verified A', 'reloaded optional']
+    elif mode == 'pair':
         expected = ['pair']
     elif mode == 'no-portal':
         expected = ['pair', 'no-portal']
@@ -555,7 +598,7 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         expected = ['pair', 'before disconnect', 'lost-portal']
     require(stages == expected, ('incomplete run', stages))
     if mode in ('keyboard', 'keyboard-2x'):
-        verify_keyboard(result.stderr.decode(), scale)
+        verify_keyboard(result.stderr.decode(), scale, args.kde_chooser)
     if args.cpu_load:
         for label in (b'LOAD ', b'CANCEL '):
             [line] = [line for line in result.stdout.splitlines() if line.startswith(label)]

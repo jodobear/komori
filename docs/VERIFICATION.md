@@ -77,8 +77,17 @@ These runs used temporary local files without a document portal mount.
 The file watcher also saw opens before both choices were complete.
 A portal-only control without Koodu reproduced an extra manifest open
 when the dialog reopened. Inotify can merge repeated events and supplies
-no caller PID. Keep the scripted portal check for exact file-open order.
-The installed chooser trial cannot attribute individual reads to Koodu.
+no caller PID.
+
+The [installed chooser trial](../desktop/README.md#installed-kde-chooser)
+now traces the inspector and its threads separately. At both scales,
+strace 6.13 recorded no inspector opens of the fixture paths during either
+cancellation or while awaiting final submission. After Enter, a worker
+read the manifest and HTML to EOF and closed each file. Ctrl+R repeated
+both reads after a signed manifest replacement. The inspector showed the
+new identity and optional shell declaration. These intervals start at
+emulated input. Keep the scripted portal for exact reply order. Document
+portal mounts, physical input and pixel readability remain unverified.
 
 ### Installed inspector
 
@@ -265,8 +274,7 @@ the original unguarded browser counterexample.
    Direct signals retire immediately. Deadlines establish unresponsiveness.
    Keep idle privileges disabled. Acknowledgements cannot renew authority.
 3. Extend the [virtual KWin checks](../desktop/README.md) to physical input
-   and readable layout. Check file reads per process with the installed
-   chooser. Preserve the [Paja
+   and readable layout. Preserve the [Paja
    comparison](#compatibility-comparison) when the adapter changes.
 4. Keep controlled relay work separate. Applecider owns verification and store
    semantics. Preserve the [drop, sibling and driver checks](../dev/relay/)

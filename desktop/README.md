@@ -107,3 +107,29 @@ before sending the stale reply. A sleeping worker must fail.
 portal Close, then the second interval's worker time in ns. The latter
 includes polling the GTK labels. Neither interval measures physical input
 or time to paint.
+
+### Installed KDE chooser
+
+Use the same private setup with Debian 13's `xdg-desktop-portal`,
+`xdg-desktop-portal-kde` and `strace` 6.13 on PATH. The tracer must be able
+to follow its own child in the disposable namespace. Keep host tracing
+permissions unchanged. A missing trace blocks this check.
+
+```sh
+python3 -B dev/picker.py "$binary" --keyboard --kde-chooser
+python3 -B dev/picker.py "$binary" --keyboard-2x --kde-chooser
+python3 -B dev/test_chooser.py
+```
+
+The first two runs start the installed portals on a private bus. Escape
+cancels each step in turn. Check focus returns to Koodu and Reload stays
+disabled. Submit both files, verify the identity, replace the manifest with
+the signed optional fixture and press Ctrl+R. Require the new identity and
+optional declaration. Quit and reap the inspector, portals and helpers.
+
+The [trace checker](../dev/chooser.py) follows only the inspector and its
+workers. It matches temporary fixture paths, thread IDs, read-only opens,
+byte counts, EOF, closes and exits. Compare `TRACE` records with the
+`INTERVAL` lines in saved stdout. Inotify also sees portal activity.
+Keep the scripted trial for precise control over reply timing. The last
+command challenges the parser with synthetic traces and needs no desktop.

@@ -42,7 +42,7 @@ observer = Observer(dbus.service.BusName(interface, bus), "/observer")
 focus = []
 
 
-def verify(pid, *, close=False, waiting=False):
+def windows(*, close_pid=None):
     # Cross-check the Wayland listener against the compositor's private bus owner.
     with socket.socket(socket.AF_UNIX) as display:
         display.connect("/run/test/koodu-test")
@@ -53,12 +53,12 @@ def verify(pid, *, close=False, waiting=False):
     script = Path(f"/tmp/watch{time.monotonic_ns()}.js")
     command = """
         callDBus("org.koodu.Observer", "/observer", "org.koodu.Observer", "Sample",
-                 JSON.stringify(workspace.windowList().map(w => [w.pid, w === workspace.activeWindow])));
+                 JSON.stringify(workspace.windowList().map(w => [w.pid, w === workspace.activeWindow, w.caption])));
     """
-    if close:
+    if close_pid is not None:
         command += f"""
         const list = workspace.windowList();
-        if (list.length === 1 && list[0].pid === {int(pid)} && list[0] === workspace.activeWindow)
+        if (list.length === 1 && list[0].pid === {int(close_pid)} && list[0] === workspace.activeWindow)
             list[0].closeWindow();
         """
     script.write_text(command)
@@ -72,12 +72,18 @@ def verify(pid, *, close=False, waiting=False):
     timeout = GLib.timeout_add(1500, lambda: observer.loop.quit())
     observer.loop.run()
     manager.unloadScript(str(script))
-    if waiting and observer.current == []:
-        GLib.source_remove(timeout)
-        return False
-    if observer.current != [[pid, True]]:
-        raise ValueError((pid, observer.current))
+    if observer.current is None:
+        raise ValueError("missing KWin sample")
     GLib.source_remove(timeout)
+    return observer.current
 
-    focus.append(observer.current)
+
+def verify(pid, *, close=False, waiting=False):
+    current = [[target, active] for target, active, _ in windows(close_pid=pid if close else None)]
+    if waiting and current == []:
+        return False
+    if current != [[pid, True]]:
+        raise ValueError((pid, current))
+
+    focus.append(current)
     return True
