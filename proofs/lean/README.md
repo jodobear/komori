@@ -48,8 +48,9 @@ freshness. Keep advisory until independent refactor evidence and ownership exist
 Each input requests an effect. Only an accepted request counts. Induction
 over finite histories proves that launch needs an earlier accepted report of
 verified policy installation for that generation. First author execution
-needs that launch. A future generation number on an early report cannot
-satisfy either requirement.
+needs that launch. The host accepts a callback only after the first script
+runs in the same generation. A guessed future tag cannot establish any of
+these prerequisites.
 
 Failed installation, retirement, reload and renderer loss each advance the
 generation and clear the phase. No later history can restore an old callback
@@ -69,14 +70,15 @@ equivalence. The grant history executable covers grants only.
 
 [Audit.lean](Audit.lean) and [ContainmentAudit.lean](ContainmentAudit.lean)
 print specifications, witness histories, theorem types and transitive axioms.
-The check compares exact output against [grant claims](claims.txt) and
-[containment claims](containment.txt). Review any change independently.
+The check compares exact output against [11 grant claims](claims.txt) and
+[11 containment claims](containment.txt). Review any change independently.
 Only propext and Quot.sound occur. Trust Lean, Lake, local source and the check
 script.
 
-Use `--faults` to retain disposable copies and logs under TMPDIR. Both suites
-must reject a missing declaration, a weaker statement and an added assumption.
+Use `--faults` to retain 6 grant and 8 containment faults with logs under TMPDIR.
+Both suites must reject a missing declaration, a weaker statement and an
+added assumption.
 Grant controls also omit the grant comparison, relabel during reconnect and
 expire late. Containment controls allow launch before install, run a script
-before launch, reuse a generation or skip the tag check. Each behavior change
-must fail its named assertion.
+before launch, accept a callback before the first script, reuse a generation or
+skip the tag check. Each behavior change must fail its named assertion.

@@ -52,9 +52,15 @@ def Launched (xs : List Action) (g : Nat) : Prop :=
     (run before).generation = g ∧ (run before).phase = .installed ∧
     Accepted before g .launch ∧ Installed before g
 
+def Executed (xs : List Action) (g : Nat) : Prop :=
+  ∃ before after, xs = before ++ attempt g .firstScript :: after ∧
+    (run before).generation = g ∧ (run before).phase = .launched ∧
+    Accepted before g .firstScript ∧ Launched before g
+
 private def Ordered (xs : List Action) (s : State) : Prop :=
   (s.phase = .installed → Installed xs s.generation) ∧
-  (s.phase = .launched → Launched xs s.generation)
+  (s.phase = .launched → Launched xs s.generation) ∧
+  (s.phase = .running → Executed xs s.generation)
 
 private theorem snoc (xs : List Action) (x : Action) :
     run (xs ++ [x]) = (step (run xs) x).1 := by
@@ -64,12 +70,15 @@ private theorem preserve (xs : List Action) (x : Action) (h : Ordered xs (run xs
     Ordered (xs ++ [x]) (run (xs ++ [x])) := by
   rw [snoc]
   have same : Ordered (xs ++ [x]) (run xs) := by
-    constructor
+    refine ⟨?_, ?_, ?_⟩
     · intro p
       obtain ⟨a, b, eq, rest⟩ := h.1 p
       exact ⟨a, b ++ [x], by simpa using congrArg (· ++ [x]) eq, rest⟩
     · intro p
-      obtain ⟨a, b, eq, rest⟩ := h.2 p
+      obtain ⟨a, b, eq, rest⟩ := h.2.1 p
+      exact ⟨a, b ++ [x], by simpa using congrArg (· ++ [x]) eq, rest⟩
+    · intro p
+      obtain ⟨a, b, eq, rest⟩ := h.2.2 p
       exact ⟨a, b ++ [x], by simpa using congrArg (· ++ [x]) eq, rest⟩
   cases x with
   | invalidate => simp [Ordered, step]
@@ -83,6 +92,7 @@ private theorem preserve (xs : List Action) (x : Action) (h : Ordered xs (run xs
       cases req <;> cases p : (run xs).phase <;> first | exact same | simp [Ordered]
       · exact ⟨xs, [], rfl, rfl, p, by simp [Accepted, step, p]⟩
       · exact ⟨xs, [], rfl, rfl, p, by simp [Accepted, step, p], h.1 p⟩
+      · exact ⟨xs, [], rfl, rfl, p, by simp [Accepted, step, p], h.2.1 p⟩
 
 private theorem reachable (xs : List Action) : Ordered xs (run xs) := by
   suffices ∀ ys, Ordered ys (run ys) → Ordered (ys ++ xs) (run (ys ++ xs)) by
@@ -114,7 +124,19 @@ theorem first_script_requires_launch (xs : List Action) (g : Nat)
     have tag : g = (run xs).generation := by simpa using eq
     subst g
     cases p : (run xs).phase <;> simp [p] at ok
-    exact ⟨rfl, (reachable xs).2 p⟩
+    exact ⟨rfl, (reachable xs).2.1 p⟩
+
+theorem callback_requires_first_script (xs : List Action) (g : Nat)
+    (ok : Accepted xs g .callback) :
+    (run xs).generation = g ∧ Executed xs g := by
+  simp only [Accepted, step] at ok
+  split at ok
+  · contradiction
+  next eq =>
+    have tag : g = (run xs).generation := by simpa using eq
+    subst g
+    cases p : (run xs).phase <;> simp [p] at ok
+    exact ⟨rfl, (reachable xs).2.2 p⟩
 
 private theorem monotone (xs later : List Action) :
     (run xs).generation ≤ (run (xs ++ later)).generation := by
@@ -151,6 +173,7 @@ abbrev Works (xs : List Action) (g : Nat) : Prop :=
 
 theorem no_install : ¬ Accepted [] 0 .launch := by decide
 theorem no_launch : ¬ Accepted [attempt 0 .verified] 0 .firstScript := by decide
+theorem no_script : ¬ Accepted [attempt 0 .verified, attempt 0 .launch] 0 .callback := by decide
 theorem live : Works [] 0 := by decide
 
 theorem failed : ¬ Accepted [invalidate .installFailed] 0 .verified := by decide

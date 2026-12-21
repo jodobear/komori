@@ -45,6 +45,12 @@ fun xs g =>
     xs = before ++ Action.attempt g Request.launch :: after ∧
       (run before).generation = g ∧
         (run before).phase = Phase.installed ∧ Accepted before g Request.launch ∧ Installed before g
+def Containment.Executed : List Action → Nat → Prop :=
+fun xs g =>
+  ∃ before after,
+    xs = before ++ Action.attempt g Request.firstScript :: after ∧
+      (run before).generation = g ∧
+        (run before).phase = Phase.launched ∧ Accepted before g Request.firstScript ∧ Launched before g
 def Containment.start : Nat → List Action :=
 fun g => [Action.attempt g Request.verified, Action.attempt g Request.launch, Action.attempt g Request.firstScript]
 @[reducible] def Containment.Works : List Action → Nat → Prop :=
@@ -57,19 +63,25 @@ Containment.launch_requires_install (xs : List Action) (g : Nat) (ok : Accepted 
   (run xs).generation = g ∧ Installed xs g
 Containment.first_script_requires_launch (xs : List Action) (g : Nat) (ok : Accepted xs g Request.firstScript) :
   (run xs).generation = g ∧ Launched xs g
+Containment.callback_requires_first_script (xs : List Action) (g : Nat) (ok : Accepted xs g Request.callback) :
+  (run xs).generation = g ∧ Executed xs g
 Containment.never_after_loss (xs later : List Action) (why : Reason) (g : Nat) (old : g ≤ (run xs).generation)
   (req : Request) : ¬Accepted (xs ++ Action.invalidate why :: later) g req
 Containment.no_install : ¬Accepted [] 0 Request.launch
 Containment.no_launch : ¬Accepted [Action.attempt 0 Request.verified] 0 Request.firstScript
+Containment.no_script :
+  ¬Accepted [Action.attempt 0 Request.verified, Action.attempt 0 Request.launch] 0 Request.callback
 Containment.live : Works [] 0
 Containment.failed : ¬Accepted [Action.invalidate Reason.installFailed] 0 Request.verified
 Containment.stale : ¬Accepted (start 0 ++ [Action.invalidate Reason.reload] ++ start 1) 0 Request.callback
 Containment.fresh (xs : List Action) (why : Reason) : Works (xs ++ [Action.invalidate why]) ((run xs).generation + 1)
 'Containment.launch_requires_install' depends on axioms: [propext, Quot.sound]
 'Containment.first_script_requires_launch' depends on axioms: [propext, Quot.sound]
+'Containment.callback_requires_first_script' depends on axioms: [propext, Quot.sound]
 'Containment.never_after_loss' depends on axioms: [propext, Quot.sound]
 'Containment.no_install' does not depend on any axioms
 'Containment.no_launch' does not depend on any axioms
+'Containment.no_script' does not depend on any axioms
 'Containment.live' does not depend on any axioms
 'Containment.failed' does not depend on any axioms
 'Containment.stale' does not depend on any axioms

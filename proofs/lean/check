@@ -11,7 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 os.chdir(HERE)
 GRANT = ("Grant", 11, "claims.txt")
-CONTAINMENT = ("Containment", 9, "containment.txt")
+CONTAINMENT = ("Containment", 11, "containment.txt")
 
 
 def output(*cmd):
@@ -71,6 +71,8 @@ def controls():
          "¬Accepted [] 0 Request.launch\nis false"),
         ("no-launch", ".firstScript, .launched =>", ".firstScript, _ =>",
          "¬Accepted [attempt 0 Request.verified] 0 Request.firstScript\nis false"),
+        ("no-script", ".callback, .running =>", ".callback, _ =>",
+         "¬Accepted [attempt 0 Request.verified, attempt 0 Request.launch] 0 Request.callback\nis false"),
         ("reuse", "s.generation + 1", "s.generation",
          "¬Accepted [invalidate Reason.installFailed] 0 Request.verified\nis false"),
         ("stale", "if g ≠ s.generation", "if False",
