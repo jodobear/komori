@@ -6,6 +6,8 @@ import http.server
 import json
 import os
 from pathlib import Path
+import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -29,17 +31,28 @@ def session():
         closed = threading.Event()
         hits = []
         timeline = {}
+        marker = secrets.token_hex(16)
 
         class Witness(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 cookies = self.headers.get_all("Cookie", [])
-                hits.append([self.path, [] if os.environ["DISABLE"] == "1" else cookies])
+                path = self.path
+                if path.startswith(("/before/", "/after/")) and os.environ.get("HIDE_IDB"):
+                    path = "/unobserved"
+                hits.append([path, [] if os.environ["DISABLE"] == "1" else cookies])
                 if self.path == "/pending":
                     timeline["pending"] = time.monotonic_ns()
                     pending.set()
                     if self.connection.recv(1) == b"":
                         timeline["disconnect"] = time.monotonic_ns()
                         closed.set()
+                    return
+                if self.path.startswith(("/before/", "/after/")):
+                    self.send_response(200)
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    if self.path.startswith("/before/"):
+                        self.wfile.write(marker.encode())
                     return
                 if self.path != "/start":
                     self.send_error(404)
@@ -49,12 +62,8 @@ def session():
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                self.wfile.write(f"""<!doctype html><script>
-                    const before = localStorage.getItem("lab");
-                    localStorage.setItem("lab", "{index}");
-                    document.title = JSON.stringify([before, localStorage.getItem("lab")]);
-                    fetch("/pending");
-                </script>""".encode())
+                page = Path("/lab/storage.html").read_bytes()
+                self.wfile.write(page.replace(b"__INDEX__", str(index).encode()))
 
         with http.server.HTTPServer(("127.0.0.1", 38765), Witness) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -98,11 +107,24 @@ def session():
             require(not renderer.exists() and closed.wait(1), "renderer or request survived")
             server.shutdown()
             thread.join()
-        records.append(dict(engine=engine, hits=hits, local=local, client=client, kwin=int(owner),
+        records.append(dict(engine=engine, hits=hits, local=local, marker=marker, client=client, kwin=int(owner),
                             renderer=int(renderer.name), timeline=timeline, adopted=[],
                             owner=dict(pid=proc.pid, parent=parent, helper=helper,
                                        exited=exited, reaped=reaped)))
     print("RESULT " + json.dumps(dict(run=os.environ["RUN"], records=records, focus=focus)))
+
+
+def check_storage(records):
+    markers = [record["marker"] for record in records]
+    require(len(markers) == 4 and all(re.fullmatch("[0-9a-f]{32}", key) for key in markers)
+            and len(set(markers)) == 4, "missing or repeated marker")
+    for index, record in enumerate(records):
+        before = markers[0] if index == 3 else "absent"
+        paths = ["/start", "/before/" + before, "/after/" + markers[index], "/pending"]
+        require([path for path, _ in record["hits"]] == paths, "missing or wrong IndexedDB observations")
+        cookies = [["lab=0"] if index == 3 else []] + [[f"lab={index}"]] * 3
+        require([values for _, values in record["hits"]] == cookies, "missing or wrong cookie observations")
+        require(record["local"] == ["0" if index == 3 else None, str(index)], "wrong local storage")
 
 
 def check(report, name):
@@ -111,8 +133,7 @@ def check(report, name):
     require(report["run"] == name, "wrong run")
     expected_focus = []
     seen = set()
-    for index, (record, ephemeral) in enumerate(zip(report["records"], (False, True, True, False),
-                                                   strict=True)):
+    for record, ephemeral in zip(report["records"], (False, True, True, False), strict=True):
         require(json.dumps(record["engine"]) == json.dumps([2, 54, 3, ephemeral, False, False]),
                 "wrong WebKit version or settings")
         ids = [record["client"], record["renderer"], record["owner"]["pid"]]
@@ -123,10 +144,8 @@ def check(report, name):
         ownership.check("storage", record)
         clock = record["timeline"]
         require(0 < clock["pending"] < clock["stop"], "no pending request at stop")
-        expected = [["/start", ["lab=0"] if index == 3 else []], ["/pending", [f"lab={index}"]]]
-        require(record["hits"] == expected, ("missing or wrong cookie observations", record["hits"]))
-        require(record["local"] == ["0" if index == 3 else None, str(index)], "wrong local storage")
     require(json.dumps(report["focus"]) == json.dumps(expected_focus), "missing focus checks")
+    check_storage(report["records"])
 
 
 def launch():
@@ -134,7 +153,9 @@ def launch():
     import ownership
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--disable-observer", action="store_true")
+    controls = parser.add_mutually_exclusive_group()
+    controls.add_argument("--disable-observer", action="store_true")
+    controls.add_argument("--disable-indexeddb-observer", action="store_true")
     options = parser.parse_args()
     here = Path(__file__).resolve().parent
     directory = Path(tempfile.mkdtemp(prefix="koodu-storage-"))
@@ -158,10 +179,13 @@ else:
     """
     keep("probe.py", probe.replace(original, control + original).encode())
     files = [directory / n for n in ("session.py", "probe.py", "owner")]
-    files.extend([here / "kwin.py", here / "dbus.conf"])
+    files.extend([here / "kwin.py", here / "dbus.conf", here / "storage.html"])
     gir = Path(os.environ.get("GI_TYPELIB_PATH", "/usr/lib/x86_64-linux-gnu/girepository-1.0"))
     files.extend(gir / f"{n}.typelib" for n in ("WebKit-6.0", "JavaScriptCore-6.0", "Soup-3.0"))
     args = isolated.command(directory, keep, files, "storage", options.disable_observer)
+    if options.disable_indexeddb_observer:
+        index = args.index("/usr/bin/dbus-run-session")
+        args[index:index] = ["--setenv", "HIDE_IDB", "1"]
     observed = files + [here / n for n in ("isolated.py", "probe.py", "owner.rs", "ownership.py")]
     observed.extend([Path("/usr/lib/x86_64-linux-gnu/libwebkitgtk-6.0.so.4"),
                      Path("/usr/bin/kwin_wayland"), Path("/usr/bin/python3")])
