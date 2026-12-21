@@ -5,6 +5,20 @@ const MANIFEST: &[u8] = include_bytes!("../dev/admission/valid.json");
 const HTML: &[u8] = include_bytes!("../dev/admission/index.html");
 
 #[test]
+fn admission_errors_propagate_without_exposing_domain_text() {
+    fn inspect() -> Result<(), Box<dyn std::error::Error>> {
+        Build::verify(b"{}", b"")?;
+        Ok(())
+    }
+    let error = inspect().unwrap_err();
+    assert_eq!(error.to_string(), "Expected a single valid event object.");
+    assert!(error.source().is_none());
+    let error: Box<dyn std::error::Error> =
+        Refusal::Required(vec!["private\n\u{1b}[31m".into()]).into();
+    assert_eq!(error.to_string(), "Required domains unavailable.");
+}
+
+#[test]
 fn verified_build_preserves_identity_and_exact_bytes_without_authority() {
     let build = Build::verify(MANIFEST, HTML).unwrap();
     assert_eq!(

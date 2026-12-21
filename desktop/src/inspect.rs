@@ -69,7 +69,7 @@ impl Pair {
             },
             Err(reason) => Report {
                 title: "Build refused",
-                identity: format!("{reason:?} · {}", explanation(&reason)),
+                identity: format!("{reason:?} · {reason}"),
                 domains: String::new(),
                 verified: false,
             },
@@ -87,23 +87,6 @@ impl Report {
             domains: String::new(),
             verified: false,
         }
-    }
-}
-
-fn explanation(reason: &Refusal) -> &'static str {
-    match reason {
-        Refusal::ManifestTooLarge => "Manifest exceeds 64 KiB.",
-        Refusal::ArtifactTooLarge => "HTML exceeds 4 MiB.",
-        Refusal::Manifest => "Expected a single valid event object.",
-        Refusal::Encoding => "Expected UTF-8 HTML.",
-        Refusal::Signature => "Event ID or signature failed verification.",
-        Refusal::Kind => "Expected a kind 35129 manifest.",
-        Refusal::Description => "Missing plain-text description.",
-        Refusal::Identifier => "Expected one nonempty d tag.",
-        Refusal::Hash => "Expected one lowercase SHA-256 x tag.",
-        Refusal::Bytes => "HTML differs from the signed hash. Select the exact build.",
-        Refusal::Declaration => "Malformed domain declaration.",
-        Refusal::Required(_) => "Required domains unavailable.",
     }
 }
 
