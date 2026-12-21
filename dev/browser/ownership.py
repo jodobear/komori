@@ -15,11 +15,12 @@ def build():
 def check(case, record):
     owner = record["owner"]
     suspended = case == "bind-suspend"
-    fields = {"pid", "reaped", "exited"}
+    fields = {"pid", "reaped", "exited", "parent", "helper"}
     if suspended:
         fields.update(("frozen", "resumed"))
     if (type(owner) is not dict or set(owner) != fields or record["adopted"] != []
-            or any(type(owner[k]) is not int for k in fields - {"reaped"})):
+            or owner["helper"] != "bwrap"
+            or any(type(owner[k]) is not int for k in fields - {"reaped", "helper"})):
         raise ValueError("incomplete ownership or supervisor cleanup")
     pid = owner["pid"]
     if pid <= 1 or pid in (record["client"], record["renderer"], record.get("kwin")):
@@ -33,11 +34,16 @@ def check(case, record):
         raise ValueError("deadline outside suspension")
 
     seen = {pid, record["client"], record.get("kwin")}
+    parent = owner["parent"]
+    if parent in seen or parent == record["renderer"]:
+        raise ValueError("unexpected renderer parent")
     if type(owner["reaped"]) is not list or not owner["reaped"]:
         raise ValueError("missing helper exits")
     for child, status in owner["reaped"]:
+        expected = 143 if case == "bind-death" and child == parent else 0
         if (type(child) is not int or child <= 1 or child in seen or type(status) is not int
-                or status != 0 and not (case == "bind-death" and
-                                        child == record["renderer"] and status == 143)):
+                or status != expected):
             raise ValueError("unexpected helper exit")
         seen.add(child)
+    if parent not in seen:
+        raise ValueError("renderer parent not reaped")

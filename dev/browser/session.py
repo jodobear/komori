@@ -121,6 +121,19 @@ require(len(renderers) == 1, renderers)
 pid = renderers[0]
 fd = os.pidfd_open(pid)
 stat = Path(f"/proc/{pid}/status")
+if bound:
+    # WebKit runs the renderer below a sandbox helper. Record its direct
+    # parent before signaling. A random abnormal helper exit is not proof.
+    def parent_of(process):
+        for line in Path(f"/proc/{process}/status").read_text().splitlines():
+            if line.startswith("PPid:"):
+                return int(line.split()[1])
+        raise ValueError("missing process ancestry")
+
+    require(parent_of(client) == p.pid, "client owner mismatch")
+    parent = parent_of(pid)
+    ownership["parent"] = parent
+    ownership["helper"] = Path(f"/proc/{parent}/comm").read_text().strip()
 action = mode if mode in ("death", "close", "interrupt") else "quit"
 verify(client)
 stops = []
