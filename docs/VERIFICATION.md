@@ -32,10 +32,11 @@ records when each attempt starts and ends. This distinguishes late capture
 from missing preview content without establishing reliable first paint.
 
 [Storage trials](../dev/browser/README.md#storage-across-restart) recovered
-HTTP-only cookies, localStorage and the original IndexedDB marker in the
-final persistent session. Both intervening ephemeral sessions started
-empty. Each launch read back its own fresh marker after reopening the
-database. This covers the fixed top-level page on one loopback origin.
+HTTP-only cookies, localStorage and the original IndexedDB and Cache
+Storage markers in the final persistent session. Both intervening
+ephemeral sessions started empty. Each launch read back fresh markers
+after reopening the database and the named cache. This covers the fixed
+top-level page on one loopback origin. HTTP cache reuse remains untested.
 Navigation refusal, one blocked fetch destination
 and [external cgroup limits](../dev/browser/README.md#whole-process-limits)
 cover specific effects. They leave general external I/O, exhaustion, other

@@ -32,12 +32,15 @@ def session():
         hits = []
         timeline = {}
         marker = secrets.token_hex(16)
+        cache_marker = secrets.token_hex(16)
 
         class Witness(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 cookies = self.headers.get_all("Cookie", [])
                 path = self.path
                 if path.startswith(("/before/", "/after/")) and os.environ.get("HIDE_IDB"):
+                    path = "/unobserved"
+                if path.startswith(("/cache-before/", "/cache-after/")) and os.environ.get("HIDE_CACHE"):
                     path = "/unobserved"
                 hits.append([path, [] if os.environ["DISABLE"] == "1" else cookies])
                 if self.path == "/pending":
@@ -47,12 +50,14 @@ def session():
                         timeline["disconnect"] = time.monotonic_ns()
                         closed.set()
                     return
-                if self.path.startswith(("/before/", "/after/")):
+                if self.path.startswith(("/before/", "/after/", "/cache-before/", "/cache-after/")):
                     self.send_response(200)
                     self.send_header("Cache-Control", "no-store")
                     self.end_headers()
                     if self.path.startswith("/before/"):
                         self.wfile.write(marker.encode())
+                    elif self.path.startswith("/cache-before/"):
+                        self.wfile.write(cache_marker.encode())
                     return
                 if self.path != "/start":
                     self.send_error(404)
@@ -107,7 +112,8 @@ def session():
             require(not renderer.exists() and closed.wait(1), "renderer or request survived")
             server.shutdown()
             thread.join()
-        records.append(dict(engine=engine, hits=hits, local=local, marker=marker, client=client, kwin=int(owner),
+        records.append(dict(engine=engine, hits=hits, local=local, marker=marker, cache_marker=cache_marker,
+                            client=client, kwin=int(owner),
                             renderer=int(renderer.name), timeline=timeline, adopted=[],
                             owner=dict(pid=proc.pid, parent=parent, helper=helper,
                                        exited=exited, reaped=reaped)))
@@ -116,13 +122,18 @@ def session():
 
 def check_storage(records):
     markers = [record["marker"] for record in records]
-    require(len(markers) == 4 and all(re.fullmatch("[0-9a-f]{32}", key) for key in markers)
-            and len(set(markers)) == 4, "missing or repeated marker")
+    cache = [record["cache_marker"] for record in records]
+    require(len(markers) == 4 and all(re.fullmatch("[0-9a-f]{32}", key) for key in markers + cache)
+            and len(set(markers + cache)) == 8, "missing or repeated marker")
     for index, record in enumerate(records):
         before = markers[0] if index == 3 else "absent"
-        paths = ["/start", "/before/" + before, "/after/" + markers[index], "/pending"]
-        require([path for path, _ in record["hits"]] == paths, "missing or wrong IndexedDB observations")
-        cookies = [["lab=0"] if index == 3 else []] + [[f"lab={index}"]] * 3
+        paths = [path for path, _ in record["hits"]]
+        require(paths[:3] == ["/start", "/before/" + before, "/after/" + markers[index]],
+                "missing or wrong IndexedDB observations")
+        old_cache = cache[0] if index == 3 else "absent"
+        require(paths[3:] == ["/cache-before/" + old_cache, "/cache-after/" + cache[index], "/pending"],
+                "missing or wrong Cache Storage observations")
+        cookies = [["lab=0"] if index == 3 else []] + [[f"lab={index}"]] * 5
         require([values for _, values in record["hits"]] == cookies, "missing or wrong cookie observations")
         require(record["local"] == ["0" if index == 3 else None, str(index)], "wrong local storage")
 
@@ -156,6 +167,7 @@ def launch():
     controls = parser.add_mutually_exclusive_group()
     controls.add_argument("--disable-observer", action="store_true")
     controls.add_argument("--disable-indexeddb-observer", action="store_true")
+    controls.add_argument("--disable-cache-observer", action="store_true")
     options = parser.parse_args()
     here = Path(__file__).resolve().parent
     directory = Path(tempfile.mkdtemp(prefix="koodu-storage-"))
@@ -183,9 +195,10 @@ else:
     gir = Path(os.environ.get("GI_TYPELIB_PATH", "/usr/lib/x86_64-linux-gnu/girepository-1.0"))
     files.extend(gir / f"{n}.typelib" for n in ("WebKit-6.0", "JavaScriptCore-6.0", "Soup-3.0"))
     args = isolated.command(directory, keep, files, "storage", options.disable_observer)
-    if options.disable_indexeddb_observer:
+    if options.disable_indexeddb_observer or options.disable_cache_observer:
         index = args.index("/usr/bin/dbus-run-session")
-        args[index:index] = ["--setenv", "HIDE_IDB", "1"]
+        observer = "HIDE_IDB" if options.disable_indexeddb_observer else "HIDE_CACHE"
+        args[index:index] = ["--setenv", observer, "1"]
     observed = files + [here / n for n in ("isolated.py", "probe.py", "owner.rs", "ownership.py")]
     observed.extend([Path("/usr/lib/x86_64-linux-gnu/libwebkitgtk-6.0.so.4"),
                      Path("/usr/bin/kwin_wayland"), Path("/usr/bin/python3")])
