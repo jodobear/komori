@@ -52,7 +52,8 @@ def launch(case, disable, saved=None):
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
     bound = case in binding.CASES
-    name = "independent" if case in WEB or bound else "valid"
+    staged = case.startswith("stage-")
+    name = "independent" if case in WEB or bound or staged else "valid"
     if case in ("optional", "changed", "required"):
         name = case
     verdict = sp.check_output(
@@ -87,7 +88,16 @@ def launch(case, disable, saved=None):
     if guarded or bound:
         page = "bind.html" if bound else "guarded.html"
         generator = HERE / ("bind.mjs" if bound else "prepare.mjs")
+        if staged:
+            generator = HERE / "stage.mjs"
         plans = sp.check_output(["node", generator, case], timeout=30)
+        if staged:
+            parts = json.loads(plans)
+            plans = json.dumps([parts["inert"]]).encode()
+            gate = (HERE / "stage.js").read_text()
+            if gate.count("__MODULE__") != 1:
+                raise ValueError("expected one module slot")
+            keep("stage.js", gate.replace("__MODULE__", json.dumps(parts["moduleText"])).encode())
         keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]
     files.append(directory / "input.html")
@@ -100,6 +110,8 @@ def launch(case, disable, saved=None):
         files.append(path)
     if guarded or bound:
         files.append(directory / "plans.json")
+    if staged:
+        files.append(directory / "stage.js")
     if case == "bind-demo":
         keep("demo", demo.build(ROOT))
         if not saved:
@@ -114,6 +126,8 @@ def launch(case, disable, saved=None):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
     args = command(directory, keep, files, case, disable)
+    if staged:
+        files.append(HERE / "stage.js")
     if case == "bind-demo":
         files += [HERE / "demo.rs", HERE / "demo.py", ROOT / "desktop/Cargo.toml",
                   ROOT / "desktop/Cargo.lock", Path("/usr/bin/tesseract")]
