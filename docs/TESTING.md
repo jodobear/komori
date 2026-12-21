@@ -94,14 +94,25 @@ observers. It runs the last two under normal and optimized Python. A pass
 creates no full CI receipt. Rust, GTK, actual browser trials and mutations
 remain separate. Always run full local CI before pushing.
 
-Use [Fleet controls](../.github/workflows/fleet-controls.yml) only after
-repository-specific enrollment. Verify the private repo, trusted writers,
-workflows and exact master commit before dispatch. Only the owner may
-dispatch or rerun. Select master and provide the full reviewed SHA. Prefer
-`fleet-poi` with `poi-koodu`. If unavailable before dispatch, use `fleet-sam`
-with `sam-koodu` or run locally. Never retry a queued, failed or uncertain
-job on another host. Confirm the named worker, checkout SHA and completed
-controls in the job log. Skipped jobs provide no evidence. No hosted fallback.
+After full local CI and independent review, push the reviewed commit and
+open the PR against master. Check private repository visibility, trusted
+writers, workflow contents and runner enrollment. Only the owner may
+dispatch [Fleet controls](../.github/workflows/fleet-controls.yml). Dispatch
+on the reviewed same-repository branch so GitHub records the check on its
+head. Use the full lowercase SHA and the open PR number.
+
+```sh
+gh workflow run fleet-controls.yml --ref "$branch" -f pr="$number" -f revision="$sha" -f target="$target"
+```
+
+Choose one idle registered worker before dispatch. Prefer `fleet-poi`
+(`poi-koodu`) or use `fleet-sam` (`sam-koodu`) if Poi is unavailable.
+Never retry a queued, failed or uncertain job on another worker.
+Confirm the run and job succeeded, the worker and checked-out SHA match,
+and the log shows completed controls. Recheck the PR head, base and
+review feedback before merging. A moved head requires fresh checks.
+A missing or skipped job blocks merge. For a separate master check,
+select master and omit `pr`. That run cannot qualify a PR.
 
 ## Independent acceptance
 
