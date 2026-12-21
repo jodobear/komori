@@ -71,11 +71,15 @@ TRIALS = {
         NESTED),
     "bind-child-release": (
         "policy open-1 bind-1 load-1 hold-envelope child-release invalidate-1 close-1 "
-        "remove-1 late-discard " + RECOVERY,
+        "remove-1 late-discard open-2 bind-2 late-discard fresh-delivery invalidate-2 close-2 remove-2",
         NESTED),
     "bind-clean-release": (
         "policy open-1 bind-1 load-1 hold-envelope fresh-delivery invalidate-1 close-1 remove-1",
         HOST + FIRST + ONE + RELEASE + END),
+    "bind-repeat": (
+        "policy " + " ".join(f"open-{i} bind-{i} invalidate-{i} close-{i} remove-{i}" for i in range(1, 9)),
+        HOST + [row for i in range(11, 19) for row in
+                (f"KFRAME window 7 {i} 0", "KFRAME message 1", f"KFRAME release 7 {i} 0")] + END),
     "bind-demo": (
         "policy open-1 bind-1 invalidate-1 close-1 remove-1 open-2 bind-2 "
         "invalidate-2 close-2 remove-2",

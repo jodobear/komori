@@ -33,8 +33,13 @@ _TRIALS = {
                         + _RECOVER,
     "bind-child-load": _BOUND + ["child-load"] + _RETIRE + _RECOVER,
     "bind-child-port": _LOADED + ["child-port"] + _RETIRE + _RECOVER,
-    "bind-child-release": _HELD + ["child-release"] + _RETIRE + ["late-discard"] + _RECOVER,
+    "bind-child-release": _HELD + ["child-release"] + _RETIRE + ["late-discard"] + _FRESH
+                          + ["late-discard", "fresh-delivery"] + _FINISH,
     "bind-clean-release": _HELD + ["fresh-delivery"] + _RETIRE,
+    "bind-repeat": ["policy"] + [
+        f"{event}-{i}" for i in range(1, 9)
+        for event in ("open", "bind", "invalidate", "close", "remove")
+    ],
     "bind-demo": _BOUND + _RETIRE + _FRESH + _FINISH,
 }
 CASES = tuple(_TRIALS)
@@ -44,7 +49,7 @@ _REPLACEMENT = ("bind-stale", "bind-reload", "bind-demo")
 def _native(case, lines):
     # Assign frame roles by creation order only for these single-page inputs.
     nested = case.startswith("bind-child-")
-    count = 2
+    count = 9 if case == "bind-repeat" else 2
     if nested or case == "bind-sibling":
         count = 4
     elif case == "bind-foreign" or case in _REPLACEMENT:
@@ -68,6 +73,11 @@ def _native(case, lines):
 
     release = [line.replace("window", "release") for line in windows]
     one = ["KFRAME message 1"]
+    if case == "bind-repeat":
+        expected = ["KFRAME init", windows[0]]
+        for window, end in zip(windows[1:], release[1:]):
+            expected.extend([window, "KFRAME message 1", end])
+        return expected + [release[0]]
     expected = ["KFRAME init", windows[0], windows[1]]
     if nested:
         child = [windows[2]]
