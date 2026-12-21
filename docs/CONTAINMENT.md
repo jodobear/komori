@@ -122,4 +122,85 @@ path on the selected engine. Require evidence that enforcement applies before
 allocation and survives failed installation. Review coverage again on version
 changes. Test actual adapter cancellation, stale callbacks, rejected handoffs,
 resource ownership, repeated replacement and process loss with independent
-observers. Compare the same signed build with Paja once these checks pass. No change to the no-child rule.
+observers. Compare the same signed build with Paja once these checks pass.
+No change to the no-child rule.
+
+## C6 plan
+
+Can the supported engine and bootstrap enforce
+the [launch contract](PROTOCOL.md#first-launch-profile) for an unchanged
+signed build? Keep the inspector read-only. Start with an isolated, no-domain
+adapter and independent tests. No production Run action follows from this plan.
+
+### 1. Establish prevention before expanding the adapter
+
+Use the [inventory](#c1-coverage-inventory) as the checklist. For each row
+record the exact engine build, effective settings, enforcement point, when
+it acts, what it covers and what the independent observer can miss. Separate
+the one permitted document from any descendant, a new top-level window and
+a navigation of an existing document.
+
+Require a supported mechanism or a reviewable argument that every permitted
+path reaches a mandatory check before the forbidden effect. Cover initial
+parsing, subsequent document changes, new realms and document replacement.
+An unknown path leaves the row open. [CSP frame-src](https://www.w3.org/TR/CSP3/#directive-frame-src)
+restricts loads. A blocked request cannot prove no window existed. Keep the
+transient positive control even if every parent sample reads zero.
+
+If this argument fails, document the exact missing guarantee and keep
+execution off. Seek a supported [upstream capability](UPSTREAM.md) first.
+Reopen engine selection only by separate decision. Do not silently narrow
+the artifact contract, weaken the no-child rule or take on a permanent fork.
+
+### 2. Prove installation and binding on the same document
+
+Define acceptance before writing adapter code. Use a compatible signed input
+with no test edits to its author script. Verify the original bytes, preserve
+them separately and apply only the [required bootstrap](PROTOCOL.md#first-launch-profile).
+Bind trusted evidence to the exact build, frame, document generation and
+policy version. Show that execution stays held until installation succeeds.
+A host log saying it requested installation, a page marker and a valid hello
+are each insufficient. If the adapter cannot hold execution or establish
+effective policy independently, refuse launch.
+
+Keep the C5 diagnostics confined to the lab. [The fixture host](../dev/browser/guarded.html)
+accepts extra window messages for script and verdict observations. The real
+adapter must retire on a second message from the bound frame. Observe the
+handoff outside the document. Require one expected source, one valid hello
+and one transferred port. Exercise missing, malformed, duplicate, wrong-source
+and stale handoffs. Close rejected transfers, never replace a binding and
+keep an unrelated live session intact. No shell readiness or domain traffic.
+
+### 3. Verify effects and retirement together
+
+- Check network, filesystem, device, storage and native effects outside the
+  page. For each observer require a known permitted control it can see,
+  a denied operation and a broken-observer test. Use only disposable local
+  resources. Verify fresh storage on reopen. The outer lab sandbox can mask
+  missing application controls. Attribute each denial to its actual owner.
+- Hold work across reload, cancellation, renderer loss and suspension in
+  the same guarded session. Compare actual host decisions with the
+  [ordering model](#c2-launch-and-callback-order). Invalidate before
+  cancellation. Require zero late effects, one close per acquired host port,
+  no retained listener or pending decision, continuing sibling progress and
+  a fresh same-build launch. Check repeated shutdown against the original
+  deadline. Require application-owned cleanup before supervisor intervention.
+- Pair a responsive peer with slow, silent and closed peers. Drive deadlines
+  in Rust while the renderer cannot run. Follow [port retirement](PROTOCOL.md#port-retirement).
+  Preserve the distinction between an observed closure and a timeout.
+
+### 4. Review the decision
+
+Keep the [16 paired and lifecycle cases](../dev/browser/README.md#guarded-fixtures)
+as regressions. For new cases preserve failures and nearest successes. Bind
+evidence to the tested revision and runtime. Challenge missing cases, wrong
+refusals, premature release, stale evidence and absent observers. Require a
+fresh reviewer to reconcile each inventory row against the running adapter,
+including [resource limits](ARCHITECTURE.md#5-security-model) and
+[shutdown](DELIVERY.md#desktop-isolation-and-shutdown).
+Recheck affected rows on any engine, bootstrap or policy change.
+
+One unaccounted path or missing observation blocks execution. Independent
+lifecycle work can continue on fixed fixtures. Only a positive review of
+all rows permits proposing no-domain integration. Third-party comparison,
+optional shell and relay support retain [separate gates](HANDOFF.md#u5-independent-compatibility).

@@ -31,8 +31,8 @@ checker to reject a trace missing the decisive observation.
 |---|---|
 | Build | Launch a compatible unmodified artifact. Reject corrupt signature, changed byte, duplicate hash and missing required domain before execution. Missing optional domain still launches |
 | Binding | First script observes only allowed domains. Valid handoff succeeds. Malformed or repeated handoff, navigation or replaced document cannot inherit access |
-| Containment | Observe an allowed host operation and prove the observer works. Record zero unauthorized network, filesystem, device or native calls. Check storage separation after relaunch |
-| Reload | Reload the local artifact and observe explicit host port closure. Crash or port loss removes the document and its work. A fresh launch still succeeds |
+| Containment | Require [prevention](CONTAINMENT.md#c6-plan) before child creation or unauthorized navigation, including transient contexts. Observe an allowed host operation and prove the observer works. Record zero unauthorized network, filesystem, device or native calls. Check storage separation after relaunch |
+| Reload | Reload the local artifact and observe explicit host port closure. Retire on crash, observed port loss or overdue work. [Silence](PROTOCOL.md#port-retirement) cannot date a closure. A fresh launch still succeeds |
 | Grant lifecycle | In the trusted host harness, hold a result and a pending decision across retirement. Both become stale. Freshly authorized work succeeds. Repeat across reload when a grant-bearing domain exists |
 | Read | Use a pinned signed kind-0 fixture on an explicitly approved test relay. Refuse a different destination before I/O. Separately verify SDK refusal followed by EOSE reports a drop, unchanged revision and empty local view. Admit the same event with space. Host loss must stop delivery |
 | Progress | Run two callers with different sources. Expire A during a burst. B still receives its own result. Check deadlines, loss, stale ranks, bounded queues and idle cleanup |

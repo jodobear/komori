@@ -3,7 +3,7 @@
 ## What runs
 
 - U2. [Admission](../src/admission.rs) checks a signed manifest up to 64 KiB and exact UTF-8 HTML up to 4 MiB. [Sessions](../src/sessions.rs) owns up to eight verified documents. Each approval covers one native kind-0 scope, one live read at a time and eight input attempts across that grant. Missing authority denies access. [Public tests](../tests/sessions.rs) exercise repeated retirement, stale prompts, held work and cancellation across deadlines. No document can call the trusted API.
-- U3. [Transport and nested-context trials](../dev/browser/README.md) use a fixed private probe. A child context appeared before detection under WebKitGTK 2.54.3. No production launch, renderer resource bound, arbitrary-content containment or app-owned helper reaping has qualified.
+- U3. [Transport and nested-context trials](../dev/browser/README.md) use a fixed private probe. The unguarded transient child disappeared before the parent sampled it on WebKitGTK 2.54.3. The [C5 experiment](CONTAINMENT.md#c5-decision) paired five guarded refusals with five observed child windows in unlocked controls. No production launch, renderer resource bound, arbitrary-content containment or app-owned helper reaping has qualified.
 - U4. The [native inspector](../desktop/) accepts local paths or requests both files through the desktop portal. The [private picker trial](../dev/picker.py) drives the real inspector through a scripted portal and checks file opens, reported identity and request closure. Test the installed KDE chooser separately. The six-entry decision history excludes payloads. No privileged session exists. External verification of keyboard routing, readable layout at scale and cancellation under load remains open.
 - U5. The pinned napplet/web showcase includes direct hash releases of Freeze Frame Response, Stick Brawl and Poly Dogfight. Original signed pairs passed offline inspection. Keep browser execution and Paja runtime-pointer memory mode comparison open. Never rebuild or resign a compatibility input.
 - U6. [Isolated relay checks](../dev/relay/) exercise a local WebSocket subscription, scoped results, dropped inserts at EOSE, cancellation after sibling progress and driver shutdown. The client and witness use the same process. No web relay API or permission to contact a public destination follows.
@@ -27,7 +27,7 @@ python3 dev/run-histories.py --case new-prompt
 and dependency boundary, [13 frozen admission cases](../dev/admission/),
 history comparison, corrupted evidence controls, E5, conflicting ranks, lifecycle
 replay and synthetic controls. To reproduce one [CI job](../.github/workflows/grant-contract.yml),
-run `dev/check-u1 controls` for Python grant and headless checks or
+run `dev/check-u1 controls` for synthetic browser, grant and headless checks or
 `dev/check-u1 runtime` for the rest, including three exact retention tests.
 The default runs both selections offline. Populate an empty cache first with
 `env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked`.
@@ -49,7 +49,9 @@ python3 dev/browser/trial.py valid --disable-observer
 
 Set SDK to a local Applecider repository containing that commit. See
 [Lean prerequisites](../proofs/lean/) and [isolated lab requirements](../dev/browser/).
-Last command must fail at the first-script witness. Keep the printed evidence
+The browser selection `all` covers the original trials. Run the
+[guarded matrix](../dev/browser/README.md#guarded-fixtures) separately with
+the pinned Kehto tree. The last command above must fail at the first-script witness. Keep the printed evidence
 directories private. Recheck a history with the same flags and
 `--verify DIRECTORY`. Recheck a single browser case with `--verify DIRECTORY`
 in its original location. This checks recorded bytes against current inputs,
@@ -163,7 +165,8 @@ the original unguarded browser counterexample.
 ## Remaining application sequence
 
 1. Keep verified builds and single-use prompts in Rust. Drive the host clock independently of the renderer and measure cancellation latency with actual pending work.
-2. Bind one WebKitGTK adapter only after independent containment observations.
+2. Follow the [C6 plan](CONTAINMENT.md#c6-plan). Require evidence of
+   prevention and cleanup before connecting the adapter to the inspector.
    Direct signals retire immediately. Deadlines establish unresponsiveness.
    Keep idle privileges disabled. Acknowledgements cannot renew authority.
 3. Extend the existing GTK4 and Relm4 inspector. Prove keyboard, focus,

@@ -26,6 +26,9 @@ For authorized delivery only, verify the remote pair, feedback and required chec
 
 ## Applecider feedback
 
+Record potential contributions with a reproducer and expected result in
+[upstream opportunities](docs/UPSTREAM.md). Replace each filed note with a link.
+
 Use one GitHub issue in the repository that owns the fix. Search first. Either team's agents can file actionable reports within their granted scope.
 
 - [Applecider issues](https://github.com/jodobear/rustic-applesauce/issues) own failures reproducible through the public SDK or a missing reusable operation. Supply the smallest public caller and a passing control. Avoid a local SDK fork.
