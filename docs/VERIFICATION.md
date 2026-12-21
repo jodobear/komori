@@ -107,6 +107,15 @@ stayed disabled at the sampled checks. The worker finished both files.
 The inspector showed cancellation without the prior identity and reloaded
 the replacement manifest. This trial uses a tracer delay at syscall entry.
 
+For shutdown, an eight-second tracer delay exceeded the five-second
+deadline on Quit, window close and SIGINT. The same delay also held a
+minimal process that called `os._exit(0)` while a worker was in the trace.
+In a separate lab build the worker began an eight-second sleep after opening
+the manifest and before reading it. With passive tracing, each stop
+led to normal exit before the worker resumed. No HTML open or surviving
+child was observed. Neither experiment establishes exit during a kernel
+stall.
+
 ### Installed inspector
 
 Debian 13 amd64, virtual KWin 6.3.6, software rendering, 1×. One warmup

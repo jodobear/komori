@@ -52,16 +52,31 @@ class ChooserTest(unittest.TestCase):
         for i in range(2, len(FIRST)):
             lines[i] = lines[i].replace(' 1.100000 ', ' 1.600000 ')
         verify(lines + EXITS, 7, INTERVALS, SIZES, held)
-        record = ['ACTION open', 'ACTION cancel', 'DISABLED open', 'DISABLED reload',
-                  'HELD 1200000000 1400000000', 'INTERVAL ' + json.dumps(INTERVALS[0]),
-                  'ACTION reload', 'INTERVAL ' + json.dumps(INTERVALS[1]), 'ACTION quit',
+        record = ['STATE idle []', 'ACTION open', 'STATE choose manifest []', 'STATE pending HTML []',
+                  'STATE reading []', 'ACTION cancel', 'STATE cancelling []', 'DISABLED open', 'DISABLED reload',
+                  'HELD 1200000000 1400000000', 'STATE discarded []', 'INTERVAL ' + json.dumps(INTERVALS[0]),
+                  'ACTION reload', 'STATE reloaded optional []', 'INTERVAL ' + json.dumps(INTERVALS[1]), 'ACTION quit',
                   *['TRACE ' + row for row in lines + EXITS]]
         check_cancel_trace(record, 7, SIZES)
         with self.assertRaisesRegex(ValueError, 'wrong cancellation actions'):
-            check_cancel_trace([record[4], *record[:4], *record[5:]], 7, SIZES)
+            check_cancel_trace([*record[:5], record[6], record[5], *record[7:]], 7, SIZES)
+        with self.assertRaisesRegex(ValueError, 'wrong cancellation actions'):
+            check_cancel_trace([record[9], *record[:9], *record[10:]], 7, SIZES)
         with self.assertRaisesRegex(ValueError, 'worker exited'):
             verify(lines + ['8 1.300000 +++ exited with 0 +++', *EXITS[1:]], 7, INTERVALS, SIZES, held)
-        for i in range(9):
+        late_sample = [INTERVALS[0], (3 * 10**9, 4 * 10**9, [7, 8, 9])]
+        with self.assertRaisesRegex(ValueError, 'worker exited'):
+            verify(lines + ['8 2.900000 +++ exited with 0 +++', *EXITS[1:]], 7, late_sample, SIZES, held)
+        with self.assertRaisesRegex(ValueError, 'missing reads or cleanup'):
+            verify(lines + EXITS, 7, [INTERVALS[0], (3 * 10**9, 4 * 10**9, [7, 9, 10])], SIZES, held)
+        long = [row.replace('3.100000', '7.100000').replace('1.600000', '4.700000')
+                .replace('<0.400000>', '<3.500000>') for row in lines]
+        windows = [(10**9, 5 * 10**9, [7, 8]), (7 * 10**9, 8 * 10**9, [7, 9])]
+        exits = [row.replace('5.000000', '9.000000') for row in EXITS]
+        verify(long + exits, 7, windows, SIZES, held)
+        with self.assertRaisesRegex(ValueError, 'outside delayed manifest read'):
+            verify(long + exits, 7, windows, SIZES, (4200000000, 4300000000))
+        for i in range(16):
             with self.subTest(missing=i), self.assertRaises(ValueError):
                 check_cancel_trace(record[:i] + record[i+1:], 7, SIZES)
         for invalid in [(held[1], held[0]), (1100000000, held[1]), (held[0], 1500000000)]:

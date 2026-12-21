@@ -105,6 +105,8 @@ within that interval. Both files must still reach EOF and close. Check
 that the inspector reports cancellation without an identity, then reload
 a different signed manifest at the same path and verify its identity.
 This models a slow worker. It leaves shutdown during a kernel stall open.
+Use the delay for cancellation checks only. A tracer can hold a process
+after it requests exit.
 
 Each run prints a private evidence directory with input hashes, stdout
 and stderr. KWin checks focus and owner. AT-SPI exposes reported text.

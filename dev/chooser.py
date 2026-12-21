@@ -123,7 +123,8 @@ def verify(lines, inspector, intervals, sizes, held=None):
     expected = [(i, '/tmp/.' + name, sizes[source])
                 for i, manifest in enumerate(('valid.json', 'optional.json'))
                 for name, source in [('valid.json', manifest), ('index.html', 'index.html')]]
-    exits, workers = set(), {}
+    sampled = {tid: end for _, end, tasks in intervals for tid in tasks}
+    exits = set()
     opened = None
     previous_end = 0
     for line in lines:
@@ -133,8 +134,8 @@ def verify(lines, inspector, intervals, sizes, held=None):
         require(re.fullmatch(r'\d+\.\d{6}', stamp), 'invalid timestamp')
         timestamp = int(stamp.replace('.', '')) * 1000
         if call == '+++ exited with 0 +++':
-            if tid in workers:
-                require(timestamp > workers[tid], 'worker exited before task sample')
+            if tid in sampled:
+                require(timestamp > sampled[tid], 'worker exited before task sample')
             if tid == inspector:
                 require(not expected and timestamp > intervals[1][1], 'premature inspector exit')
             exits.add(tid)
@@ -152,7 +153,6 @@ def verify(lines, inspector, intervals, sizes, held=None):
             require(timestamp + 1000 >= previous_end, 'overlapping fixture access')
             previous_end = timestamp + int(timed[2].replace('.', '')) * 1000
             require(previous_end < end, 'unfinished fixture access')
-        workers[tid] = end
         if call.startswith('statx(') and call.endswith(' = 0'):
             continue
         if opened is None:
@@ -172,22 +172,32 @@ def verify(lines, inspector, intervals, sizes, held=None):
             continue
         if held is not None and total == 0 and path.endswith('/.valid.json'):
             if index == 0:
-                require(call.endswith(' (DELAYED)') and timestamp + 1000 < held[0] < held[1] < previous_end,
+                limit = min(previous_end, timestamp + 3_000_000_000)
+                require(call.endswith(' (DELAYED)') and timestamp + 1000 < held[0] < held[1] < limit,
                         'cancellation outside delayed manifest read')
             call = call.removesuffix(' (DELAYED)')
         read = re.fullmatch(r'read\(' + re.escape(fd) + r', ""(?:\.\.\.)?, (\d+)\) = (\d+)', call)
         require(read and not eof and 0 <= int(read[2]) <= int(read[1]) and int(read[1]) > 0, call)
         total += int(read[2])
         eof = int(read[2]) == 0
-    require(not expected and set(workers) | {inspector} <= exits, 'missing reads or cleanup')
+    require(not expected and set(sampled) | {inspector} <= exits, 'missing reads or cleanup')
 
 
 def check_cancel_trace(lines, inspector, sizes):
-    actions = [line for line in lines if line.startswith(('ACTION ', 'DISABLED ', 'HELD ', 'INTERVAL '))]
-    order = [line.split()[0] if line.startswith(('HELD ', 'INTERVAL ')) else line for line in actions]
-    require(order == ['ACTION open', 'ACTION cancel', 'DISABLED open', 'DISABLED reload', 'HELD',
-                      'INTERVAL', 'ACTION reload', 'INTERVAL', 'ACTION quit'], 'wrong cancellation actions')
-    before, after = map(int, actions[4].split()[1:])
+    order = []
+    for line in lines:
+        if line.startswith(('ACTION ', 'DISABLED ')):
+            order.append(line)
+        elif line.startswith('STATE '):
+            order.append(line.partition(' [')[0])
+        elif line.startswith(('HELD ', 'INTERVAL ')):
+            order.append(line.split()[0])
+    require(order == ['STATE idle', 'ACTION open', 'STATE choose manifest', 'STATE pending HTML',
+                      'STATE reading', 'ACTION cancel', 'STATE cancelling', 'DISABLED open',
+                      'DISABLED reload', 'HELD', 'STATE discarded', 'INTERVAL', 'ACTION reload',
+                      'STATE reloaded optional', 'INTERVAL', 'ACTION quit'], 'wrong cancellation actions')
+    hold, = [line for line in lines if line.startswith('HELD ')]
+    before, after = map(int, hold.split()[1:])
     trace_rows = [line[6:] for line in lines if line.startswith('TRACE ')]
     intervals = [json.loads(line[9:]) for line in lines if line.startswith('INTERVAL ')]
     verify(trace_rows, inspector, intervals, sizes, (before, after))
