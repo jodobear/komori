@@ -29,7 +29,7 @@ jobs:
   controls:
     if: >-
       github.repository_id == '1502029945' &&
-      github.repository == 'jodobear/nappr' &&
+      github.repository_owner == 'jodobear' &&
       github.event.repository.private &&
       github.actor == 'jodobear' &&
       github.triggering_actor == 'jodobear' &&
@@ -46,7 +46,8 @@ jobs:
           REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
-          [[ "$RUNNER_NAME" == "${TARGET#fleet-}-${GITHUB_REPOSITORY#*/}" ]]
+          # The runner keeps its registration name across repository renames.
+          [[ "$RUNNER_NAME" == "${TARGET#fleet-}-nappr" ]]
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$REVISION" ]]
       - name: Require the reviewed master or current same-repository PR head
         shell: bash
@@ -74,7 +75,9 @@ jobs:
           with urllib.request.urlopen(request, timeout=15) as response:
               pr = json.load(response)
           head = pr["head"]
+          repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
           if (pr["state"] != "open" or pr["base"]["ref"] != "master"
+                  or pr["base"]["repo"]["id"] != repo_id or head["repo"]["id"] != repo_id
                   or head["repo"]["full_name"] != repo or head["ref"] != branch
                   or head["sha"] != os.environ["GITHUB_SHA"]):
               raise SystemExit("PR no longer matches the reviewed branch and commit")

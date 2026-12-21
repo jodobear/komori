@@ -116,7 +116,8 @@ gh workflow run fleet-controls.yml --ref "$branch" -f pr="$number" -f revision="
 ```
 
 Check that the registered worker for the current repository is online
-and idle. If unavailable, hold dispatch.
+and idle. If unavailable, hold dispatch. A repository rename preserves
+the repository ID and the registration name. Verify both before dispatch.
 Never retry a queued, failed or uncertain job on another worker.
 Confirm the run and job succeeded, the worker and checked-out SHA match,
 and the log shows completed controls. Recheck the PR head, base and
