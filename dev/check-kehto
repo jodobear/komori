@@ -45,6 +45,8 @@ def main():
     names = re.findall(r"^ok [0-9]+ - (.+)$", report, re.M)
     if sorted(names) != sorted(NAMESPACE):
         raise SystemExit("missing, skipped or unexpected Kehto reference case")
+    if replay("dev/kehto/tripwire.mjs", source) != "Kehto transport matched hello load port release clean\n":
+        raise SystemExit("incomplete Kehto transport comparison")
     build = subprocess.check_output([
         "cargo", "+1.100.1", "build", "--offline", "--locked", "--manifest-path",
         "desktop/Cargo.toml", "--target-dir", target, "--bin", "koodu",
