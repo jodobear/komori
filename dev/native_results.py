@@ -1,4 +1,4 @@
-"""Check Cargo's unfiltered all-targets transcript for Koodu's required cases."""
+"""Check Cargo's unfiltered all-targets transcript for Komori's required cases."""
 from pathlib import Path
 import re
 import sys

@@ -1,4 +1,4 @@
-"""Run from Koodu root. Private KWin and AT-SPI, real GTK client, scripted or installed portal."""
+"""Run from Komori root. Private KWin and AT-SPI, real GTK client, scripted or installed portal."""
 import argparse
 from contextlib import contextmanager
 import ctypes
@@ -77,7 +77,7 @@ def keyboard(owner, clock=time.monotonic_ns):
               if (obj, op) == (2, 0) and data[4:-4] == string(interface)
               and struct.unpack('=I', data[-4:])[0] >= 4]
     send(2, 0, words(name) + string(interface) + words(4, 4))
-    send(4, 0, string('Koodu picker test') + string('Check inspector keyboard shortcuts'))
+    send(4, 0, string('Komori picker test') + string('Check inspector keyboard shortcuts'))
     def press(name):
         if name in ('/tmp/.valid.json', '/tmp/.index.html'):
             codes = dict(zip('qwertyuiopasdfghjklzxcvbnm./',
@@ -433,7 +433,7 @@ def observe():
         actions = None
         for client in clients:
             try:
-                group = dbus.Interface(bus.get_object(client, '/org/koodu/Inspector', introspect=False), 'org.gtk.Actions')
+                group = dbus.Interface(bus.get_object(client, '/org/komori/Inspector', introspect=False), 'org.gtk.Actions')
                 names = set(map(str, group.List(timeout=2)))
             except dbus.DBusException:
                 continue
@@ -882,12 +882,12 @@ def launch():
         # Only the observer gets KWin's emulated input protocol. This entry,
         # menu and output configuration exist only inside the disposable bwrap.
         entry = b"""[Desktop Entry]
-Name=Koodu keyboard trial
+Name=Komori keyboard trial
 Type=Application
 Exec=/lab/observer
 X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
 """
-        keep('org.koodu.Observer.desktop', entry)
+        keep('org.komori.Observer.desktop', entry)
         keep('applications.menu', b'<Menu><Name>Applications</Name><AppDir>/home/lab/.local/share/applications</AppDir><Include><All/></Include></Menu>')
         keep('kwinoutputconfig.json', json.dumps([
             dict(name='outputs', data=[dict(connectorName='Virtual-1', scale=scale)]),
@@ -901,11 +901,11 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         cmd[index:index] = ['--ro-bind', str(dest / 'applications.menu'), '/etc/xdg/menus/applications.menu',
                             '--ro-bind', str(dest / 'kwinoutputconfig.json'), '/etc/xdg/kwinoutputconfig.json',
                             '--ro-bind', str(Path('/usr/bin/python3').resolve()), '/lab/observer',
-                            '--ro-bind', str(dest / 'org.koodu.Observer.desktop'),
-                            '/home/lab/.local/share/applications/org.koodu.Observer.desktop']
+                            '--ro-bind', str(dest / 'org.komori.Observer.desktop'),
+                            '/home/lab/.local/share/applications/org.komori.Observer.desktop']
         cmd[-1] = '/lab/observer -IB /lab/session.py'
         cmd[cmd.index('--virtual') + 1:cmd.index('--virtual') + 1] = ['--scale', str(scale)]
-        paths += [dest / 'applications.menu', dest / 'kwinoutputconfig.json', dest / 'org.koodu.Observer.desktop', Path('/usr/bin/python3').resolve()]
+        paths += [dest / 'applications.menu', dest / 'kwinoutputconfig.json', dest / 'org.komori.Observer.desktop', Path('/usr/bin/python3').resolve()]
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
     if args.kde_chooser:

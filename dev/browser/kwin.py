@@ -25,7 +25,7 @@ owner = dbus.Interface(
     bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus"),
     "org.freedesktop.DBus",
 ).GetConnectionUnixProcessID(service)
-interface = "org.koodu.Observer"
+interface = "org.komori.Observer"
 
 
 class Observer(dbus.service.Object):
@@ -52,7 +52,7 @@ def windows(*, close_pid=None):
 
     script = Path(f"/tmp/watch{time.monotonic_ns()}.js")
     command = """
-        callDBus("org.koodu.Observer", "/observer", "org.koodu.Observer", "Sample",
+        callDBus("org.komori.Observer", "/observer", "org.komori.Observer", "Sample",
                  JSON.stringify(workspace.windowList().map(w => [w.pid, w === workspace.activeWindow, w.caption])));
     """
     if close_pid is not None:

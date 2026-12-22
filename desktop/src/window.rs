@@ -12,7 +12,7 @@ pub fn run(pair: Option<Pair>) -> std::process::ExitCode {
         eprintln!("GTK could not open the display. Use --inspect for offline verification.");
         return std::process::ExitCode::FAILURE;
     }
-    let app = RelmApp::new("org.koodu.Inspector").with_args(vec!["komori".into()]);
+    let app = RelmApp::new("org.komori.Inspector").with_args(vec!["komori".into()]);
     app.allow_multiple_instances(true);
     app.run::<Window>(pair);
     std::process::ExitCode::SUCCESS
@@ -190,7 +190,7 @@ impl Component for Window {
 
     view! {
         gtk::ApplicationWindow {
-            set_title: Some("Koodu"),
+            set_title: Some("Komori"),
             set_default_size: (760, 640),
 
             gtk::Box {
@@ -256,7 +256,7 @@ impl Component for Window {
                             set_label: if matches!(model.state.phase, Phase::Empty(choose::UNAVAILABLE)) {
                                 "Start the desktop file chooser portal or run komori MANIFEST HTML with two local paths."
                             } else {
-                                "Choose Open to select the signed JSON manifest, then its HTML file. Koodu checks the signature and exact file bytes offline."
+                                "Choose Open to select the signed JSON manifest, then its HTML file. Komori checks the signature and exact file bytes offline."
                             },
                             #[watch]
                             set_visible: matches!(model.state.phase, Phase::Empty(_)),

@@ -51,7 +51,7 @@ fn main() -> io::Result<()> {
     {
         return Err(io::Error::other("expected isolated fixture supervisor"));
     }
-    let app = RelmApp::new("org.koodu.Fixture");
+    let app = RelmApp::new("org.komori.Fixture");
     app.allow_multiple_instances(true);
     app.run::<Demo>(());
     Ok(())
@@ -664,7 +664,7 @@ impl SimpleComponent for Demo {
 
     fn init_root() -> Self::Root {
         gtk::ApplicationWindow::builder()
-            .title("Koodu")
+            .title("Komori")
             .decorated(false)
             .default_width(904)
             .default_height(564)
@@ -690,7 +690,7 @@ impl SimpleComponent for Demo {
         let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         bar.add_css_class("bar");
-        bar.append(&label("Koodu   /   WebKit lab", "brand"));
+        bar.append(&label("Komori   /   WebKit lab", "brand"));
         let name = label("", "name");
         name.set_hexpand(true);
         bar.append(&name);
