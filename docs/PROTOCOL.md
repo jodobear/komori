@@ -64,7 +64,7 @@ Use defined operation deadlines. The pinned shell exchange is one-shot. Do not a
 
 ## 6. Capability policy
 
-Evaluate all required `R` domains before launch. Koodu rejects missing required
+Evaluate all required `R` domains before launch. Komori rejects missing required
 domains and names them. Missing optional `O` domains leave the build usable.
 Expose only backed domain objects before scripts run. Neither declarations,
 namespace presence nor routing hints grant an operation. Check each operation.

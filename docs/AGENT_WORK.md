@@ -61,7 +61,7 @@ dev/agent-work exec --reuse-deps RUN_NAME -- dev/check
 
 The first call builds only Applecider, bitcoin_hashes, serde and serde_json into
 a seed. Key includes compiler identity, manifests, locks, local Cargo config and
-Cargo/Rust environment. Seeds never receive Koodu build outputs. Concurrent seed
+Cargo/Rust environment. Seeds never receive Komori build outputs. Concurrent seed
 creation/copy refuses with a lock error; retry after the owner finishes.
 
 Empty private targets receive a reflink copy where supported, ordinary copy

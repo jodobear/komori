@@ -36,9 +36,9 @@ report, exact event, revision and observed source independently.
 Keep this trial local. It cannot establish behavior under OS sleep, real
 relay latency, application grant revocation or browser isolation.
 
-## Koodu effects
+## Komori effects
 
-Also require a verified Koodu build, native prompt and finite approval per
+Also require a verified Komori build, native prompt and finite approval per
 document. Check every requested destination against the active read scope
 before SDK work. After the signed reply require the exact event ID and
 source through Sessions::commit, deliver and profile. A reported drop must

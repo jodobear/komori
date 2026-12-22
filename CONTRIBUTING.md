@@ -1,4 +1,4 @@
-# Contributing to Koodu
+# Contributing to Komori
 
 Start from verified `master`. Keep a change small enough to review and reverse with its test and guide. State who observes success and how to disprove it. A changed implementation may retire obsolete internals. Preserve behavioral guarantees, show the migration and name any lost coverage. The scripted harness has no public compatibility promise. The [wire contracts](docs/PROTOCOL.md) have independent version pins.
 
@@ -20,9 +20,9 @@ command sequences into one reproducible check. Keep the shortest useful
 command beside the behavior it checks. Remove instructions made redundant
 by a check. Use the existing issue or review to record evidence.
 
-Promote a development tool into nappr when another project can use it for
+Promote a development tool into Kakko when another project can use it for
 a recurring task. Try it outside this checkout with ordinary project inputs.
-For a nappr SDK operation, supply a compiling example that handles failure and
+For a Kakko SDK operation, supply a compiling example that handles failure and
 cleanup. For a CLI command, document inputs, limits and exit codes in help.
 Offer noninteractive use, bounded structured results on stdout, stable error
 codes and redacted diagnostics on stderr. Treat napplet text as untrusted
@@ -62,6 +62,6 @@ Record potential contributions with a reproducer and expected result in
 Use one GitHub issue in the repository that owns the fix. Search first. Either team's agents can file actionable reports within their granted scope.
 
 - [Applecider issues](https://github.com/jodobear/rustic-applesauce/issues) cover failures reproducible through Applecider's public library or SDK and missing reusable Nostr operations. Supply the smallest public caller and a passing control. Avoid a local Applecider fork.
-- [Koodu issues](https://github.com/jodobear/koodu/issues) cover the nappr SDK and CLI, browser behavior, policy, integration and adoption. Keep sensitive reports private.
+- [Komori issues](https://github.com/jodobear/koodu/issues) cover the Kakko SDK and CLI, browser behavior, policy, integration and adoption. Keep sensitive reports private.
 
 Include exact revisions, command, expected and observed effects, cleanup and what is blocked. Link the fixing PR. Return verification results on that issue or PR, including paired replay for Applecider adoption. Close after verification. A second linked issue needs a separate action. Use direct coordination for a time-sensitive blocker. Skip status mirrors, routine cross-posts and unrelated SDK updates.

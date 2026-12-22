@@ -49,27 +49,50 @@ from the current binding, check grant and limits, start permitted work, then
 recheck the generation before exposing anything. Return only the requested
 projection. Native approval prompts travel separately from napplet messages.
 
-### Growing the nappr SDK
+### Kakko and the runtime
+
+The Kakko SDK holds the Rust core from the table above. The `kakko` CLI and
+Komori call it. The trusted execution adapter and native client belong to
+Komori.
+
+```text
+Kakko SDK        rules, no engine, no UI
+├── kakko CLI    inspect, validate, later test
+├── Komori       GTK UI, WebKitGTK, Linux containment
+└── other hosts  built by third parties on the SDK
+```
+
+Place new code with one test. Code that needs a browser engine or trusted UI
+belongs to Komori. A rule about bytes, identity or grant state
+belongs to the SDK. A developer workflow that needs no engine belongs to the
+CLI.
+
+Today the core lives in the `koodu` crate, and `koodu --inspect` hosts the
+first CLI workflow. Both move to Kakko when it splits out. Komori's command
+line then keeps only runtime options.
+
+### Growing the Kakko SDK
 
 Keep one implementation of each rule. The [inspector](../desktop/src/inspect.rs)
 already shares [Build::verify](../src/admission.rs) between GTK and
-`koodu --inspect`. A future `nappr` command should consume typed results
+`koodu --inspect`. A future `kakko` command should consume typed results
 directly. Keep presentation and command parsing with their callers.
 
-Today verification also rejects every required domain because Koodu
-supports none. When a caller needs to inspect a valid build that Koodu
+Today verification also rejects every required domain because Komori
+supports none. When a caller needs to inspect a valid build that Komori
 cannot launch, report artifact validity and host compatibility separately.
 Preserve refusal before execution. Neither result grants authority.
 
 Start with concrete modules. Split a crate when a consumer needs a smaller
-dependency set or a separate distribution. Before distributing nappr or
-cross-compiling for Android, isolate [native replay checks](../dev/host_binding.py)
+dependency set or a separate distribution. Before distributing Kakko or
+building it for another platform, isolate [native replay checks](../dev/host_binding.py)
 from consumer builds. Preserve source and target checks on replay itself.
 
-Use the Linux and Android ports to identify which platform operations vary.
-Run the same signed inputs and lifecycle cases on both, with independent
-observers for each engine and OS. Before stabilizing the SDK, exercise it in
-a host outside Koodu to expose assumptions both ports share.
+Komori could later run on another platform, such as Android. A second port
+would show which platform operations vary. Run the same signed inputs and
+lifecycle cases on both, with independent observers for each engine and OS.
+Before stabilizing the SDK, exercise it in a host outside Komori to expose
+assumptions Komori makes.
 
 ### Native authority
 
@@ -110,7 +133,7 @@ Headless policy tests prove no ability to execute web napplets without a UI.
 
 Use the pinned public [Applecider dependency](../Cargo.toml). The library
 verifies Nostr events and owns matching, retention, rank and source tracking.
-The SDK coordinates relay work and cancellation. Koodu chooses permitted
+The SDK coordinates relay work and cancellation. Komori chooses permitted
 sources and views, drives operations, invalidates handles and checks delivery.
 Start with separate stores per restricted grant. Share only with evidence of
 equivalent visibility, budgets, lifetime and failure behavior.

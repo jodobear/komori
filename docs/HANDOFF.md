@@ -1,4 +1,4 @@
-# Koodu orchestrator handoff
+# Komori orchestrator handoff
 
 **Keep WebKitGTK. Continue isolated development at [measured Kehto parity](CONTAINMENT.md#development-decision).** See the [C9 decision](CONTAINMENT.md#c9-decision), [C8 evidence](CONTAINMENT.md#c8-decision) and [author trial](../dev/browser/README.md#offline-author-trial). The [inspector](../desktop/) verifies builds without running them. The isolated parser trial now opens Rust sessions. [Current evidence](VERIFICATION.md) covers one third-party initialization and installed inspector measurements. U3 containment, parts of U4, broader U5 compatibility and U7 product qualification remain open. U6 uses isolated loopback only. Keep public relays and publication out of scope.
 
@@ -6,7 +6,7 @@
 
 Deliver the [offline author workflow](PRODUCT.md#3-first-useful-workflow) on Debian/KDE Wayland. Open one existing signed build unchanged. Explain what ran and why a request was refused. Retire it safely on reload and close. A useful first build requires no network or optional domains. Authoring tools, a daemon, signing, publishing and a second engine stay outside this milestone.
 
-Own the Koodu repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
+Own the Komori repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
 
 ## Product roadmap
 
@@ -23,7 +23,7 @@ to find the first unmet outcome. Rerun affected U0–U2 checks when inputs chang
 | [U5 compatibility](#u5-independent-compatibility) | Select an original signed pair now. Execute only under verified lab isolation. | Compare the unchanged pair in a named Paja mode. Separately test [optional shell](PROTOCOL.md#6-capability-policy) absence, readiness and duplicate readiness without granting authority. |
 | [U6 host read](#u6-controlled-applecider-sdk-read) | Independent of offline launch. Use approved loopback only. | Independently observe scoped results, denied contact, dropped inserts, sibling progress and final driver shutdown. Keep the web relay domain unavailable. |
 | [U7 qualification](#u7-qualification) | Measure individual paths early. Qualify the installed workflow only after integration. | Repeat the [product cases](DELIVERY.md#product-cases) on target. Include failed runs, visible startup, reload, idle cost, whole-process memory and shutdown. |
-| [nappr SDK and CLI](#working-toward-nappr) | Run consumer trials as interfaces change. | A fresh agent can use public help or a compiling example, explain a refusal and recover without private source. Require cleanup evidence and recurring external use before [promotion](../CONTRIBUTING.md#developing-with-agents). |
+| [Kakko SDK and CLI](#working-toward-kakko) | Run consumer trials as interfaces change. | A fresh agent can use public help or a compiling example, explain a refusal and recover without private source. Require cleanup evidence and recurring external use before [promotion](../CONTRIBUTING.md#developing-with-agents). |
 
 Keep the inspector read-only pending independent prevention and cleanup
 review. The [development decision](CONTAINMENT.md#development-decision)
@@ -31,12 +31,12 @@ allows isolated work while stronger guarantees remain open. Pause only the
 affected path. Continue independent work within the assignment. Product
 qualification and [release](RELEASING.md) remain separate decisions.
 
-## Working toward nappr
+## Working toward Kakko
 
 Keep Linux first. Follow the [C9 decision](CONTAINMENT.md#c9-decision)
 and keep arbitrary builds disabled until prevention and cleanup are proven.
 
-Offline inspection is the first candidate for the [nappr CLI](PRODUCT.md#product-direction).
+Offline inspection is the first candidate for the [Kakko CLI](PRODUCT.md#product-direction).
 For a [discoverability trial](../CONTRIBUTING.md#developing-with-agents),
 the evaluator selects the valid, changed-byte, required and optional cases
 from the [CLI tests](../desktop/tests/inspect.rs). Copy each signed pair
@@ -71,9 +71,8 @@ exposed missing `Refusal: Error`. Admission now owns redacted Display messages
 and implements Error. Same caller compiles; inspector reuses those messages.
 No package extraction or new SDK pin follows.
 
-Keep [shared logic](ARCHITECTURE.md#growing-the-nappr-sdk) in this repo.
-Revisit platform interfaces when Android work begins after the Linux
-workflow. Package extraction, public SDK stability and release each need
+Keep [shared logic](ARCHITECTURE.md#growing-the-kakko-sdk) in this repo.
+Package extraction, public SDK stability and release each need
 their own evidence. These are future decisions, outside the current assignment.
 
 ## U0. Independently review architecture and verification

@@ -19,7 +19,7 @@ currently confirms this counterexample. Full Paja impact remains unknown.
 Offer the cancellation regression and a cleanup fix if still present.
 Require zero listeners after settlement, no stale commit, no double release
 and unchanged sibling and replacement registrations. After an upstream fix,
-review the changed trace before updating Koodu's expectation.
+review the changed trace before updating Komori's expectation.
 
 ## WebKitGTK embedding
 
@@ -58,14 +58,14 @@ Do not infer the instant of remote close or add a heartbeat to the pinned wire f
 ## Applecider
 
 C5 identified no new public SDK failure. Keep browser policy and adapter
-cleanup in Koodu. For a future SDK finding, isolate the public caller with
+cleanup in Komori. For a future SDK finding, isolate the public caller with
 a passing control and use [paired replay](TESTING.md#sdk-replay) before adoption.
 
 ## Kehto installation reporting
 
 Potential contribution for the [pinned realm locks](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/shell/src/napplet-realm-lock.ts#L222-L229).
 The C7 fixed [partial installation trial](../dev/browser/README.md#staged-module)
-simulates an unavailable method replacement. A hello still arrives. Koodu's
+simulates an unavailable method replacement. A hello still arrives. Komori's
 first descriptor check mistook a read-only original for a successful change.
 The corrected gate compares method identities and refuses this trial.
 This injected condition establishes no failure on a normal browser install.

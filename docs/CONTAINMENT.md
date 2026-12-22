@@ -76,7 +76,7 @@ or ambiguous observation leaves that row open.
 
 [Kehto's preparation](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/shell/src/napplet-srcdoc.ts#L41-L50)
 combines initial checks and early injection. Its [coverage statement](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/docs/policies/NIP-5D-CONFORMANCE.md#L250-L268)
-bounds what Koodu can infer. The [WebKit signal](https://webkitgtk.org/reference/webkitgtk-web-process-extension/stable/signal.ScriptWorld.window-object-cleared.html)
+bounds what Komori can infer. The [WebKit signal](https://webkitgtk.org/reference/webkitgtk-web-process-extension/stable/signal.ScriptWorld.window-object-cleared.html)
 reports JavaScript window initialization. It supplies no allocation veto or
 proof that all allocations emit a signal.
 
@@ -289,7 +289,7 @@ no upstream change, engine migration or permanent patch.
 
 The [pinned draft](https://github.com/nostr-protocol/nips/blob/c56ab13d448b9995db58885813e9901569a96218/5D.md#L92)
 prohibits napplets from creating children. Shells must treat an observed
-child as replacement and should prevent creation. Koodu retains the
+child as replacement and should prevent creation. Komori retains the
 [C0 requirement](#c0-trust-and-failure-contract) that even transient
 children never exist. The [Kehto comparison](KEHTO.md#child-context-parity)
 qualifies specific outcomes. No universal veto follows from those outcomes.
@@ -298,7 +298,7 @@ qualifies specific outcomes. No universal veto follows from those outcomes.
 
 | Question | Evidence | Limit |
 |---|---|---|
-| Do observed children revoke the binding? | Pinned Kehto transport with synthetic peers and a separate Koodu host on WebKitGTK agree at hello, load, port input and deferred release. Clean held work completes. | The lab deliberately permits persistent children in disposable peers. An unobserved transient child still escapes sampling. |
+| Do observed children revoke the binding? | Pinned Kehto transport with synthetic peers and a separate Komori host on WebKitGTK agree at hello, load, port input and deferred release. Clean held work completes. | The lab deliberately permits persistent children in disposable peers. An unobserved transient child still escapes sampling. |
 | Can we hold a module until installation? | [Staging](../dev/browser/README.md#staged-module) removes one known module before parsing. A window-local gate compares installed methods with originals. Missing bootstrap, either disabled lock and one failed method installation with a valid hello refuse entry. | The fixture has one known script. The lab adds diagnostics, changes scheduling and trusts its extension and bootstrap. No general parser, independent author-code monitor or proof of the behavior of every installed method. |
 | Does revocation survive recovery? | One held callback is retried after replacement. The old generation stays retired. A new local callback progresses. [Lean](../proofs/lean/README.md#observed-children) proves the modeled rule. | No Rust domain execution. The model assumes truthful observations. |
 | What can an author see? | The [Relm4 demo](../dev/browser/README.md#isolated-relm4-demo) shows a signed fixture with the original module body, real frame replacement and retirement. | Automated test client, separate from staging and from the inspector. Visible markup alone cannot show that a module executed. |

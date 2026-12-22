@@ -1,8 +1,19 @@
-# Koodu
+# Komori
 
-Koodu is a native runtime for signed web napplets. Linux comes first, Android later.
-We are developing [nappr, our planned Rust SDK and CLI](docs/PRODUCT.md#product-direction),
-alongside Koodu. The current inspector builds as `koodu`. There is no separate `nappr` release yet.
+Komori is a native runtime for signed web napplets on Linux. It is built on
+[Kakko](docs/PRODUCT.md#product-direction), our planned Rust toolkit for napplet hosts.
+
+| Part | What it is | Runs napplets |
+|---|---|---|
+| Kakko SDK | Rust library that verifies builds and owns grants, sessions, expiry and cleanup rules | No |
+| `kakko` CLI | Inspects and validates builds offline | No |
+| Komori | The app. Adds a browser engine, containment and trusted approval UI to Kakko | Yes |
+
+To write and publish napplets, use the [napplet CLI](https://github.com/napplet/web).
+Kakko is the Rust counterpart of the [Kehto](https://github.com/kehto/web) runtime toolkit.
+
+The project was called Koodu. The package, binary, paths and environment variables
+still use `koodu` until the [code rename](docs/RENAME.md). There is no separate `kakko` release yet.
 
 Start the [GTK4 and Relm4 inspector](desktop/) with `koodu`. Choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
 
@@ -26,7 +37,7 @@ dev/check
 | What can an author do first? | [Product](docs/PRODUCT.md) |
 | What still blocks execution? | [Kehto parity and outstanding guarantees](docs/CONTAINMENT.md#development-decision) |
 | Which fixes could help other projects? | [Upstream opportunities](docs/UPSTREAM.md) |
-| Which Kehto behaviors belong in Koodu? | [Runtime comparison and gaps](docs/KEHTO.md) |
+| Which Kehto behaviors belong in Komori? | [Runtime comparison and gaps](docs/KEHTO.md) |
 | Which drafts, capabilities and launch rules apply? | [Protocol](docs/PROTOCOL.md) |
 | Who owns authority and cleanup? | [Architecture](docs/ARCHITECTURE.md) |
 | What evidence would establish support? | [Acceptance and delivery](docs/DELIVERY.md) |
@@ -34,4 +45,4 @@ dev/check
 | Where should an agent start? | [Product roadmap and handoff](docs/HANDOFF.md#product-roadmap) and [engineering playbook](CONTRIBUTING.md#developing-with-agents) |
 | How do I change it? | [Contributing](CONTRIBUTING.md), [Rust style](STYLE.md) and [release limits](docs/RELEASING.md) |
 
-The unpublished Cargo package is `koodu`. Koodu owns its product and delivery. Applecider is a [pinned dependency](Cargo.toml).
+The unpublished Cargo package is `koodu`. Komori owns its product and delivery. Applecider is a [pinned dependency](Cargo.toml).
