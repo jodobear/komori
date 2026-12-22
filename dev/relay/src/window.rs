@@ -293,7 +293,7 @@ fn desktop(case: String) {
     let a = Rc::new(open(&host, "disconnect-a"));
     let button = gtk::Button::with_label("Suspend local profile read");
     let window = gtk::Window::builder()
-        .title("Koodu grant trial")
+        .title("Komori grant trial")
         .child(&button)
         .build();
     let owner = host.clone();

@@ -99,12 +99,12 @@ def exercise(inspector, kde, send, press, check, events, paths):
             print('HTML', events(), flush=True)
         if step < 2:
             press('cancel')
-            active(inspector, 'Koodu')
+            active(inspector, 'Komori')
             check('cancelled HTML' if step else 'cancelled', verdict='Open cancelled')
             send('reload', expect_disabled=True)
 
     begin = press(str(paths[1]))
-    active(inspector, 'Koodu')
+    active(inspector, 'Komori')
     check('verified A', 'valid.json', [1, 2])
     first = interval(inspector, begin)
     paths[0].write_bytes(Path('optional.json').read_bytes())

@@ -43,7 +43,7 @@ pub(super) fn run() {
     let status = gtk::Label::new(None);
     panel.append(&status);
     let window = gtk::Window::builder()
-        .title("Koodu grant trial")
+        .title("Komori grant trial")
         .default_width(800)
         .default_height(360)
         .child(&panel)

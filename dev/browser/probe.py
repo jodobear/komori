@@ -14,7 +14,7 @@ gi.require_version("WebKit", "6.0")
 from gi.repository import GLib, Gtk, WebKit
 
 loop = GLib.MainLoop()
-win = Gtk.Window(title="Koodu")
+win = Gtk.Window(title="Komori")
 session = WebKit.NetworkSession.new_ephemeral()
 if os.path.isfile("/lab/frames.so"):
     WebKit.WebContext.get_default().set_web_process_extensions_directory("/lab")
