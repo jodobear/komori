@@ -5,7 +5,23 @@ runtime is now Komori and the toolkit is Kakko. The documentation uses the new
 names. Code, packages, paths and the repository still use `koodu`.
 
 This plan covers the code rename. Each step is a separate pull request that
-needs approval. None of it has started.
+needs approval.
+
+## Status
+
+| Step | State |
+|---|---|
+| Documentation | Done in [#63](https://github.com/jodobear/koodu/pull/63), 2026-12-22 |
+| 1 to 8 below | Not started |
+
+Start with step 1. Steps 1 to 4 stay inside the repository. Steps 5, 6 and 8
+need the owner.
+
+Branches made before #63 may conflict in docs that #63 renamed. Keep the
+branch's text and apply the same rename to it, Koodu to Komori and nappr to
+Kakko. Leave `koodu` in commands, paths, variables and links, and leave
+`CHANGELOG.md` alone. `work/offline-author-c9` has one such conflict, in
+`docs/HANDOFF.md`.
 
 ## Names
 
@@ -104,7 +120,8 @@ placeholder is permanent and public. Do it only with explicit approval.
 
 ## Audit
 
-Checked against the repository on 2026-12-22.
+Checked against `master` at #63 on 2026-12-22. Rerun the inventory before
+step 1, because later branches can add new uses of the old name.
 
 - 70 tracked non-Markdown files mention `koodu`. I classified every one.
   Each falls under a step above or under "What keeps the old name".
