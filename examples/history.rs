@@ -156,7 +156,7 @@ fn effect(error: Error) -> &'static str {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    eprintln!("{}", env!("KOODU_BINDING"));
+    eprintln!("{}", env!("KOMORI_BINDING"));
     let fixtures = serde_json::from_str(include_str!("../dev/headless/signed-fixtures.json"))?;
     let mut input = io::stdin().lock();
     let mut seen = false;

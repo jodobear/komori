@@ -16,7 +16,7 @@ when a workflow is hard to discover, use or verify.
 
 - Use [owned temporary work](docs/AGENT_WORK.md) for agent builds and worktrees.
   Reuse one private target per run, seed dependencies with `--reuse-deps`.
-  Save required evidence in `KOODU_EVIDENCE_DIR` before cleanup. Finish owned
+  Save required evidence in `KOMORI_EVIDENCE_DIR` before cleanup. Finish owned
   runs before handoff; report retained work. Inspect `dev/agent-work sweep` at
   task start. Clean only this task's runs or explicitly assigned cleanup, with
   `sweep --apply --run RUN_NAME`. Age and idle locks grant no ownership. Shared

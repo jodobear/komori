@@ -11,7 +11,8 @@ The packages, inspector command and repository now use `komori`.
 |---|---|
 | 1. Packages and binary | Implemented |
 | 2. Desktop identity | Implemented |
-| 3 and 4. Variables and temporary paths | Pending |
+| 3. Build and environment variables | Implemented |
+| 4. Scripts and temporary paths | Pending |
 | 5. Fleet | Verify existing controls. No runner rename required |
 | 6. GitHub repository | Renamed to `jodobear/komori` |
 | 7. Kakko split | Deferred until a consumer needs it |

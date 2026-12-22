@@ -52,7 +52,7 @@ def tree_digest(root):
     return hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest()
 
 def binding():
-    archive = ROOT / '.koodu-replay.json'
+    archive = ROOT / '.komori-replay.json'
     if archive.exists():
         context = json.loads(archive.read_text())
         revision = context['app_sha']
@@ -93,5 +93,5 @@ def binding():
 
 if __name__ == '__main__':
     b = binding()
-    print('KOODU_REVISION=' + b['revision'])
-    print('KOODU_BINDING=' + json.dumps(b, sort_keys=True, separators=(',', ':')))
+    print('KOMORI_REVISION=' + b['revision'])
+    print('KOMORI_BINDING=' + json.dumps(b, sort_keys=True, separators=(',', ':')))

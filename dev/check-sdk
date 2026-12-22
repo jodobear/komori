@@ -48,7 +48,7 @@ text, count = re.subn(r'^applecider = .*$', 'applecider = { path = "../sdk" }', 
 if count != 1:
     raise SystemExit('expected exactly one dependency override')
 manifest.write_text(text)
-(app/'.koodu-replay.json').write_text(json.dumps(context,indent=2)+'\n')
+(app/'.komori-replay.json').write_text(json.dumps(context,indent=2)+'\n')
 env = dict(metadata_env(), CARGO_BUILD_TARGET=target, CARGO_TARGET_DIR=str(work/'target'), CARGO_BUILD_JOBS='2',
            CARGO_NET_OFFLINE='true', PYTHONDONTWRITEBYTECODE='1')
 records=[]
@@ -84,7 +84,7 @@ except ValueError as error:
     raise SystemExit(f'{error}; evidence {work}') from error
 command(['cargo','+1.100.1','build','--offline','--locked','--example','e5','--example','ranks','--example','lifecycle','--target',target])
 compiled=command(['python3','dev/host_binding.py'])
-expected=json.loads(next(line.removeprefix('KOODU_BINDING=') for line in compiled.splitlines() if line.startswith('KOODU_BINDING=')))
+expected=json.loads(next(line.removeprefix('KOMORI_BINDING=') for line in compiled.splitlines() if line.startswith('KOMORI_BINDING=')))
 if expected['revision'] != app_sha or expected['sdk']['sha'] != sdk_sha or expected['context'] != context or expected['target'] != target:
     raise SystemExit('archived source/SDK/target binding mismatch')
 command(['python3','dev/run-host.py','--output',str(work/'e5')])

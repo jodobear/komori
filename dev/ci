@@ -170,7 +170,7 @@ def main():
     env = dict(os.environ, TMPDIR=str(dest), PYTHONDONTWRITEBYTECODE="1",
                CARGO_NET_OFFLINE="true", CARGO_TERM_COLOR="never", CARGO_TERM_QUIET="false",
                CARGO_TERM_VERBOSE="false", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
-    env.pop("KOODU_MUTATION_ROOT", None)
+    env.pop("KOMORI_MUTATION_ROOT", None)
     env.setdefault("CARGO_BUILD_JOBS", "2")
     gate = stage(dest, "gate", [sys.executable, "-B", "dev/test_ci.py"], env)
     if controls_only:
