@@ -309,13 +309,15 @@ def check(case, record):
         check_web(case, record)
     else:
         check_lab(case, record, hits, times)
+    if case == "bind-overdue":
+        hits.append(["/overdue", "control=1"])
     hits.append(["/pending", "control=1"])
     if case == "author-death":
         hits.append(["/recover", "control=2"])
     if record["hits"] != hits:
         raise ValueError("unexpected network or cookie observations")
     action = case.removeprefix("author-").removeprefix("bind-") if bound else case
-    samples = {"death": 3, "suspend": 5}.get(action, 4)
+    samples = {"death": 3, "suspend": 5, "overdue": 6}.get(action, 4)
     if case == "bind-demo" or case in binding.AUTHOR:
         demo.resources(record)
         samples += 3 if case == "author-retry" else 2
@@ -329,6 +331,8 @@ def check(case, record):
         raise ValueError("wrong stops")
     timeline = record["timeline"]
     fields = {"pending", "stop", "disconnect"}
+    if case == "bind-overdue":
+        fields.update(("frozen", "expired", "resumed"))
     if case in binding.AUTHOR:
         control = record["control"]
         if type(control) is not int or not 0 < control < 65536 or not exact(record["accepted"], [control]):
@@ -343,6 +347,9 @@ def check(case, record):
         or not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"]
     ):
         raise ValueError("work did not span first stop")
+    if case == "bind-overdue" and not (0 < timeline["frozen"] <= timeline["expired"] - 500_000_000
+                                        and timeline["expired"] <= timeline["resumed"] < timeline["pending"]):
+        raise ValueError("deadline outside renderer stop")
     seen = set(pids[:2])
     if bound:
         ownership.check(case, record)

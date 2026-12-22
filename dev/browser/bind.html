@@ -107,6 +107,11 @@ function bind(slot) {
     labels.set(slot.port, 'close-' + slot.id);
     slot.port.onmessage = event => {
         if (!current(slot, 'port', event.ports)) return;
+        if (scenario === 'bind-overdue' && !event.ports.length && slot.waiting === event.data) {
+            events.push(event.data);
+            slot.waiting = null;
+            return;
+        }
         if (slot.testPeer && event.data === 'defer' && !slot.deferred && !event.ports.length) {
             slot.deferred = defer(slot);
             events.push('hold-envelope');
@@ -173,11 +178,27 @@ function peer(mode) {
 const recovery = scenario.startsWith('bind-child-');
 const checkpoint = recovery || scenario === 'bind-clean-release';
 
-function testPeer(mode) {
+function testPeer(mode, id) {
     const child = () => document.body.append(document.createElement('iframe'));
     const channel = new MessageChannel();
     if (mode === 'bind-child-hello') child();
     channel.port1.onmessage = event => {
+        if (mode === 'bind-overdue' && event.data === 'work') {
+            // Diagnostic peers only. No bootstrap, session grant or heartbeat.
+            if (id === 1) {
+                channel.port1.postMessage('closing');
+                channel.port1.close();
+            } else if (id === 2) {
+                channel.port1.postMessage('silent');
+                channel.port1.onmessage = null;
+            } else if (id === 3) {
+                setTimeout(() => channel.port1.postMessage('late'), 5000);
+                channel.port1.postMessage('scheduled');
+            } else {
+                channel.port1.postMessage('responsive');
+            }
+            return;
+        }
         if (event.data === 'defer') channel.port1.postMessage('defer');
         if (event.data === 'child') child();
         if (event.data === 'port') {
@@ -191,7 +212,8 @@ function testPeer(mode) {
 async function open(hold = false) {
     const frame = document.createElement('iframe');
     const slot = {id: ++generation, frame, hold, loads: 0};
-    slot.testPeer = (checkpoint && slot.id === 1) || (scenario === 'bind-progress' && slot.id === 2);
+    slot.testPeer = scenario === 'bind-overdue' || (checkpoint && slot.id === 1)
+        || (scenario === 'bind-progress' && slot.id === 2);
     frame.sandbox = 'allow-scripts';
     frame.onload = () => {
         if (!current(slot, 'load')) return;
@@ -208,7 +230,7 @@ async function open(hold = false) {
         const barrier = ['bind-child-hello', 'bind-child-load'].includes(scenario)
             ? '<img crossorigin="anonymous" src="/barrier">' : '';
         frame.srcdoc = '<body>' + barrier + '<script>(' + testPeer + ')('
-            + JSON.stringify(scenario) + ')<\/script>';
+            + JSON.stringify(scenario) + ',' + slot.id + ')<\/script>';
     }
     document.body.append(frame);
     // Resolve the sender at handoff. Reading contentWindow here initializes a blank window.
@@ -407,6 +429,28 @@ if (location.pathname === '/sibling') {
         deliver(next);
         retire(next);
     }
+    removeEventListener('message', receive);
+} else if (scenario === 'bind-overdue') {
+    const waiting = [first, await open(), await open()];
+    const sibling = await open();
+    const replies = ['closing', 'silent', 'scheduled', 'responsive'];
+    for (const slot of [...waiting, sibling]) {
+        slot.waiting = replies[slot.id - 1];
+        slot.port.postMessage('work');
+        await until(() => slot.waiting === null);
+    }
+    const held = waiting.map(defer);
+    // Only the independent Rust deadline releases this response.
+    if (!(await fetch('/overdue')).ok) throw Error('missing deadline');
+    events.push('overdue');
+    for (const slot of waiting) retire(slot);
+    for (const release of held) release();
+    sibling.port.postMessage('defer');
+    await until(() => sibling.deferred);
+    sibling.deferred();
+    sibling.deferred();
+    retire(sibling);
+    if (sessions.size) throw Error('live peer');
     removeEventListener('message', receive);
 } else if (scenario === 'bind-progress') {
     const sibling = await open();
