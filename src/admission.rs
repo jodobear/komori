@@ -1,4 +1,4 @@
-//! Offline launch admission for a signed local manifest and a single HTML file.
+//! Offline verification of signed kind 35129 manifests and exact HTML bytes.
 //! A verified build carries provenance only. Launch and grants remain host decisions.
 
 use applecider::{Event, event::VerifiedEvent};
@@ -20,6 +20,7 @@ pub enum Refusal {
     Kind,
     Description,
     Identifier,
+    Identity,
     Hash,
     Bytes,
     Declaration,
@@ -38,6 +39,7 @@ impl std::fmt::Display for Refusal {
             Self::Kind => "Expected a kind 35129 manifest.",
             Self::Description => "Missing plain-text description.",
             Self::Identifier => "Expected one nonempty d tag.",
+            Self::Identity => "Manifest does not match the requested identity.",
             Self::Hash => "Expected one lowercase SHA-256 x tag.",
             Self::Bytes => "HTML differs from the signed hash. Select the exact build.",
             Self::Declaration => "Malformed domain declaration.",
@@ -49,29 +51,80 @@ impl std::fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-/// Immutable verified bytes and signed metadata, independent of the input files.
-/// Render all text as untrusted plain text, never markup.
-pub struct Build {
+/// Expected identity for a named kind 35129 manifest.
+#[derive(Clone, Copy)]
+pub enum ManifestTarget<'a> {
+    /// Match the signed publisher and literal d-tag value.
+    Named {
+        publisher: &'a str,
+        identifier: &'a str,
+    },
+    /// Match one signed event ID and constrain its publisher when supplied.
+    Exact {
+        event_id: &'a str,
+        publisher: Option<&'a str>,
+    },
+}
+
+// Local callers already have bytes and report a mismatch before bad declarations.
+enum Input<'a> {
+    Local(&'a [u8]),
+    Address(ManifestTarget<'a>),
+}
+
+impl ManifestTarget<'_> {
+    fn matches(self, event: &Event, d: &str) -> bool {
+        match self {
+            Self::Named {
+                publisher,
+                identifier,
+            } => event.pubkey == publisher && d == identifier,
+            Self::Exact {
+                event_id,
+                publisher,
+            } => event.id == event_id && publisher.is_none_or(|key| event.pubkey == key),
+        }
+    }
+}
+
+/// Signed metadata for one kind 35129 event. The artifact remains unverified.
+/// Render all text as untrusted plain text.
+#[derive(Clone)]
+pub struct VerifiedManifest {
     manifest_id: String,
     publisher: String,
+    created_at: u64,
     identifier: String,
     hash: String,
     description: String,
+    required: Vec<String>,
     optional: Vec<String>,
-    artifact: Box<[u8]>,
 }
 
-impl Build {
-    /// Verify exact bytes without performing I/O. Callers reading files must also
-    /// cap their reads before allocating. No web domain is currently available.
-    pub fn verify(manifest: &[u8], artifact: &[u8]) -> Result<Self, Refusal> {
+impl VerifiedManifest {
+    /// Check the original event JSON, signature, requested identity and signed
+    /// declarations before exposing the artifact hash. Performs no I/O.
+    /// Bound reads at [`MANIFEST_LIMIT`] before allocating.
+    ///
+    /// ```
+    /// use komori::admission::{ManifestTarget, Refusal, VerifiedManifest};
+    ///
+    /// fn artifact_hash(raw: &[u8], publisher: &str, identifier: &str) -> Result<String, Refusal> {
+    ///     let target = ManifestTarget::Named { publisher, identifier };
+    ///     Ok(VerifiedManifest::verify(raw, target)?.hash().to_owned())
+    /// }
+    /// ```
+    pub fn verify(manifest: &[u8], target: ManifestTarget<'_>) -> Result<Self, Refusal> {
+        Self::check(manifest, Input::Address(target))
+    }
+
+    fn check(manifest: &[u8], input: Input<'_>) -> Result<Self, Refusal> {
         if manifest.len() > MANIFEST_LIMIT {
             return Err(Refusal::ManifestTooLarge);
         }
-        if artifact.len() > ARTIFACT_LIMIT {
-            return Err(Refusal::ArtifactTooLarge);
+        if let Input::Local(artifact) = input {
+            check_artifact_input(artifact)?;
         }
-        std::str::from_utf8(artifact).map_err(|_| Refusal::Encoding)?;
         let event: Event = serde_json::from_slice(manifest).map_err(|_| Refusal::Manifest)?;
         let event = VerifiedEvent::try_from(event)
             .map_err(|_| Refusal::Signature)?
@@ -87,23 +140,32 @@ impl Build {
         if hash.len() != 64 || !hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
             return Err(Refusal::Hash);
         }
-        if Sha256::hash(artifact).to_string() != hash {
-            return Err(Refusal::Bytes);
-        }
-        let required = domains(&event.tags, "R")?;
-        let optional = domains(&event.tags, "O")?;
-        if !required.is_empty() {
-            return Err(Refusal::Required(required));
+        match input {
+            Input::Local(artifact) => check_artifact_hash(artifact, hash)?,
+            Input::Address(target) => {
+                if !target.matches(&event, identifier) {
+                    return Err(Refusal::Identity);
+                }
+            }
         }
         Ok(Self {
             manifest_id: event.id,
             publisher: event.pubkey,
+            created_at: event.created_at,
             identifier: identifier.to_owned(),
             hash: hash.to_owned(),
             description: event.content,
-            optional,
-            artifact: artifact.into(),
+            required: domains(&event.tags, "R")?,
+            optional: domains(&event.tags, "O")?,
         })
+    }
+
+    /// Check size, UTF-8 encoding and exact bytes before domain availability.
+    /// Performs no I/O. Bound reads at [`ARTIFACT_LIMIT`] before allocating.
+    pub fn verify_artifact(&self, artifact: &[u8]) -> Result<Build, Refusal> {
+        check_artifact_input(artifact)?;
+        check_artifact_hash(artifact, &self.hash)?;
+        self.clone().into_build(artifact)
     }
 
     /// Signed event ID.
@@ -116,12 +178,17 @@ impl Build {
         &self.publisher
     }
 
+    /// Signed event timestamp in Unix seconds.
+    pub fn created_at(&self) -> u64 {
+        self.created_at
+    }
+
     /// Signed d-tag value.
     pub fn identifier(&self) -> &str {
         &self.identifier
     }
 
-    /// Lowercase SHA-256 of the original artifact.
+    /// Signed lowercase SHA-256 artifact hash.
     pub fn hash(&self) -> &str {
         &self.hash
     }
@@ -131,15 +198,91 @@ impl Build {
         &self.description
     }
 
-    /// Requested optional domains. Their presence grants no capability.
+    /// Declared required domains.
+    pub fn required(&self) -> &[String] {
+        &self.required
+    }
+
+    /// Declared optional domains. Their presence grants no capability.
     pub fn optional(&self) -> &[String] {
         &self.optional
+    }
+
+    fn into_build(self, artifact: &[u8]) -> Result<Build, Refusal> {
+        if !self.required.is_empty() {
+            return Err(Refusal::Required(self.required));
+        }
+        Ok(Build {
+            manifest: self,
+            artifact: artifact.into(),
+        })
+    }
+}
+
+/// Immutable verified bytes and signed metadata, independent of the input files.
+/// Render all text as untrusted plain text.
+pub struct Build {
+    manifest: VerifiedManifest,
+    artifact: Box<[u8]>,
+}
+
+impl Build {
+    /// Verify a local manifest and its exact artifact bytes without performing
+    /// I/O. Callers reading files must also cap their reads before allocating.
+    /// No web domain is currently available.
+    pub fn verify(manifest: &[u8], artifact: &[u8]) -> Result<Self, Refusal> {
+        VerifiedManifest::check(manifest, Input::Local(artifact))?.into_build(artifact)
+    }
+
+    /// Signed event ID.
+    pub fn manifest_id(&self) -> &str {
+        self.manifest.manifest_id()
+    }
+
+    /// Verified publisher public key.
+    pub fn publisher(&self) -> &str {
+        self.manifest.publisher()
+    }
+
+    /// Signed d-tag value.
+    pub fn identifier(&self) -> &str {
+        self.manifest.identifier()
+    }
+
+    /// Lowercase SHA-256 of the original artifact.
+    pub fn hash(&self) -> &str {
+        self.manifest.hash()
+    }
+
+    /// Signed description, suitable only for plain-text display.
+    pub fn description(&self) -> &str {
+        self.manifest.description()
+    }
+
+    /// Requested optional domains. Their presence grants no capability.
+    pub fn optional(&self) -> &[String] {
+        self.manifest.optional()
     }
 
     /// Original, unmodified UTF-8 bytes. Never reopen the path for execution.
     pub fn artifact(&self) -> &[u8] {
         &self.artifact
     }
+}
+
+fn check_artifact_input(artifact: &[u8]) -> Result<(), Refusal> {
+    if artifact.len() > ARTIFACT_LIMIT {
+        return Err(Refusal::ArtifactTooLarge);
+    }
+    std::str::from_utf8(artifact).map_err(|_| Refusal::Encoding)?;
+    Ok(())
+}
+
+fn check_artifact_hash(artifact: &[u8], hash: &str) -> Result<(), Refusal> {
+    if Sha256::hash(artifact).to_string() != hash {
+        return Err(Refusal::Bytes);
+    }
+    Ok(())
 }
 
 fn values<'a>(tags: &'a [Vec<String>], name: &'a str) -> impl Iterator<Item = Option<&'a str>> {

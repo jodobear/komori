@@ -35,6 +35,22 @@ kinds explicitly. Ignore unusable optional source metadata, use generic artwork.
 A local pair tests execution only. Full resolution from relays and Blossom,
 snapshots and kind `15129` need separate evidence.
 
+For a named request, [VerifiedManifest::verify](../src/admission.rs) checks
+the signed publisher and literal `d` against the requested values. For a
+pinned request it checks the event ID and any supplied publisher. Two
+events can share the same HTML and declare different domains. Pin the
+event ID to reproduce a specific declaration.
+
+Pass the original event JSON, including extensions, within 64 KiB. Check
+the result before requesting any artifact. The signed `x` tells the caller
+which bytes to retrieve. It grants no network access. Use
+`verify_artifact` on the returned manifest to check the exact UTF-8 HTML
+within 4 MiB and reject unavailable required domains. Callers with both
+inputs can keep using `Build::verify`. Neither API selects a relay,
+downloads content or launches a document.
+
+### Document handoff
+
 1. Establish the embedding document's `frame-src 'none'` policy before creating
    the frame. Refuse launch if enforcement cannot be established.
 2. Use `srcdoc` with only `sandbox="allow-scripts"`. Place the draft's restrictive
