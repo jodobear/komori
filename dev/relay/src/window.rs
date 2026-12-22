@@ -256,7 +256,6 @@ async fn read_fresh(host: &Host, fresh: &Grant) {
 fn stop(host: &Host, reason: &str) {
     mark(reason);
     host.borrow_mut().stop();
-    host.borrow_mut().stop();
     mark("stopped");
 }
 
@@ -316,8 +315,21 @@ fn desktop(case: String) {
                 input("quit").await;
                 stop(&host, "quit");
             } else if case == "interrupt" {
+                let raw = serde_json::to_vec(&fixture("HIGH_42")).unwrap();
+                let held = host.borrow_mut().commit(&op, &raw, 50).unwrap().unwrap();
+                let late = prompt(&host, &a, A, 20);
                 interrupt.recv().await.unwrap();
                 stop(&host, "interrupt");
+                assert!(host.borrow().is_empty());
+                // The supervisor withholds drain until the second signal is handled.
+                interrupt.recv().await.unwrap();
+                stop(&host, "repeat");
+                assert!(matches!(
+                    host.borrow_mut().approve(late),
+                    Err(Error::Revoked)
+                ));
+                assert_eq!(host.borrow_mut().deliver(held), Err(Error::Revoked));
+                mark("discarded");
             }
             assert!(matches!(result.await, Outcome::NoResult));
             assert!(matches!(host.borrow_mut().effect(&op), Err(Error::Revoked)));

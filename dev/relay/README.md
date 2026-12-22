@@ -71,7 +71,13 @@ The supervisor verifies window ownership and focus before sending input.
   the five-second deadline, plus missing and duplicate admission records.
 - Close that window with another read pending. Exercise scripted quit
   and SIGINT in separate processes. Require cancellation before disconnect,
-  repeated stop, joined drivers and no remaining child.
+  joined drivers and no remaining child. For SIGINT, hold a signed callback
+  and a decision across shutdown. Send a second signal after matching CLOSE,
+  before releasing the driver. Require one cancellation and disconnect,
+  rejection of both stale actions and normal owner exit within four seconds
+  of the first signal and before the original five-second read limit.
+  These bounds belong to the trial. Reject traces with missing or early
+  repetition and an exit at the first deadline.
 - After the suspended owner closes and exits, restart the trusted GTK
   test owner on the same display, home and loopback listener. Require
   an empty session set. Reject a prompt and check the listener for queued
