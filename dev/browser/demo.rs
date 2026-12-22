@@ -739,9 +739,9 @@ impl SimpleComponent for Demo {
         );
         if workspace::active() {
             relm4::set_global_css("
-                .bar button { background: #ecf9f6; color: #143b3e; border: 1px solid #ecf9f6; }
+                .bar button { background: #00634f; color: white; border: 1px solid #438f83; }
                 .bar button:disabled { background: #354d60; color: #cbdce5; border-color: #50697b; opacity: 1; }
-                .bar button:hover:enabled { background: #a2f3db; }
+                .bar button:hover:not(:disabled) { background: #007b65; }
                 .bar button:focus-visible { outline: 2px solid #53dabb; outline-offset: 3px; }
                 .refusal { color: #9f361a; }
             ");

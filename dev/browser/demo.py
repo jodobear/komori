@@ -149,13 +149,35 @@ def check_labels(text, index, second):
         if label not in text:
             raise ValueError(f"missing demo label {label!r} in {text!r}")
 
+
 def check_keyboard(log):
-    expected = []
-    for key in (24, 28, 28, 19, 19, 16):
-        expected.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
-    events = re.findall(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)", log)
-    if [(int(k), int(v)) for k, v in events] != expected or "org_kde_kwin_fake_input" in log:
-        raise ValueError("wrong workspace keyboard sequence or client access")
+    # Pair each observed read and delivered shortcut with the next host effect.
+    steps = [
+        ("idle", "open", 24, "inspected"),
+        ("inspect", "preview", 28, "preview refused"),
+        ("blocked", "preview", 28, "admitted 1"),
+        ("1", "reload", 19, "disconnect 1"),
+        ("refusal", "retry", 19, "admitted 2"),
+        ("2", "retire", 16, "disconnect 2"),
+    ]
+    expected, edges = [], []
+    effects = {"KSESSION " + effect for _, _, _, effect in steps}
+    for stage, action, key, effect in steps:
+        files = [] if stage == "idle" else [1, 2]
+        expected.extend([f"KFILES {stage} {files}", f"KSESSION key {action}", key, "KSESSION " + effect])
+        edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
+    actual, events = [], []
+    for line in log.splitlines():
+        if "KFILES" in line or "KSESSION key" in line or line in effects:
+            actual.append(line)
+        match = re.search(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)$", line)
+        if match:
+            code, state = map(int, match.groups())
+            events.append((code, state))
+            if state and code != 29:
+                actual.append(code)
+    if events != edges or actual != expected or "org_kde_kwin_fake_input" in log:
+        raise ValueError("wrong workspace reads, keyboard sequence or client access")
 
 
 def check_inspection(text, stage):
