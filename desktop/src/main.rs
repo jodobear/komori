@@ -1,6 +1,7 @@
-//! Inspect a local signed pair without giving any authority to its contents.
+//! Inspect a local signed pair or decode an offline address.
 #![forbid(unsafe_code)]
 
+mod address;
 mod choose;
 mod inspect;
 mod pair;
@@ -13,13 +14,20 @@ const HELP: &str = "Komori offline signed-build inspector
 Usage: komori
        komori MANIFEST HTML
        komori --inspect MANIFEST HTML
+       komori --inspect-address ADDRESS
        komori --help
 
-No arguments opens GTK. Two paths opens GTK with a signed JSON manifest
-and its exact HTML artifact. --inspect prints a report without a display.
-Neither mode executes HTML, grants permissions or contacts relays.
+Run without arguments to open GTK. Supply two paths to open a signed JSON
+manifest and its exact HTML in GTK. Use ./ for names starting with a dash.
+--inspect prints a report without a display. No mode executes HTML, grants
+permissions or contacts relays.
 
-Inputs must be local regular files, not final symlinks or devices.
+--inspect-address decodes a bare naddr or nevent up to 1023 bytes.
+It reports requested identity and relay hint count. It opens no input files
+or display, contacts no relays, and verifies no event. On refusal, copy the
+bare address again without a URL prefix or surrounding whitespace.
+
+Build inputs must be local regular files, not final symlinks or devices.
 Limits: manifest 64 KiB; HTML 4 MiB; UTF-8 HTML.
 Verification checks the event signature and the exact signed HTML hash.
 Changed bytes: select the original matching pair. Do not edit or re-sign it.
@@ -29,6 +37,7 @@ Refusal may hide declarations. Missing output does not mean no requests.
 Identifiers and domain lists are escaped, bounded previews.
 
 Exit codes for --inspect: 0 verified; 1 refused or unreadable; 2 usage error.
+Exit codes for --inspect-address: 0 decoded; 1 refused; 2 usage error.
 --help and -h print this help and exit 0 without opening GTK or input files.";
 
 fn main() -> ExitCode {
@@ -53,10 +62,30 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        [flag, input] if flag == "--inspect-address" => {
+            let result = input
+                .to_str()
+                .ok_or_else(|| "Expected a UTF-8 address.".to_owned())
+                .and_then(|input| inspect::address_report(input).map_err(|err| err.to_string()));
+            match result {
+                Ok(report) => {
+                    println!("{report}");
+                    ExitCode::SUCCESS
+                }
+                Err(reason) => {
+                    eprintln!("Address refused. {reason} Copy the original bare naddr or nevent.");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         [] => window::run(None),
-        [manifest, html] if manifest != "--inspect" => window::run(Some(Pair::new(manifest, html))),
+        [manifest, html] if !manifest.as_encoded_bytes().starts_with(b"-") => {
+            window::run(Some(Pair::new(manifest, html)))
+        }
         _ => {
-            eprintln!("Usage: komori | komori [--inspect] MANIFEST HTML");
+            eprintln!(
+                "Usage: komori | komori [--inspect] MANIFEST HTML | komori --inspect-address ADDRESS | komori --help"
+            );
             ExitCode::from(2)
         }
     }

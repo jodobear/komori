@@ -12,6 +12,25 @@ cargo +1.100.1 clippy --all-targets --locked --offline -- -D warnings
 "$CARGO_TARGET_DIR/debug/komori" --inspect ../dev/admission/valid.json ../dev/admission/index.html
 ```
 
+## Inspect an address offline
+
+Run `komori --inspect-address ADDRESS` without a display. Supply a bare
+Bech32 pointer of at most 1023 bytes. Omit `nostr:` and surrounding spaces.
+Command arguments may be visible in shell history and process listings.
+
+- An `naddr` requests kind 35129 from a publisher under a literal, nonblank
+  identifier. The report escapes and shortens long identifiers for display.
+- An `nevent` pins the full event ID. The report marks missing publisher
+  and kind fields as absent. A supplied kind must be 35129.
+
+The command counts relay hints without printing or contacting them. It
+fetches nothing and verifies no signature. Exit 0 means decoded, 1 means
+refused and 2 means incorrect usage. To verify a build, obtain its signed
+manifest and exact HTML separately. Check the reported identity against
+your request.
+
+## Inspect a local build
+
 Run `komori` to open the GTK window. Select **Open** or press Ctrl+O, choose
 the signed JSON manifest, then its HTML file. Opening a new pair clears the
 old identity and paths immediately. Neither input goes to the reader until
@@ -20,7 +39,8 @@ both choices succeed. Cancelling either step leaves Reload disabled.
 File selection needs a session bus and the XDG FileChooser portal with
 request handle tokens. The host requests a modal dialog without a platform
 window handle. The desktop controls its placement. If the portal is missing,
-use `komori MANIFEST HTML` to start with two local paths.
+use `komori MANIFEST HTML` to start with two local paths. Prefix a manifest
+filename that starts with a dash with `./`.
 
 Use `komori --help` or `komori -h` for inputs, limits, refusal recovery and
 exit codes without a display. Use `komori --inspect MANIFEST HTML` without a display. Exit codes are 0 for

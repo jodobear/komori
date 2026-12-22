@@ -1113,9 +1113,11 @@ dependencies = [
 name = "komori-desktop"
 version = "0.1.0"
 dependencies = [
+ "bech32",
  "gtk4",
  "komori",
  "libc",
+ "nostr",
  "relm4",
  "tokio",
 ]
