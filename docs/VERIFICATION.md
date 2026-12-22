@@ -36,7 +36,15 @@ HTTP-only cookies, localStorage and the original IndexedDB and Cache
 Storage markers in the final persistent session. Both intervening
 ephemeral sessions started empty. Each launch read back fresh markers
 after reopening the database and the named cache. This covers the fixed
-top-level page on one loopback origin. HTTP cache reuse remains untested.
+top-level page on one loopback origin.
+
+With a two-second interval before shutdown, both persistent clients
+reported the first cacheable response body twice. The final client made no
+request for the resource. Each ephemeral client fetched two distinct
+bodies. With `no-store`, all four fetched twice. In an earlier run
+without the interval, the last persistent client fetched again. These
+results leave immediate shutdown and other origins unqualified.
+
 Navigation refusal, one blocked fetch destination
 and [external cgroup limits](../dev/browser/README.md#whole-process-limits)
 cover specific effects. They leave general external I/O, exhaustion, other
