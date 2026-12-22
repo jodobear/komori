@@ -53,11 +53,19 @@ retired profile, no surviving document and no ambient approval.
 ## GTK grant trial
 
 Run `dev/relay/check --gtk` with cached GTK dependencies, GTK 4.12+,
-Bubblewrap, virtual KWin, D-Bus and system Python with dbus and PyGObject.
+Bubblewrap, virtual KWin, D-Bus, the AT-SPI registry and system Python with dbus and PyGObject.
 Each run gets a private display, bus, home and loopback namespace.
 Separate processes check the exact REQ, matching CLOSE, TCP EOF and exit.
 The supervisor verifies window ownership and focus before sending input.
 
+- Use AT-SPI to activate Deny, Ask again, Allow read, Cancel read and Close.
+  At each step, compare the six identity and scope fields with the pinned
+  manifest, expected author and loopback source. Check the grant status,
+  button names, window and control rectangles, and the first and last
+  character of each label. Sample the listener after denial and before
+  approval. Require one matching request, cancellation, unchanged SDK
+  revision, driver exit and cleanup. This checks accessible text and
+  geometry on virtual KWin. It cannot establish paint or physical input.
 - Expire A's one-second grant while GTK repeatedly verifies B's signed
   response. Require cancellation inside the GLib timer, further successful
   verification after A's CLOSE and delivery from B's original source.

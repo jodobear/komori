@@ -17,10 +17,14 @@ for case, disabled in [
     ("suspend", False),
     ("quit", False),
     ("interrupt", False),
+    ("controls", False),
 ]:
     directory = root / (case + ("-control" if disabled else ""))
     directory.mkdir()
-    args = command(directory, lambda n, data: (directory / n).write_bytes(data), files, case, disabled)
+    inputs = files.copy()
+    if case == "controls":
+        inputs.extend([Path("controls.py").resolve(), Path("../admission/valid.json").resolve()])
+    args = command(directory, lambda n, data: (directory / n).write_bytes(data), inputs, case, disabled)
     output = directory / "output"
     with output.open("wb") as out, (directory / "log").open("wb") as log:
         result = sp.run(args, stdout=out, stderr=log, timeout=20, env={"PATH": "/usr/bin:/bin"})

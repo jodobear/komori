@@ -187,6 +187,32 @@ def present(process):
         time.sleep(0.02)
 
 
+def finish_peers():
+    for p in peers:
+        send(p, "finished")
+        exited(p)
+    try:
+        raise ValueError(("unexpected child", os.waitpid(-1, os.WNOHANG)))
+    except ChildProcessError:
+        pass
+    print("KWin", owner, focus, "no children", flush=True)
+
+
+if case == "controls":
+    import controls
+
+    registry = controls.start_registry()
+    app = start("owner")
+    present(app)
+    send(app, "go")
+    controls.run(app, peer, read, send, request, closed, alice, a)
+    exited(app)
+    registry.terminate()
+    require(registry.wait(3) in (0, -signal.SIGTERM), "registry exit")
+    finish_peers()
+    print("passed", case, int(disabled))
+    sys.exit(0)
+
 app = start("owner")
 present(app)
 rows = []
@@ -273,14 +299,7 @@ if case == "suspend":
     require(joined <= detached <= int(read(app, "empty ")), "restart cleanup")
     exited(app)
     print("verified empty restart, idle listener and fresh profile")
-for p in peers:
-    send(p, "finished")
-    exited(p)
-try:
-    raise ValueError(("unexpected child", os.waitpid(-1, os.WNOHANG)))
-except ChildProcessError:
-    pass
-print("KWin", owner, focus, "no children", flush=True)
+finish_peers()
 check(rows, first if case == "suspend" else last, last, replies, interrupts)
 if case == "interrupt":
     sent, again, acknowledged, exited_at = interrupts
