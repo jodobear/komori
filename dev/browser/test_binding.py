@@ -145,7 +145,8 @@ class BindingTest(unittest.TestCase):
             "author-hint": ("bind-2 no-hint-lock" + refused, "no-hint-lock"),
             "author-partial": ("bind-2 incomplete-frame-lock" + refused, "incomplete-frame-lock"),
         }
-        self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-death", "author-suspend", *cases), AUTHOR)
+        self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-death", "author-suspend",
+                          "author-idle", "author-inspect", "author-first", *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
         for case, (tail, verdict) in cases.items():
@@ -218,6 +219,19 @@ class BindingTest(unittest.TestCase):
         for bad in [workspace[:-3] + [stopped, release], *mutations(workspace)]:
             with self.assertRaises(ValueError):
                 sessions("author-workspace", bad)
+
+        inspect = ["KSESSION key open", "KSESSION inspected"]
+        for case, trace in [
+            ("author-idle", ["KSESSION key retire", "KSESSION empty", stopped]),
+            ("author-inspect", inspect + ["KSESSION key retire", "KSESSION empty", stopped]),
+            ("author-first", inspect + ["KSESSION key preview", *first[:-1], "KSESSION key retire",
+                                        first[-1], "KSESSION empty", *RELEASE,
+                                        "KSESSION release confirmed", stopped]),
+        ]:
+            sessions(case, trace)
+            for bad in (["KNAV start"] + trace, *mutations(trace)):
+                with self.assertRaises(ValueError):
+                    sessions(case, bad)
 
     def test_workspace_observations(self):
         trace = []
@@ -329,6 +343,24 @@ class BindingTest(unittest.TestCase):
                       f"KFRAME release 7 {frame} 0"]
         lines += END
         check("author-parser", events, lines)
+        single = events[:7] + ["late-discard"]
+        native = lines[:9] + END
+        check("author-first", single, native)
+        for bad in mutations(single):
+            with self.assertRaises(ValueError):
+                check("author-first", bad, native)
+        for bad in mutations(native):
+            # Message delivery can precede module entry. Both must precede the gate.
+            if bad == native[:5] + ONE + [native[5]] + native[7:]:
+                check("author-first", single, bad)
+                continue
+            with self.assertRaises(ValueError):
+                check("author-first", single, bad)
+        for case in ("author-idle", "author-inspect"):
+            check(case, [], [])
+            for bad in (HOST, native):
+                with self.assertRaises(ValueError):
+                    check(case, [], bad)
         pending = events[:-3] + ["pending"]
         check("author-death", pending, lines[:-2])
         check("author-suspend", pending, lines)

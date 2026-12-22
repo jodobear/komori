@@ -23,25 +23,42 @@ pub(super) fn verify() -> Result<Build, Refusal> {
     }
 }
 
+pub(super) struct Controls {
+    pub open: gtk::Button,
+    pub preview: gtk::Button,
+}
+
 pub(super) fn install(
     bar: &gtk::Box,
     sender: &ComponentSender<Demo>,
     reload: &gtk::Button,
     close: &gtk::Button,
-) -> gtk::Button {
+) -> Controls {
     let app = relm4::main_application();
     let open = gtk::Button::with_label("Open");
     bar.append(&open);
     let preview = gtk::Button::with_label("Preview");
-    preview.set_sensitive(false);
     bar.append(&preview);
-    close.set_sensitive(false);
-    for (name, button, key) in [
-        ("open", &open, "<Primary>o"),
-        ("preview", &preview, "<Primary>Return"),
-        ("reload", reload, "<Primary>r"),
-        ("close", close, "<Primary>q"),
+    let buttons = [&open, &preview, reload, close];
+    for button in buttons {
+        button.set_sensitive(false);
+    }
+    for (name, button, key, message) in [
+        ("open", &open, "<Primary>o", Action::Inspect),
+        ("preview", &preview, "<Primary>Return", Action::Preview),
+        ("reload", reload, "<Primary>r", Action::Reload),
+        ("close", close, "<Primary>q", Action::Retire),
     ] {
+        let input = sender.clone();
+        let controls = buttons.map(|button| button.downgrade());
+        button.connect_clicked(move |button| {
+            if button.is_sensitive() {
+                for control in controls.iter().filter_map(glib::WeakRef::upgrade) {
+                    control.set_sensitive(false);
+                }
+                input.input(message.clone());
+            }
+        });
         let action = gtk::gio::SimpleAction::new(name, None);
         let button = button.clone();
         action.connect_activate(move |_, _| {
@@ -52,15 +69,5 @@ pub(super) fn install(
         app.add_action(&action);
         app.set_accels_for_action(&format!("app.{name}"), &[key]);
     }
-    let inspect = sender.clone();
-    open.connect_clicked(move |button| {
-        button.set_sensitive(false);
-        inspect.input(Action::Inspect);
-    });
-    let launch = sender.clone();
-    preview.connect_clicked(move |button| {
-        button.set_sensitive(false);
-        launch.input(Action::Preview);
-    });
-    preview
+    Controls { open, preview }
 }

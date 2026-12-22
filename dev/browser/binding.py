@@ -63,7 +63,9 @@ _REFUSALS = {
 }
 INTERRUPTED = ("author-death", "author-suspend")
 RETRIES = ("author-retry", "author-workspace")
-PARSER = ("author-parser", *RETRIES, *INTERRUPTED)
+NO_PREVIEW = ("author-idle", "author-inspect")
+WORKSPACE = (*NO_PREVIEW, "author-first", "author-workspace")
+PARSER = ("author-parser", *RETRIES, *INTERRUPTED, *NO_PREVIEW, "author-first")
 AUTHOR = (*PARSER, "author-ready", "author-inert", *_REFUSALS)
 CASES = BINDING + AUTHOR
 _MODULE = "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034"
@@ -86,7 +88,12 @@ def snapshots(case):
 
 for case in AUTHOR:
     end = ["closed"] if case in _REFUSALS else _FINISH
-    _TRIALS[case] = snapshots(case)[1] + (["pending"] if case in INTERRUPTED else end)
+    if case in NO_PREVIEW:
+        _TRIALS[case] = []
+    elif case == "author-first":
+        _TRIALS[case] = _BOUND + ["observed-1"] + _RETIRE + ["late-discard"]
+    else:
+        _TRIALS[case] = snapshots(case)[1] + (["pending"] if case in INTERRUPTED else end)
 
 
 def sibling(case, lines):
@@ -206,7 +213,16 @@ def sessions(case, lines):
     expected.append("KSESSION stopped")
     if case == "author-suspend":
         expected.append("release")
-    if case == "author-workspace":
+    inspect = ["KSESSION key open", "KSESSION inspected"]
+    if case in NO_PREVIEW:
+        expected = inspect.copy() if case == "author-inspect" else []
+        expected += ["KSESSION key retire", "KSESSION empty", "KSESSION stopped"]
+    elif case == "author-first":
+        expected = inspect + ["KSESSION key preview", "KSESSION admitted 1", "KNAV start"] + launch
+        expected += ["KSESSION open 1", "KSESSION expired", "KNAV refused", "KSESSION key retire",
+                     "KSESSION disconnect 1", "KSESSION empty", "release",
+                     "KSESSION release confirmed", "KSESSION stopped"]
+    elif case == "author-workspace":
         expected = ["KSESSION key open", "KSESSION inspected", "KSESSION key preview",
                     "KSESSION preview refused", "KSESSION key preview"] + expected
         expected.insert(expected.index("KSESSION disconnect 1"), "KSESSION key reload")
@@ -221,7 +237,7 @@ def timing(case, lines):
     if not all(isinstance(line, str) for line in lines):
         raise ValueError("invalid timing event")
     ids = [line.split()[3] for line in lines if line.startswith("KFRAME window ")][1:]
-    if len(ids) != 2:
+    if len(ids) != (0 if case in NO_PREVIEW else 1 if case == "author-first" else 2):
         raise ValueError("missing timing windows")
     trace = []
     for line in lines:
@@ -247,7 +263,7 @@ def timing(case, lines):
 
 def _author(case, windows, release, lines):
     trace = ["KFRAME init", windows[0]]
-    for index in (1, 2):
+    for index in range(1, len(windows)):
         frame = windows[index].split()[3]
         trace.extend([windows[index], f"KFRAME watch {frame}"])
         if case in PARSER:
@@ -280,6 +296,8 @@ def _native(case, lines):
         count = 5
     elif nested or case in ("bind-sibling", "bind-progress"):
         count = 4
+    elif case == "author-first":
+        count = 2
     elif case == "bind-foreign" or case in _REPLACEMENT or case in AUTHOR:
         count = 3
     windows = []
@@ -337,6 +355,10 @@ def _native(case, lines):
 def check(case, observed, lines):
     if not isinstance(case, str) or case not in _TRIALS or observed != _TRIALS[case]:
         raise ValueError("binding observation mismatch")
+    if case in NO_PREVIEW:
+        if lines != []:
+            raise ValueError("unexpected native activity before preview")
+        return
     if not isinstance(lines, list) or not lines or lines[0] != "KFRAME init":
         raise ValueError("missing native observer")
     if lines != _native(case, lines):

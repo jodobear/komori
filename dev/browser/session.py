@@ -23,13 +23,24 @@ sys.path.insert(0, "/lab")
 from kwin import focus, owner, verify
 
 case = os.environ["CASE"]
+# Only the supervisor knows which keys and file edits are coming.
+sequences = {
+    "author-idle": [("idle", "retire")],
+    "author-inspect": [("idle", "open"), ("inspect", "retire")],
+    "author-first": [("idle", "open"), ("inspect", "preview"), ("1", "retire")],
+    "author-workspace": [("idle", "open"), ("inspect", "preview"), ("blocked", "preview"),
+                         ("1", "reload"), ("refusal", "retry"), ("2", "retire")],
+}
+workspace = case in sequences
+before_preview = case in ("author-idle", "author-inspect")
+client_case = "author-workspace" if workspace else case
 paired = case in ("author-death", "author-suspend")
 bound = Path("bind.html").is_file()
 mode = case.removeprefix("author-").removeprefix("bind-") if bound else case
 if Path("plans.json").is_file():
     host = "bind.html" if bound else "guarded.html"
     page = Path("shell.html" if case == "guard-shell" else host).read_text().replace(
-        "__CASE__", json.dumps(case)
+        "__CASE__", json.dumps(client_case)
     ).replace(
         "__PLANS__", Path("plans.json").read_text().replace("<", "\\u003c")
     ).encode()
@@ -41,7 +52,7 @@ else:
             "__INPUT__", json.dumps(Path("input.html").read_text()).replace("<", "\\u003c")
         )
         .replace("__LISTEN__", json.dumps(os.environ["DISABLE"] == "0"))
-        .replace("__CASE__", json.dumps(case))
+        .replace("__CASE__", json.dumps(client_case))
         .replace("__PORTS__", json.dumps(case == "ports"))
     ).encode()
 hits, port_times = [], []
@@ -110,7 +121,7 @@ def require(value, message):
         raise ValueError(message)
 
 
-def renderer(exclude=None):
+def renderers_except(exclude=None):
     renderers = []
     for path in Path("/proc").glob("[0-9]*/cmdline"):
         try:
@@ -118,6 +129,11 @@ def renderer(exclude=None):
                 renderers.append(int(path.parent.name))
         except FileNotFoundError:
             pass
+    return renderers
+
+
+def renderer(exclude=None):
+    renderers = renderers_except(exclude)
     require(len(renderers) == 1, renderers)
     return renderers[0]
 
@@ -140,15 +156,15 @@ if case.startswith("author-"):
     sink = socketserver.TCPServer(("127.0.0.1", 38766), Connection)
     listener = threading.Thread(target=sink.serve_forever, args=(0.05,), daemon=True)
     listener.start()
-workspace = case == "author-workspace"
 if workspace:
     from picker import keyboard
     manifest = Path("/tmp/manifest.json")
     html = Path("/tmp/index.html")
     manifest.write_bytes(Path("independent.json").read_bytes())
     original = Path("input.html").read_bytes()
-    changed = Path("changed.html").read_bytes()
-    require(changed == original[:-1] + bytes([original[-1] ^ 1]), "wrong edit")
+    if case == "author-workspace":
+        changed = Path("changed.html").read_bytes()
+        require(changed == original[:-1] + bytes([original[-1] ^ 1]), "wrong edit")
     html.write_bytes(original)
     libc = ctypes.CDLL(None)
     watch = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
@@ -164,6 +180,7 @@ if workspace:
 
 p = sp.Popen(
     ["/lab/owner"] if bound else ["/usr/bin/python3", "-IB", "/lab/probe.py"],
+    env=dict(os.environ, CASE=client_case),
     stdout=sp.PIPE,
     stdin=sp.PIPE,
     text=True,
@@ -191,9 +208,7 @@ if Path("demo").is_file():
         actions.insert(1, ("refusal", "retry"))
     if workspace:
         press = keyboard(owner)
-        actions = [("idle", "open"), ("inspect", "preview"), ("blocked", "preview"),
-                   ("1", "reload"),
-                   ("refusal", "retry"), ("2", "retire")]
+        actions = sequences[case]
     for number, action in actions:
         ready, _, _ = select.select([client_fd, p.stdout], [], [])
         require(client_fd not in ready, "demo exited before capture")
@@ -222,10 +237,11 @@ if Path("demo").is_file():
             if number in ("idle", "inspect", "blocked"):
                 require(not hits, "navigation before Preview")
             print("KFILES", number, [event[0] for event in accessed], file=sys.stderr, flush=True)
-            if number in ("inspect", "1"):
+            if case == "author-workspace" and number in ("inspect", "1"):
                 html.write_bytes(changed)
             elif number in ("blocked", "refusal"):
                 html.write_bytes(original)
+            verify(client)
             print("KSESSION key", action, file=sys.stderr, flush=True)
             press({"retry": "reload", "retire": "quit"}.get(action, action))
         else:
@@ -252,27 +268,34 @@ if case == "bind-overdue":
     signal.pidfd_send_signal(fd, signal.SIGCONT)
     barrier.set()
 
-require(pending.wait(18), ("pending request absent", hits))
-verify(client)
-title = read()
-if workspace:
-    other = read()
-    if title == "released":
-        title, other = other, title
-    require(other == "released", "no native release before shutdown")
-    print("KSESSION release confirmed", file=sys.stderr, flush=True)
-require(title.startswith("title "), title)
-observation = json.loads(title[6:])
-if paired:
-    peer = renderer(exclude=pid)
-    peer_fd = os.pidfd_open(peer)
-    require(not select.select([fd, peer_fd], [], [], 0)[0], "renderer exited before fault")
-elif case == "bind-overdue":
-    require(renderer() == pid and not select.select([fd], [], [], 0)[0], "replaced renderer")
+if before_preview:
+    require(read() == "retired", "workspace did not retire")
+    verify(client)
+    require(not renderers_except() and not hits, "unexpected preview")
+    observation = []
+    pid = None
 else:
-    pid = renderer()
-    fd = os.pidfd_open(pid)
-stat = Path(f"/proc/{pid}/status")
+    require(pending.wait(18), ("pending request absent", hits))
+    verify(client)
+    title = read()
+    if workspace:
+        other = read()
+        if title == "released":
+            title, other = other, title
+        require(other == "released", "no native release before shutdown")
+        print("KSESSION release confirmed", file=sys.stderr, flush=True)
+    require(title.startswith("title "), title)
+    observation = json.loads(title[6:])
+    if paired:
+        peer = renderer(exclude=pid)
+        peer_fd = os.pidfd_open(peer)
+        require(not select.select([fd, peer_fd], [], [], 0)[0], "renderer exited before fault")
+    elif case == "bind-overdue":
+        require(renderer() == pid and not select.select([fd], [], [], 0)[0], "replaced renderer")
+    else:
+        pid = renderer()
+        fd = os.pidfd_open(pid)
+    stat = Path(f"/proc/{pid}/status")
 if bound:
     # WebKit runs the renderer below a sandbox helper. Record its direct
     # parent before signaling. A random abnormal helper exit is not proof.
@@ -283,13 +306,14 @@ if bound:
         raise ValueError("missing process ancestry")
 
     require(parent_of(client) == p.pid, "client owner mismatch")
-    parent = parent_of(pid)
-    ownership["parent"] = parent
-    ownership["helper"] = Path(f"/proc/{parent}/comm").read_text().strip()
-    if paired:
-        helper = parent_of(peer)
-        require(Path(f"/proc/{helper}/comm").read_text().strip() == "bwrap", "unexpected sibling parent")
-        ownership.update(sibling=peer, sibling_parent=helper)
+    if not before_preview:
+        parent = parent_of(pid)
+        ownership["parent"] = parent
+        ownership["helper"] = Path(f"/proc/{parent}/comm").read_text().strip()
+        if paired:
+            helper = parent_of(peer)
+            require(Path(f"/proc/{helper}/comm").read_text().strip() == "bwrap", "unexpected sibling parent")
+            ownership.update(sibling=peer, sibling_parent=helper)
 action = mode if mode in ("death", "close", "interrupt") else "quit"
 verify(client)
 stops = []
@@ -360,7 +384,8 @@ while True:
         reaped.append([child, os.waitstatus_to_exitcode(status)])
     else:
         time.sleep(0.03)
-require(not stat.exists() and disconnected.wait(1), ("teardown", pid, hits))
+if not before_preview:
+    require(not stat.exists() and disconnected.wait(1), ("teardown", pid, hits))
 if paired:
     require(select.select([peer_fd], [], [], 0)[0] and not Path(f"/proc/{peer}").exists(),
             "sibling survived")
@@ -398,7 +423,7 @@ print(
             "stops": stops + remaining,
             "display": os.environ["WAYLAND_DISPLAY"],
             "network": socket.if_nameindex(),
-            "pending_disconnected": True,
+            "pending_disconnected": disconnected.is_set(),
             "children": 0,
             "timeline": timeline,
             "case": case,

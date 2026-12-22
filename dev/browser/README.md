@@ -18,7 +18,7 @@ python3 -B dev/browser/trial.py valid --disable-observer
 
 Add `--replay` to any enabled case or group to rebuild and check each receipt
 immediately. Separate selections cover 13 original, 22 containment, 22 binding
-and eleven [author trials](#offline-author-trial). A skipped group leaves that evidence open.
+and fourteen [author trials](#offline-author-trial). A skipped group leaves that evidence open.
 
 The last command must fail with `first script or execution witness missing or unexpected`.
 A setup error gives no credit. Substitute any case below for `all`.
@@ -299,10 +299,17 @@ Run the [demo prerequisites](#isolated-relm4-demo) first. From the repository
 root with the fixture verifier built and `KEHTO_WEB` set, run
 
 ```sh
-python3 -B dev/browser/trial.py author-workspace --replay
+python3 -B dev/browser/trial.py workspace --replay
 ```
 
-Review `demo-1.png` through `demo-6.png` in the printed evidence directory.
+The group runs four independent sessions. Select any case in place of
+`workspace` to replay it alone. The supervisor sends Ctrl+Q immediately
+in `author-idle`, after Ctrl+O in `author-inspect` and after Ctrl+O and
+Ctrl+Enter in `author-first`. The first two must exit without navigation
+or a pending request. The third must bind the unchanged pair once and
+discard held work on Close. Check one, two and three captures respectively.
+
+For `author-workspace`, review `demo-1.png` through `demo-6.png` in its printed evidence directory.
 A private KWin compositor sends keyboard shortcuts to one focused GTK window.
 Open uses one staged pair in disposable storage. Only the pinned manifest and
 HTML match the two prepared documents. No file chooser, arbitrary execution,
@@ -348,6 +355,7 @@ read observer leaves the installation gate and frame counts intact.
 | Case | Expected result |
 |---|---|
 | author-parser | Keep the original module in place through Kehto preparation. Require one read while interactive before DOMContentLoaded in each generation. Check the loaded document again after handoff. |
+| author-idle, author-inspect, author-first | Close before Open, after inspection or after the first preview. Require the matching read count, binding state and cleanup for each case. |
 | author-workspace | [Inspect before Preview](#integrated-author-window), reject changes before launch and on reload, then retry and close through GTK keyboard shortcuts. |
 | author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
 | author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |

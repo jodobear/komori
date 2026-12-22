@@ -152,7 +152,12 @@ mod webkit {
                     .connect_local("user-message-received", false, move |args| {
                         let message = args[1].get::<glib::Object>().expect("WebKitUserMessage");
                         binding.input(match message.property::<String>("name").as_str() {
-                            "workspace-released" if workspace::active() => Action::Released,
+                            "workspace-released-first" if workspace::active() => {
+                                Action::Released(1)
+                            }
+                            "workspace-released-second" if workspace::active() => {
+                                Action::Released(2)
+                            }
                             "fixture-first" if sibling => Action::SiblingBound,
                             "fixture-first" => Action::Bound(1),
                             "fixture-second" if sibling => Action::RecoveryBound,
@@ -330,13 +335,13 @@ mod webkit {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Action {
     Ready,
     Go,
     Inspect,
     Preview,
-    Released,
+    Released(u8),
     ClickReload,
     ClickClose,
     Hold,
@@ -433,7 +438,7 @@ impl FixtureSessions {
         view.evaluate(c"globalThis.confirmFixture(1)");
     }
 
-    fn close(&mut self, generation: u8) {
+    fn close(&mut self, generation: u8, final_close: bool) {
         assert_eq!(self.generation, generation);
         let port = self.live.take().expect("bound generation");
         self.host
@@ -441,7 +446,7 @@ impl FixtureSessions {
             .expect("still live");
         self.host.close(&port).expect("close once");
         assert!(self.host.is_empty() && self.disconnected.replace(false));
-        if generation == 2 {
+        if final_close {
             assert_eq!(
                 self.host.reject(self.held.take().unwrap()),
                 Err(komori::Error::Revoked)
@@ -475,12 +480,22 @@ impl Sibling {
     }
 }
 
+enum WorkspaceRetirement {
+    Blank,
+    Frame {
+        generation: u8,
+        released: bool,
+        removed: bool,
+    },
+}
+
 struct Demo {
     sibling: Option<Sibling>,
     view: Option<webkit::View>,
     sessions: Option<FixtureSessions>,
     root: gtk::ApplicationWindow,
-    preview: Option<gtk::Button>,
+    workspace: Option<workspace::Controls>,
+    retirement: Option<WorkspaceRetirement>,
     reload: gtk::Button,
     close: gtk::Button,
     status: gtk::Label,
@@ -548,9 +563,11 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
             interrupt.input(Action::Stop("interrupt"));
         }
     });
-    let click = sender.clone();
-    reload.connect_clicked(move |_| click.input(Action::Reload));
-    close.connect_clicked(move |_| sender.input(Action::Retire));
+    if !workspace::active() {
+        let click = sender.clone();
+        reload.connect_clicked(move |_| click.input(Action::Reload));
+        close.connect_clicked(move |_| sender.input(Action::Retire));
+    }
 }
 
 // Only the fixed black-on-white fixture. Sample inside WebKit so the
@@ -818,7 +835,8 @@ impl SimpleComponent for Demo {
             glib::Propagation::Stop
         });
         let model = Self {
-            preview: launch,
+            workspace: launch,
+            retirement: None,
             sibling: None,
             view: Some(view),
             root,
@@ -953,12 +971,22 @@ impl SimpleComponent for Demo {
                 sibling.view.stop();
                 sender.input(Action::Stop(sibling.reason.unwrap()));
             }
-            Action::Released => {
-                let session = self.sessions.as_ref().unwrap();
-                assert!(session.host.is_empty() && session.generation == 2);
-                println!("released");
+            Action::Released(generation) => {
+                if let Some(WorkspaceRetirement::Frame {
+                    generation: closing,
+                    released,
+                    ..
+                }) = &mut self.retirement
+                    && generation == *closing
+                {
+                    assert!(!*released);
+                    *released = true;
+                    println!("released");
+                }
             }
-            Action::Go if self.preview.is_some() => {
+            Action::Go if self.workspace.is_some() => {
+                self.workspace.as_ref().unwrap().open.set_sensitive(true);
+                self.close.set_sensitive(true);
                 self.snapshot(view, false, "/tmp/idle.png", "[]".into());
             }
             Action::Inspect => {
@@ -968,14 +996,15 @@ impl SimpleComponent for Demo {
                 self.history.set_label(
                     "Required: none    Optional: none    Available: none    No bound document",
                 );
-                self.preview.as_ref().unwrap().set_sensitive(true);
+                self.workspace.as_ref().unwrap().preview.set_sensitive(true);
+                self.close.set_sensitive(true);
                 eprintln!("KSESSION inspected");
                 self.snapshot(view, false, "/tmp/inspect.png", "[]".into());
             }
             Action::Preview => {
                 let session = self.sessions.as_mut().expect("workspace");
                 assert!(session.admitted.is_none() && session.host.is_empty());
-                let preview = self.preview.as_ref().unwrap();
+                let preview = &self.workspace.as_ref().unwrap().preview;
                 let build = match workspace::verify() {
                     Ok(build) => build,
                     Err(reason) => {
@@ -989,6 +1018,7 @@ impl SimpleComponent for Demo {
                         self.history
                             .set_label("Restore the signed HTML, then retry Preview.");
                         preview.set_sensitive(true);
+                        self.close.set_sensitive(true);
                         eprintln!("KSESSION preview refused");
                         self.snapshot(view, false, "/tmp/blocked.png", "[]".into());
                         return;
@@ -1019,10 +1049,10 @@ impl SimpleComponent for Demo {
                 self.status.set_label("Reloading fixture");
                 if let Some(session) = &mut self.sessions {
                     if !self.refused {
-                        session.close(1);
+                        session.close(1, false);
                     }
                     assert!(session.host.is_empty() && session.admitted.is_none());
-                    let result = if self.preview.is_some() {
+                    let result = if self.workspace.is_some() {
                         workspace::verify()
                     } else if !self.refused && env::var("CASE").as_deref() == Ok("author-retry") {
                         FixtureSessions::verify("/lab/changed.html")
@@ -1063,14 +1093,49 @@ impl SimpleComponent for Demo {
             }
             Action::Retire => {
                 self.close.set_sensitive(false);
-                if let Some(session) = &mut self.sessions {
-                    session.close(2);
+                if self.workspace.is_some() {
+                    assert!(self.retirement.is_none());
+                    let session = self.sessions.as_mut().expect("workspace");
+                    assert!(session.admitted.is_none());
+                    let generation = session.generation;
+                    if generation == 0 {
+                        assert!(session.host.is_empty() && session.live.is_none());
+                        self.retirement = Some(WorkspaceRetirement::Blank);
+                        eprintln!("KSESSION empty");
+                        println!("retired");
+                        return;
+                    }
+                    session.close(generation, true);
+                    self.retirement = Some(WorkspaceRetirement::Frame {
+                        generation,
+                        released: false,
+                        removed: false,
+                    });
+                } else if let Some(session) = &mut self.sessions {
+                    session.close(2, true);
                 }
                 view.evaluate(c"globalThis.retireFixture()");
             }
             Action::Title(title) => {
                 self.history
                     .set_label(&title.replace(['[', ']', '"'], "").replace(',', " · "));
+                if let Some(WorkspaceRetirement::Frame {
+                    generation,
+                    removed,
+                    ..
+                }) = &mut self.retirement
+                {
+                    let (suffix, status) = match *generation {
+                        1 => ("\"remove-1\",\"late-discard\"]", "Frame 1 retired"),
+                        2 => ("\"remove-2\"]", "Frame 2 retired"),
+                        _ => unreachable!(),
+                    };
+                    assert!(!*removed && title.ends_with(suffix));
+                    *removed = true;
+                    self.status.set_label(status);
+                    println!("title {title}");
+                    return;
+                }
                 let (status, path) = if self.refused && title.ends_with("\"remove-1\"]") {
                     self.reload.set_label("Retry");
                     self.reload.set_sensitive(true);
@@ -1080,6 +1145,9 @@ impl SimpleComponent for Demo {
                     || title.ends_with("\"observed-1\"]")
                 {
                     self.reload.set_sensitive(true);
+                    if self.workspace.is_some() {
+                        self.close.set_sensitive(true);
+                    }
                     ("Frame 1 bound", "/tmp/demo-1.png")
                 } else if title.ends_with("\"refused-2\"]") {
                     ("Frame 2 refused", "/tmp/demo-2.png")
@@ -1108,6 +1176,19 @@ impl SimpleComponent for Demo {
                 self.snapshot(view, heading, path, title);
             }
             Action::Stop(reason) => {
+                if self.workspace.is_some() {
+                    assert!(matches!(
+                        self.retirement,
+                        Some(
+                            WorkspaceRetirement::Blank
+                                | WorkspaceRetirement::Frame {
+                                    released: true,
+                                    removed: true,
+                                    ..
+                                }
+                        )
+                    ));
+                }
                 if let Some(sibling) = &mut self.sibling {
                     assert!(sibling.reason.replace(reason).is_none());
                     let session = self.sessions.as_mut().unwrap();

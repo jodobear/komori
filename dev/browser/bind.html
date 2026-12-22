@@ -358,8 +358,18 @@ if (location.pathname === '/sibling') {
     let active = first;
     document.title = JSON.stringify(events);
     await new Promise(resolve => {
+        if (scenario === 'author-workspace') {
+            globalThis.retireFixture = () => {
+                delete globalThis.retireFixture;
+                delete globalThis.reloadFixture;
+                retire(first);
+                stale();
+                resolve();
+            };
+        }
         globalThis.reloadFixture = async (refused = false) => {
             delete globalThis.reloadFixture;
+            delete globalThis.retireFixture;
             retire(active);
             if (refused) {
                 await new Promise(resume => {

@@ -3,9 +3,32 @@ import copy
 import unittest
 
 from ownership import check
+import trial
 
 
 class OwnerTest(unittest.TestCase):
+    def test_no_preview(self):
+        for case, captures in (("author-idle", 1), ("author-inspect", 2)):
+            record = dict(case=case, client=11, kwin=4, renderer=None, adopted=[],
+                          owner=dict(pid=10, reaped=[[14, 0]], exited=25),
+                          display="koodu-test", network=[[1, "lo"]], engine=[2, 54, 3, True, False, False],
+                          focus=[[[11, True]]] * (4 + 2 * captures), gtk_samples=[[11, 10, 3]] * captures,
+                          web_samples=[], port_times=[], hits=[], control=12345, accepted=[12345],
+                          timeline=dict(close=1, stop=10), action="quit", stops=["stop quit"] * 2,
+                          status=0, children=0, pending_disconnected=False)
+            trial.check(case, record)
+            for change in (
+                dict(renderer=15), dict(hits=[["/start", None]]), dict(web_samples=[[15, 10, 3]]),
+                dict(focus=record["focus"][:-1]), dict(stops=["stop quit"]), dict(children=1),
+                dict(pending_disconnected=True), dict(timeline=dict(close=11, stop=10)),
+                dict(timeline=dict(close=1, stop=10, pending=2, disconnect=15)),
+                dict(owner=dict(record["owner"], exited=5_000_000_002)),
+                dict(owner=dict(record["owner"], reaped=[[14, 143]])),
+                dict(owner=dict(record["owner"], parent=14, helper="bwrap")),
+            ):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    trial.check(case, dict(record, **change))
+
     def test_owned_exit(self):
         record = dict(client=11, renderer=15, adopted=[], timeline=dict(pending=1, stop=10, disconnect=20),
                       owner=dict(pid=10, parent=14, helper="bwrap", reaped=[[14, 0], [16, 0]], exited=25))
@@ -76,6 +99,6 @@ class OwnerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 2 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 3 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete owner controls")
     print("Ownership controls passed")
