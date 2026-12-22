@@ -134,10 +134,26 @@ class Gate(unittest.TestCase):
         with self.subTest(fault="ignored"), self.assertRaises(ValueError):
             check(names, f"test {names[0]} ... ignored\n")
 
+    def test_desktop_requires_each_named_pass_once(self):
+        names = ci["DESKTOP"]
+        self.assertEqual(len(set(names)), 18)
+        self.assertIn("address::tests::reject_malformed_identity_and_tlvs", names)
+        self.assertIn("address_argument_count_errors_exit_before_gtk", names)
+        suites = "test result: ok. 1 passed; 0 failed; 0 ignored;\n" * 4
+        rows = "".join(f"test {name} ... ok\n" for name in names)
+        ci["validate"]("desktop", rows + suites)
+        with self.assertRaises(ValueError):
+            ci["validate"]("desktop", rows + suites.split("\n", 1)[1])
+        for name in names:
+            row = f"test {name} ... ok\n"
+            for replacement in ("", row * 2, "test unrelated ... ok\n"):
+                with self.subTest(name=name, replacement=replacement), self.assertRaises(ValueError):
+                    ci["validate"]("desktop", rows.replace(row, replacement) + suites)
+
     def test_no_empty_stages_or_skips(self):
-        ci["validate"]("gate", "Ran 9 tests in 1s\nOK")
-        for bad in ("Ran 7 tests in 1s\nOK", "Ran 9 tests in 1s\nOK (skipped=1)",
-                    "Ran 2 tests in 0.1s\nOK (skipped=1)\nRan 9 tests in 1s\nOK"):
+        ci["validate"]("gate", "Ran 10 tests in 1s\nOK")
+        for bad in ("Ran 9 tests in 1s\nOK", "Ran 10 tests in 1s\nOK (skipped=1)",
+                    "Ran 2 tests in 0.1s\nOK (skipped=1)\nRan 10 tests in 1s\nOK"):
             with self.assertRaises(ValueError):
                 ci["validate"]("gate", bad)
         for name in ("gate", "controls", "native", "release", "desktop", "mutations"):

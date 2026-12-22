@@ -25,9 +25,11 @@ Command arguments may be visible in shell history and process listings.
 
 The command counts relay hints without printing or contacting them. It
 fetches nothing and verifies no signature. Exit 0 means decoded, 1 means
-refused and 2 means incorrect usage. To verify a build, obtain its signed
-manifest and exact HTML separately. Check the reported identity against
-your request.
+refused and 2 means incorrect usage. Local build inspection checks the
+signature and HTML separately from the address. Two identifiers can have
+the same shortened preview. To establish an exact match, compare the full
+identifier and publisher or the full event ID. The Rust API checks these
+constraints with `VerifiedManifest::verify`.
 
 ## Inspect a local build
 
