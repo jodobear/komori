@@ -76,18 +76,25 @@ its dependency-only copy and fresh mutated-package compilation checks.
 
 ## Stale runs
 
-At task start, inspect the dry run. After checking retained work:
+At task start, inspect the dry run. Clean only runs created by this task or
+explicitly assigned for cleanup. Age and an idle lock do not grant ownership.
 
 ```sh
 dev/agent-work sweep
-dev/agent-work sweep --apply
+dev/agent-work sweep --apply --run RUN_NAME
 ```
 
 Default age is 24 hours since the last operation. `--older-than-hours` changes
-it. Live run locks block cleanup, including after wrapper death while its direct
-child retains the inherited lock. Finished runs retain evidence. Unused seeds
-expire after 7 days; `--seed-days` changes this. Seed eviction uses the same lock
-as build/copy. No scheduled task is installed.
+it. `--apply` requires one or more explicit `--run` handles. Unselected runs and
+shared seeds stay untouched. Live run locks block cleanup, including after
+wrapper death while its direct child retains the inherited lock. Finished runs
+retain evidence. No scheduled task is installed.
+
+Shared cache maintenance requires separate authorization. Inspect
+`dev/agent-work prune-seeds`, then use `prune-seeds --apply` only when assigned
+that maintenance. Default unused age is 7 days; `--older-than-days` changes it.
+Seed eviction uses the same lock as build/copy. Routine task cleanup never
+prunes shared seeds.
 
 SIGKILL and machine failure cannot run exit cleanup. Sweep handles unlocked
 leftovers. Runs must use this wrapper for lock protection. It cannot identify

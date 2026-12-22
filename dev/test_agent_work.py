@@ -125,8 +125,25 @@ class AgentWork(unittest.TestCase):
         (run / "target/artifact").touch()
         self.call("sweep", "--older-than-hours", "0")
         self.assertTrue((run / "target/artifact").exists())
-        self.call("sweep", "--older-than-hours", "0", "--apply")
+        self.call("sweep", "--older-than-hours", "0", "--apply", "--run", run.name)
         self.assertFalse((run / "target").exists())
+
+    def test_sweep_requires_selection_and_preserves_other_runs_and_shared_seed(self):
+        mine = self.new()
+        other = self.new()
+        for run in (mine, other):
+            (run / "target").mkdir()
+            (run / "target/keep").touch()
+        seed = mine.parent.parent / "seeds" / ("b" * 64)
+        seed.mkdir()
+        (seed / "complete").touch()
+        os.utime(seed / "complete", (0, 0))
+        self.call("sweep", "--older-than-hours", "0", "--apply", code=2)
+        self.assertTrue((mine / "target/keep").exists())
+        self.call("sweep", "--older-than-hours", "0", "--apply", "--run", mine.name)
+        self.assertFalse((mine / "target").exists())
+        self.assertTrue((other / "target/keep").exists())
+        self.assertTrue(seed.exists())
 
     def test_dependency_copy_reuses_seed_without_writable_hardlinks(self):
         module = runpy.run_path(str(self.tool))
@@ -194,7 +211,7 @@ class AgentWork(unittest.TestCase):
         fn = module["main"]
         with patch.dict(fn.__globals__, ROOT=self.repo, lock=race):
             with patch.dict(os.environ, self.env):
-                with patch.object(sys, "argv", [str(self.tool), "sweep", "--apply"]):
+                with patch.object(sys, "argv", [str(self.tool), "sweep", "--apply", "--run", run.name]):
                     with contextlib.redirect_stdout(io.StringIO()):
                         fn()
         self.assertEqual((run / "target/keep").read_text(), "fresh command output")
@@ -222,11 +239,11 @@ class AgentWork(unittest.TestCase):
         (seed / "complete").touch()
         module = runpy.run_path(str(self.tool))
         with module["lock"](base / "seeds.lock"):
-            self.call("sweep", "--seed-days", "0", "--apply")
+            self.call("prune-seeds", "--older-than-days", "0", "--apply")
             self.assertTrue(seed.exists())
-        self.call("sweep", "--seed-days", "0")
+        self.call("prune-seeds", "--older-than-days", "0")
         self.assertTrue(seed.exists())
-        self.call("sweep", "--seed-days", "0", "--apply")
+        self.call("prune-seeds", "--older-than-days", "0", "--apply")
         self.assertFalse(seed.exists())
 
     def test_live_lock_survives_killed_wrapper(self):
@@ -246,7 +263,7 @@ class AgentWork(unittest.TestCase):
         self.addCleanup(lambda: self.kill_if_alive(pid))
         process.kill()
         process.wait()
-        rows = json.loads(self.call("sweep", "--older-than-hours", "0", "--apply").stdout)
+        rows = json.loads(self.call("sweep", "--older-than-hours", "0", "--apply", "--run", run.name).stdout)
         self.assertTrue(any(r.get("action") == "skip" and "live owner" in r.get("reason", "") for r in rows))
         self.assertTrue((run / "target").exists())
 
