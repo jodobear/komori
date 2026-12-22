@@ -145,7 +145,8 @@ class BindingTest(unittest.TestCase):
             "author-hint": ("bind-2 no-hint-lock" + refused, "no-hint-lock"),
             "author-partial": ("bind-2 incomplete-frame-lock" + refused, "incomplete-frame-lock"),
         }
-        self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-death", "author-suspend", *cases), AUTHOR)
+        self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-death", "author-suspend",
+                          "author-idle", "author-inspect", "author-first", *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
         for case, (tail, verdict) in cases.items():
@@ -219,6 +220,19 @@ class BindingTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sessions("author-workspace", bad)
 
+        inspect = ["KSESSION key open", "KSESSION inspected"]
+        for case, trace in [
+            ("author-idle", ["KSESSION key retire", "KSESSION empty", stopped]),
+            ("author-inspect", inspect + ["KSESSION key retire", "KSESSION empty", stopped]),
+            ("author-first", inspect + ["KSESSION key preview", *first[:-1], "KSESSION key retire",
+                                        first[-1], "KSESSION empty", *RELEASE,
+                                        "KSESSION release confirmed", stopped]),
+        ]:
+            sessions(case, trace)
+            for bad in (["KNAV start"] + trace, *mutations(trace)):
+                with self.assertRaises(ValueError):
+                    sessions(case, bad)
+
     def test_workspace_observations(self):
         trace = []
         for number, key, code, effect in [
@@ -229,14 +243,16 @@ class BindingTest(unittest.TestCase):
             ("refusal", "retry", 19, "admitted 2"),
             ("2", "retire", 16, "disconnect 2"),
         ]:
-            trace.append(f"KFILES {number} " + ("[]" if number == "idle" else "[1, 2]"))
+            trace.append(f"KFILES {number} " + ("[]" if number == "idle" else "[(1, 1), (1, 16), (2, 1), (2, 16)]"))
             trace.append("KSESSION key " + key)
             for k, edge in [(29, 1), (code, 1), (code, 0), (29, 0)]:
                 trace.append(f"wl_keyboard#26.key(12, 17, {k}, {edge})")
             trace.append("KSESSION " + effect)
         log = "\n".join(trace)
         demo.check_keyboard(log)
-        for bad in [log + "\norg_kde_kwin_fake_input", log.replace("[1, 2]", "[1]", 1),
+        for bad in [log + "\norg_kde_kwin_fake_input", log.replace(", (2, 16)", "", 1),
+                    log.replace("(1, 16)", "(1, 16), (1, 1), (1, 16)", 1),
+                    log.replace("(2, 16)", "(2, 16), (2, 1), (2, 16)", 1),
                     log.replace("KFILES idle []", "KFILES idle [1, 2]"),
                     *("\n".join(trace[:i] + trace[i+1:]) for i in range(len(trace)))]:
             with self.assertRaises(ValueError):
@@ -329,6 +345,24 @@ class BindingTest(unittest.TestCase):
                       f"KFRAME release 7 {frame} 0"]
         lines += END
         check("author-parser", events, lines)
+        single = events[:7] + ["late-discard"]
+        native = lines[:9] + END
+        check("author-first", single, native)
+        for bad in mutations(single):
+            with self.assertRaises(ValueError):
+                check("author-first", bad, native)
+        for bad in mutations(native):
+            # Message delivery can precede module entry. Both must precede the gate.
+            if bad == native[:5] + ONE + [native[5]] + native[7:]:
+                check("author-first", single, bad)
+                continue
+            with self.assertRaises(ValueError):
+                check("author-first", single, bad)
+        for case in ("author-idle", "author-inspect"):
+            check(case, [], [])
+            for bad in (HOST, native):
+                with self.assertRaises(ValueError):
+                    check(case, [], bad)
         pending = events[:-3] + ["pending"]
         check("author-death", pending, lines[:-2])
         check("author-suspend", pending, lines)

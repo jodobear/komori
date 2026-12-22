@@ -3,6 +3,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from binding import NO_PREVIEW
+
 
 def build():
     with tempfile.TemporaryDirectory() as directory:
@@ -15,14 +17,17 @@ def build():
 def check(case, record):
     owner = record["owner"]
     suspended = case in ("bind-suspend", "author-suspend")
-    fields = {"pid", "reaped", "exited", "parent", "helper"}
+    before_preview = case in NO_PREVIEW
+    fields = {"pid", "reaped", "exited"}
+    if not before_preview:
+        fields.update(("parent", "helper"))
     paired = case in ("author-death", "author-suspend")
     if paired:
         fields.update(("sibling", "sibling_parent"))
     if suspended:
         fields.update(("frozen", "resumed"))
     if (type(owner) is not dict or set(owner) != fields or record["adopted"] != []
-            or owner["helper"] != "bwrap"
+            or (not before_preview and owner["helper"] != "bwrap")
             or any(type(owner[k]) is not int for k in fields - {"reaped", "helper"})):
         raise ValueError("incomplete ownership or supervisor cleanup")
     pid = owner["pid"]
@@ -30,10 +35,14 @@ def check(case, record):
         raise ValueError("wrong owner PID")
     times = record["timeline"]
     stop = times["stop"]
-    if not (stop < owner["exited"] <= stop + 5_000_000_000
-            and stop < times["disconnect"] <= stop + 5_000_000_000):
+    if not stop < owner["exited"] <= stop + 5_000_000_000:
         raise ValueError("owner exceeded original deadline")
-    if case.startswith("author-") and case not in ("author-death", "author-suspend"):
+    if not before_preview and not stop < times["disconnect"] <= stop + 5_000_000_000:
+        raise ValueError("late disconnect")
+    if before_preview:
+        if not 0 < times["close"] < stop or owner["exited"] > times["close"] + 5_000_000_000:
+            raise ValueError("owner exceeded Close budget")
+    elif case.startswith("author-") and case not in ("author-death", "author-suspend"):
         close = times["close"]
         if not (type(close) is int and 0 < close < times["pending"]
                 and max(owner["exited"], times["disconnect"]) <= close + 5_000_000_000):
@@ -43,8 +52,8 @@ def check(case, record):
         raise ValueError("deadline outside suspension")
 
     seen = {pid, record["client"], record["renderer"], record.get("kwin")}
-    parent = owner["parent"]
-    if parent in seen:
+    parent = owner.get("parent")
+    if not before_preview and parent in seen:
         raise ValueError("unexpected renderer parent")
     if paired:
         peer, helper = owner["sibling"], owner["sibling_parent"]
@@ -52,13 +61,13 @@ def check(case, record):
                 or {peer, helper} & (seen | {parent})):
             raise ValueError("ambiguous sibling")
         seen.add(peer)
-    if type(owner["reaped"]) is not list or not owner["reaped"]:
-        raise ValueError("missing helper exits")
+    if type(owner["reaped"]) is not list or (owner["reaped"] == []) != before_preview:
+        raise ValueError("unexpected helper count for shutdown phase")
     for child, status in owner["reaped"]:
         expected = 143 if case in ("bind-death", "author-death") and child == parent else 0
         if (type(child) is not int or child <= 1 or child in seen or type(status) is not int
                 or status != expected):
             raise ValueError("unexpected helper exit")
         seen.add(child)
-    if parent not in seen or (paired and helper not in seen):
+    if (not before_preview and parent not in seen) or (paired and helper not in seen):
         raise ValueError("renderer parent not reaped")

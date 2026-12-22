@@ -40,16 +40,16 @@ def build(root):
 
 
 def capture_count(case):
-    if case == "author-workspace":
-        return 6
+    if case in binding.WORKSPACE:
+        return {"author-idle": 1, "author-inspect": 2, "author-first": 3, "author-workspace": 6}[case]
     return 3 if case in binding.RETRIES else 2
 
 
 def resources(record, process="client", field="gtk_samples"):
     samples = record.get(field)
     count = capture_count(record.get("case"))
-    if record.get("case") == "author-workspace" and field == "web_samples":
-        count -= 3  # inspection and pre-launch refusal have no preview
+    if record.get("case") in binding.WORKSPACE and field == "web_samples":
+        count = {"author-workspace": 3, "author-first": 1}.get(record["case"], 0)
     if not isinstance(samples, list) or len(samples) != count:
         raise ValueError("wrong number of process samples")
     for row in samples:
@@ -91,15 +91,22 @@ def verify(directory, keep, case):
     expected_frames = [(1, first), (2, second)]
     if case in binding.RETRIES:
         expected_frames.insert(1, (None, first + ["invalidate-1", "close-1", "remove-1"]))
-    paints = [
-        ("refusal" if n is None else f"demo-{n}", n is not None and state[-1] != "refused-2")
-        for n, state in expected_frames
-    ]
     log = (directory / "log").read_text()
-    if case == "author-workspace":
-        expected_frames[:0] = [("idle", []), ("inspect", []), ("blocked", [])]
-        paints[:0] = [("idle", False), ("inspect", False), ("blocked", False)]
-        check_keyboard(log)
+    if case in binding.WORKSPACE:
+        before = [("idle", []), ("inspect", [])]
+        if case in binding.NO_PREVIEW:
+            expected_frames = before[:capture_count(case)]
+        elif case == "author-first":
+            expected_frames = before + [(1, first)]
+        else:
+            expected_frames[:0] = before + [("blocked", [])]
+        check_keyboard(log, case)
+    paints = []
+    for n, state in expected_frames:
+        if isinstance(n, int):
+            paints.append((f"demo-{n}", state[-1] != "refused-2"))
+        else:
+            paints.append((n or "refusal", False))
     check_paint(log.splitlines(), paints)
     if len(frames) != 2 * len(expected_frames):
         raise ValueError("missing or repeated captured frame")
@@ -150,7 +157,7 @@ def check_labels(text, index, second):
             raise ValueError(f"missing demo label {label!r} in {text!r}")
 
 
-def check_keyboard(log):
+def check_keyboard(log, case="author-workspace"):
     # Pair each observed read and delivered shortcut with the next host effect.
     steps = [
         ("idle", "open", 24, "inspected"),
@@ -160,10 +167,16 @@ def check_keyboard(log):
         ("refusal", "retry", 19, "admitted 2"),
         ("2", "retire", 16, "disconnect 2"),
     ]
+    if case == "author-idle":
+        steps = [("idle", "retire", 16, "empty")]
+    elif case == "author-inspect":
+        steps = [steps[0], ("inspect", "retire", 16, "empty")]
+    elif case == "author-first":
+        steps = [steps[0], ("inspect", "preview", 28, "admitted 1"), ("1", "retire", 16, "disconnect 1")]
     expected, edges = [], []
     effects = {"KSESSION " + effect for _, _, _, effect in steps}
     for stage, action, key, effect in steps:
-        files = [] if stage == "idle" else [1, 2]
+        files = [] if stage == "idle" else [(1, 1), (1, 16), (2, 1), (2, 16)]
         expected.extend([f"KFILES {stage} {files}", f"KSESSION key {action}", key, "KSESSION " + effect])
         edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
     actual, events = [], []

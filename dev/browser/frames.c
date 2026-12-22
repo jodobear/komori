@@ -79,18 +79,23 @@ static void observe_parent(WebKitFrame *frame)
         G_TYPE_STRING, "message", JSC_TYPE_VALUE, listener, G_TYPE_NONE);
 }
 
+typedef struct {
+    char *ids;
+    guint workspace_generation;
+} Disposal;
+
 static void disposed(gpointer data, GObject *object)
 {
-    g_printerr("KFRAME release %s\n", (char *)data);
-    // The workspace supervisor waits for the second native child wrapper,
-    // independently of the fixed parent's earlier DOM removal notice.
-    static unsigned released;
-    if (fixture_page && g_str_has_suffix(data, " 0")
-        && g_file_test("/lab/independent.json", G_FILE_TEST_EXISTS) && ++released == 2) {
-        WebKitUserMessage *notice = webkit_user_message_new("workspace-released", NULL);
+    Disposal *record = data;
+    g_printerr("KFRAME release %s\n", record->ids);
+    if (fixture_page && record->workspace_generation) {
+        WebKitUserMessage *notice = webkit_user_message_new(
+            record->workspace_generation == 1 ? "workspace-released-first" : "workspace-released-second",
+            NULL);
         webkit_web_page_send_message_to_view(fixture_page, notice, NULL, NULL, NULL);
     }
-    g_free(data);
+    g_free(record->ids);
+    g_free(record);
 }
 
 // One page and at most one live sandboxed frame in the author trial.
@@ -186,10 +191,12 @@ static void stage_author(WebKitFrame *frame)
 
 static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame, gpointer unused)
 {
-    char *ids = g_strdup_printf("%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT " %d",
-        webkit_web_page_get_id(page), webkit_frame_get_id(frame), webkit_frame_is_main_frame(frame));
-    g_printerr("KFRAME window %s\n", ids);
-    g_object_weak_ref(G_OBJECT(frame), disposed, ids);
+    gboolean main = webkit_frame_is_main_frame(frame);
+    Disposal *record = g_new0(Disposal, 1);
+    record->ids = g_strdup_printf("%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT " %d",
+        webkit_web_page_get_id(page), webkit_frame_get_id(frame), main);
+    g_printerr("KFRAME window %s\n", record->ids);
+    g_object_weak_ref(G_OBJECT(frame), disposed, record);
     if (g_file_test("/lab/parser", G_FILE_TEST_EXISTS)) {
         if (webkit_frame_is_main_frame(frame)) {
             if (fixture_page)
@@ -200,8 +207,11 @@ static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *
             valid_hello = FALSE;
         }
     }
-    if (g_file_test("/lab/first.js", G_FILE_TEST_EXISTS))
+    if (g_file_test("/lab/first.js", G_FILE_TEST_EXISTS)) {
         stage_author(frame);
+        if (fixture_page && !main && g_file_test("/lab/independent.json", G_FILE_TEST_EXISTS))
+            record->workspace_generation = generation;
+    }
     gboolean binding = g_file_test("/lab/bind.html", G_FILE_TEST_EXISTS);
     if (webkit_frame_is_main_frame(frame) && binding)
         observe_parent(frame);

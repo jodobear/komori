@@ -177,10 +177,10 @@ def launch(case, disable, saved=None):
     if case in WEB or author or ((guarded or bound) and not disable):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
-    if case == "author-workspace":
+    if case in binding.WORKSPACE:
         files.extend([manifest, HERE.parent / "picker.py"])
     args = command(directory, keep, files, case, disable)
-    if case == "author-workspace":
+    if case in binding.WORKSPACE:
         import picker
         picker.keyboard_display(args, files, directory, keep, 1)
     if author or staged:
@@ -273,7 +273,12 @@ def launch(case, disable, saved=None):
                 binding.sessions(case, lines)
             binding.timing(case, lines)
             navigation = frames.records(lines, "KNAV")
-            if navigation != ["KNAV start", "KNAV srcdoc", "KNAV refused", "KNAV srcdoc"]:
+            expected = ["KNAV start", "KNAV srcdoc", "KNAV refused", "KNAV srcdoc"]
+            if case in binding.NO_PREVIEW:
+                expected = []
+            elif case == "author-first":
+                expected = expected[:3]
+            if navigation != expected:
                 raise ValueError("navigation policy observation mismatch")
         checker = binding if bound else containment
         checker.check(case, records[0]["observed"], frames.records(lines))
@@ -300,8 +305,13 @@ def check(case, record):
         raise ValueError("wrong display or network")
     if not exact(record["engine"], [2, 54, 3, True, False, False]):
         raise ValueError("unreviewed engine or settings")
-    pids = [record[k] for k in ("kwin", "client", "renderer")]
-    if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != 3:
+    before_preview = case in binding.NO_PREVIEW
+    pids = [record["kwin"], record["client"]]
+    if not before_preview:
+        pids.append(record["renderer"])
+    elif record["renderer"] is not None:
+        raise ValueError("renderer before preview")
+    if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != len(pids):
         raise ValueError("ambiguous process")
     hits = [["/start", None], ["/control", "control=1"]]
     if case in binding.INTERRUPTED:
@@ -322,6 +332,8 @@ def check(case, record):
     hits.append(["/pending", "control=1"])
     if case == "author-death":
         hits.append(["/recover", "control=2"])
+    if before_preview:
+        hits = []
     if record["hits"] != hits:
         raise ValueError("unexpected network or cookie observations")
     action = case.removeprefix("author-").removeprefix("bind-") if bound else case
@@ -329,6 +341,8 @@ def check(case, record):
     if case == "bind-demo" or case in binding.AUTHOR:
         demo.resources(record)
         samples += demo.capture_count(case)
+        if case in binding.WORKSPACE:
+            samples += demo.capture_count(case)  # check focus again immediately before input
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
         raise ValueError("window ownership")
     if record["case"] != case or record["action"] != (
@@ -338,7 +352,7 @@ def check(case, record):
     if record["stops"] != ["stop " + record["action"]] * (1 if action == "death" else 2):
         raise ValueError("wrong stops")
     timeline = record["timeline"]
-    fields = {"pending", "stop", "disconnect"}
+    fields = {"stop"} if before_preview else {"pending", "stop", "disconnect"}
     if case == "bind-overdue":
         fields.update(("frozen", "expired", "resumed"))
     if case in binding.AUTHOR:
@@ -347,14 +361,21 @@ def check(case, record):
             raise ValueError("unexpected TCP contact or missing positive control")
         if case not in binding.INTERRUPTED:
             fields.add("close")
+        if case in binding.WORKSPACE:
+            fields.update(("shortcut", "retired"))
         demo.resources(record, "renderer", "web_samples")
     if (
         set(timeline) != fields
         or any(type(t) is not int for t in timeline.values())
         or (times and times[-1] >= timeline["pending"])
-        or not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"]
+        or (not before_preview and not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"])
     ):
         raise ValueError("work did not span first stop")
+    if case in binding.WORKSPACE:
+        ready = timeline["retired"]
+        if not (timeline["close"] < timeline["shortcut"] < ready < timeline["stop"]
+                and (before_preview or timeline["shortcut"] < timeline["pending"] < ready)):
+            raise ValueError("shutdown outside workspace retirement order")
     if case == "bind-overdue" and not (0 < timeline["frozen"] <= timeline["expired"] - 500_000_000
                                         and timeline["expired"] <= timeline["resumed"] < timeline["pending"]):
         raise ValueError("deadline outside renderer stop")
@@ -371,7 +392,7 @@ def check(case, record):
             raise ValueError("helper exit")
     if (
         not exact([record["status"], record["children"]], [0, 0])
-        or record["pending_disconnected"] is not True
+        or record["pending_disconnected"] is not (not before_preview)
     ):
         raise ValueError("teardown")
 
@@ -532,7 +553,8 @@ def challenge(record):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.BINDING, "author": binding.AUTHOR}
+    selection = {"all": CASES, "containment": containment.CASES, "binding": binding.BINDING,
+                 "author": binding.AUTHOR, "workspace": binding.WORKSPACE}
     parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--verify", type=Path)
