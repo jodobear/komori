@@ -806,6 +806,11 @@ impl SimpleComponent for Demo {
         };
 
         let view = webkit::View::new(sender.clone(), false);
+        if launch.is_some() {
+            // Keep shortcuts off WebKit's initial blank document while the
+            // toolbar is disabled. The first document must be the lab host.
+            view.widget().set_focusable(false);
+        }
         let preview = gtk::Frame::new(None);
         preview.set_vexpand(true);
         preview.set_child(Some(view.widget()));
@@ -985,7 +990,9 @@ impl SimpleComponent for Demo {
                 }
             }
             Action::Go if self.workspace.is_some() => {
-                self.workspace.as_ref().unwrap().open.set_sensitive(true);
+                let open = &self.workspace.as_ref().unwrap().open;
+                open.set_sensitive(true);
+                open.grab_focus();
                 self.close.set_sensitive(true);
                 self.snapshot(view, false, "/tmp/idle.png", "[]".into());
             }
@@ -1146,6 +1153,7 @@ impl SimpleComponent for Demo {
                 {
                     self.reload.set_sensitive(true);
                     if self.workspace.is_some() {
+                        view.widget().set_focusable(true);
                         self.close.set_sensitive(true);
                     }
                     ("Frame 1 bound", "/tmp/demo-1.png")
@@ -1176,8 +1184,8 @@ impl SimpleComponent for Demo {
                 self.snapshot(view, heading, path, title);
             }
             Action::Stop(reason) => {
-                if self.workspace.is_some() {
-                    assert!(matches!(
+                if self.workspace.is_some()
+                    && !matches!(
                         self.retirement,
                         Some(
                             WorkspaceRetirement::Blank
@@ -1187,7 +1195,10 @@ impl SimpleComponent for Demo {
                                     ..
                                 }
                         )
-                    ));
+                    )
+                {
+                    eprintln!("workspace stopped before retirement");
+                    std::process::exit(1);
                 }
                 if let Some(sibling) = &mut self.sibling {
                     assert!(sibling.reason.replace(reason).is_none());
