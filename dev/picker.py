@@ -243,6 +243,62 @@ def check_shutdown(final, closed, pending, gone, start, close_times):
     require(len(close_times) == 1 and start < close_times[0] <= gone[0][2], 'Close outside shutdown')
 
 
+def check_restart(lines, out):
+    names = (b'STOP ', b'CLOSE ', b'DISCONNECTED ', b'REAPED ', b'DISABLED ', b'LATE ')
+    records = [line for line in lines if line.startswith(names)]
+    require([line.split()[0] for line in records] == [name.strip() for name in names],
+            'missing or reordered restart evidence')
+    stop, close, gone, reaped, disabled, late = records
+    _, action, old, path = stop.split()
+    require(action.decode() == out['case'].partition('-')[2] and close.split()[1:] == [old, path],
+            'wrong stopped request')
+    _, sender, start, end, disconnect = gone.split()
+    require(sender == old and 0 < int(start) < int(end) <= int(disconnect), 'wrong disconnect')
+    first = json.loads(reaped[7:])
+    require(first['pid'] not in (out['pid'], out['kwin']) and first['focus'] and all(
+        json.dumps(row) == json.dumps([[first['pid'], True]]) for row in first['focus']), 'old focus')
+    require(json.dumps(first['status']) == '0' and type(first['exit_seconds']) is float
+            and 0 < first['exit_seconds'] <= 5, 'first inspector exit')
+    require(int(disconnect) - int(start) <= first['exit_seconds'] * 1e9, 'disconnect after exit')
+    _, fresh, stale, current = late.split()
+    require(disabled == b'DISABLED reload' and old != fresh and path == stale != current,
+            'wrong restart request')
+    requests = [line.split()[-1] for line in lines if line.startswith(b'REQUEST ')]
+    replies = [line.split()[1] for line in lines if line.startswith(b'RESPONSE ')]
+    require(len(requests) == len(set(requests)) == 6 and requests[3] == path and requests[5] == current,
+            'wrong request sequence')
+    for request, owner in zip(requests, [old] * 4 + [fresh] * 2):
+        require(owner.startswith(b':') and request.split(b'/')[-2] == owner[1:].replace(b'.', b'_'),
+                'wrong request owner')
+    require(replies == requests[:3] + [requests[4], stale, current], 'wrong response sequence')
+    states = {}
+    sequence = []
+    for line in lines:
+        kind, _, rest = line.partition(b' ')
+        if kind == b'STATE':
+            stage, record = rest.split(b' [', 1)
+            opened, labels = json.loads(b'[' + record)
+            require(opened == {b'verified A': [1, 2], b'verified B': [3, 4]}.get(stage, []),
+                    (stage, 'wrong file opens'))
+            sequence.append(stage)
+            states[stage] = labels
+        elif kind in (b'REQUEST', b'RESPONSE', b'STOP', b'CLOSE', b'DISCONNECTED',
+                      b'REAPED', b'DISABLED', b'LATE'):
+            sequence.append(kind)
+        elif kind == b'ACTION':
+            sequence.append(rest)
+    require(sequence == [
+        b'idle', b'open', b'REQUEST', b'A manifest', b'RESPONSE', b'REQUEST', b'A HTML',
+        b'RESPONSE', b'verified A', b'open', b'REQUEST', b'choose manifest', b'RESPONSE',
+        b'REQUEST', b'pending HTML', b'STOP', *([b'quit'] if action == b'quit' else []),
+        b'CLOSE', b'DISCONNECTED', b'REAPED', b'fresh', b'DISABLED', b'open', b'REQUEST',
+        b'new B manifest', b'RESPONSE', b'REQUEST', b'new B HTML', b'RESPONSE', b'LATE',
+        b'late A reply', b'RESPONSE', b'verified B', b'quit',
+    ], 'reordered restart events')
+    require(states[b'fresh'] == states[b'idle'], 'old state after restart')
+    require(states[b'late A reply'] == states[b'new B HTML'], 'old reply changed the report')
+
+
 def observe():
     sys.path.insert(0, '/lab')
     from kwin import bus, focus, owner, verify
@@ -319,41 +375,45 @@ def observe():
             prefix = chooser.trace(paths) + ['-T', '-e', 'inject=read:delay_enter=3s:when=1']
     else:
         require(SERVICE not in bus.list_names(), 'unexpected portal')
-    start = set(bus.list_names())
-    if mode in KEYBOARD_CASES:
-        os.environ['WAYLAND_DEBUG'] = 'client'
-    if 'CPU_LOAD' in os.environ:
-        os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-    app = subprocess.Popen([*prefix, './koodu', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
-
-    def mapped():
-        require(app.poll() is None, f'exited before mapping, code {app.returncode}')
-        return verify(app.pid, waiting=True)
-
-    wait_for(mapped, 'missing inspector window', timeout=20 if installed else 6)
-
-    def guard():
-        require(app.poll() is None, f'inspector exited, code {app.returncode}')
-        require(os.path.samefile(f'/proc/{app.pid}/exe', 'koodu'), 'different client')
-        verify(app.pid)
-
-    time.sleep(.4)
-    guard()
-    clients = [n for n in set(bus.list_names()) - start if n.startswith(':') and pid_for(n) == app.pid]
-    actions = None
     root = '/org/a11y/atspi/accessible/root'
     accessible = 'org.a11y.atspi.Accessible'
-    for client in clients:
-        try:
-            group = dbus.Interface(bus.get_object(client, '/org/koodu/Inspector', introspect=False), 'org.gtk.Actions')
-            names = set(map(str, group.List(timeout=2)))
-        except dbus.DBusException:
-            continue
-        require({'quit', 'reload'} <= names and (pair or 'open' in names), sorted(names))
-        actions = group
-        break
-    require(actions is not None, 'missing GTK actions')
 
+    def start_client():
+        start = set(bus.list_names())
+        if mode in KEYBOARD_CASES:
+            os.environ['WAYLAND_DEBUG'] = 'client'
+        if 'CPU_LOAD' in os.environ:
+            os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+        app = subprocess.Popen([*prefix, './koodu', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
+
+        def mapped():
+            require(app.poll() is None, f'exited before mapping, code {app.returncode}')
+            return verify(app.pid, waiting=True)
+
+        wait_for(mapped, 'missing inspector window', timeout=20 if installed else 6)
+
+        def guard():
+            require(app.poll() is None, f'inspector exited, code {app.returncode}')
+            require(os.path.samefile(f'/proc/{app.pid}/exe', 'koodu'), 'different client')
+            verify(app.pid)
+
+        time.sleep(.4)
+        guard()
+        clients = [n for n in set(bus.list_names()) - start if n.startswith(':') and pid_for(n) == app.pid]
+        actions = None
+        for client in clients:
+            try:
+                group = dbus.Interface(bus.get_object(client, '/org/koodu/Inspector', introspect=False), 'org.gtk.Actions')
+                names = set(map(str, group.List(timeout=2)))
+            except dbus.DBusException:
+                continue
+            require({'quit', 'reload'} <= names and (pair or 'open' in names), sorted(names))
+            actions = group
+            break
+        require(actions is not None, 'missing GTK actions')
+        return app, guard, clients, client, actions
+
+    app, guard, clients, client, actions = start_client()
     quit_at = None
 
     # strace -ttt uses wall time. Loaded cancellation measures elapsed time.
@@ -439,6 +499,8 @@ def observe():
         text = [title for role, title in labels if role == 'label']
         joined = ' '.join(text)
         require(text.count(POLICY) == 1, 'missing blocked policy')
+        if stage == 'fresh':
+            require(text[len(current) + 1:] == [''], 'old history after restart')
         if not pair and stage == 'idle':
             for button in ('Open', 'Reload', 'Quit'):
                 require(any(r == 'button' and n.startswith(button) for r, n in labels), f'missing {button}')
@@ -499,11 +561,29 @@ def observe():
         if delayed:
             intervals, held = chooser.cancel_read(app.pid, begin, send, check, events, paths)
 
-    require(quit_at is not None, 'missing quit')
-    status = app.wait(max(0, quit_at + 5 - time.monotonic()))
-    elapsed = time.monotonic() - quit_at
-    require(elapsed <= 5, 'shutdown exceeded five seconds')
-    require(status == 0 and not events(), 'abnormal exit or late file open')
+    def wait_exit():
+        require(quit_at is not None, 'missing quit')
+        status = app.wait(max(0, quit_at + 5 - time.monotonic()))
+        elapsed = time.monotonic() - quit_at
+        require(elapsed <= 5, 'shutdown exceeded five seconds')
+        require(status == 0 and not events(), 'abnormal exit or late file open')
+        return status, elapsed
+
+    status, elapsed = wait_exit()
+    if mode.startswith('restart-'):
+        retired, = closed
+        require(retired[0] not in bus.list_names(), 'old client still connected')
+        first = dict(pid=app.pid, status=status, exit_seconds=elapsed, focus=focus.copy())
+        print('REAPED', json.dumps(first), flush=True)
+        focus.clear()
+        app, guard, clients, client, actions = start_client()
+        require(app.pid != first['pid'] and retired[0] not in clients, 'reused inspector')
+        quit_at = None
+        check('fresh', verdict='Inspect a local napplet')
+        send('reload', expect_disabled=True)
+        exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for, retired)
+        status, elapsed = wait_exit()
+        require(not pending and closed == [retired], 'unexpected chooser after restart')
     registry.terminate()
     registry.wait(3)
     if installed or delayed:
@@ -551,7 +631,8 @@ while time.monotonic() < deadline:
     print('LOAD', min(cpu), held, flush=True)
 
 
-def exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for):
+def exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for,
+             retired=None):
     import dbus.service
 
     def request(stage):
@@ -576,6 +657,7 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         guard()
         bus.send_message(result)
         bus.flush()
+        return result.get_destination(), result.get_path()
 
     def reply(stage, index):
         respond(request(stage), [] if index is None else [paths[index].as_uri()])
@@ -603,14 +685,32 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         begin = time.time_ns()
         respond(final, [paths[1].as_uri()])
         return begin
-    if mode.startswith('pending-'):
+    if retired:
+        send('open')
+        reply('new B manifest', 2)
+        new = request('new B HTML')
+        require(new[0] != retired[0] and new[1] != retired[1], 'reused request')
+        # Even a reply directed to the fresh connection must match the new path.
+        destination, path = respond((new[0], retired[1]), [paths[1].as_uri()])
+        print('LATE', destination, path, new[1], flush=True)
+        check('late A reply', verdict='Choosing files…')
+        respond(new, [paths[3].as_uri()])
+        check('verified B', FILES[2], [3, 4])
+        send('quit')
+        return
+    if mode.startswith(('pending-', 'restart-')):
+        if mode.startswith('restart-'):
+            send('open')
+            reply('A manifest', 0)
+            reply('A HTML', 1)
+            check('verified A', FILES[0], [1, 2])
         send('open')
         first = request('choose manifest')
         respond(first, [paths[0].as_uri()])
         final = request('pending HTML')
         require(first[0] == final[0] and first[1] != final[1], 'wrong chooser sequence')
         require(not closed, 'premature Request.Close')
-        stop_with_pending(final, mode.removeprefix('pending-'))
+        stop_with_pending(final, mode.partition('-')[2])
         return
 
     send('open')
@@ -715,7 +815,8 @@ def launch():
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
     for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
-                 'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12', 'cancel-read'):
+                 'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12', 'cancel-read',
+                 'restart-quit', 'restart-close', 'restart-interrupt'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
     parser.add_argument('--cpu-load', action='store_true',
                         help='compete for one CPU during keyboard cancellation')
@@ -810,6 +911,10 @@ X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
         expected = ['pair', 'no-portal']
     elif mode == 'lost-portal':
         expected = ['pair', 'before disconnect', 'lost-portal']
+    elif mode.startswith('restart-'):
+        check_restart(result.stdout.splitlines(), out)
+        expected = ['idle', 'A manifest', 'A HTML', 'verified A', 'choose manifest', 'pending HTML',
+                    'fresh', 'new B manifest', 'new B HTML', 'late A reply', 'verified B']
     elif mode.startswith('pending-'):
         expected = ['idle', 'choose manifest', 'pending HTML']
     require(stages == expected, ('incomplete run', stages))
