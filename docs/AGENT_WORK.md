@@ -3,9 +3,14 @@
 Use `dev/agent-work` for new temporary work. Requires Linux, Python 3.12+,
 Git, GNU `cp`, pinned Rust toolchain. No network, daemon or scheduled job.
 Each repository gets its own storage namespace. Default parent is
-`$TMPDIR/koodu-agent`, or system temp when TMPDIR is unset. Set absolute
-`KOODU_AGENT_HOME` to choose persistent storage outside every checkout.
+`$TMPDIR/komori-agent`, or system temp when TMPDIR is unset. Set absolute
+`KOMORI_AGENT_HOME` to choose persistent storage outside every checkout.
 Keep that setting stable across commands and worktrees.
+
+Finish active runs with their original checkout before moving the repository
+or switching tool versions. The storage key includes the absolute path of
+the shared Git directory. Record retained evidence paths before the move.
+New runs use a fresh namespace. Leave previous receipts in place.
 
 ## One command
 
@@ -22,7 +27,7 @@ names the retained evidence directory. Errors go to stderr; setup errors exit 2.
 The command's process group receives TERM then KILL at teardown. Do not launch
 detached services or run another writer in the same checkout.
 
-`KOODU_EVIDENCE_DIR` names retained storage. Put required raw observations there
+`KOMORI_EVIDENCE_DIR` names retained storage. Put required raw observations there
 before finishing. Files left under TMPDIR are scratch and will be deleted.
 Evidence includes command logs and receipts bound to starting HEAD; a receipt
 does not certify passing tests or an unchanged tree. Run normal provenance checks.

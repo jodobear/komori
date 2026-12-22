@@ -181,7 +181,7 @@ impl Adapter {
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Same compiled source/SDK binding used by existing scripted host examples.
-    eprintln!("{}", env!("KOODU_BINDING"));
+    eprintln!("{}", env!("KOMORI_BINDING"));
     let mut coordinator = Coordinator::new(100);
     let endpoints = ["A", "B"]
         .into_iter()

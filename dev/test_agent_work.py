@@ -33,7 +33,7 @@ class AgentWork(unittest.TestCase):
         (self.repo / "tracked").write_text("original\n")
         self.git("add", ".")
         self.git("commit", "-m", "Initial fixture")
-        self.env = dict(os.environ, KOODU_AGENT_HOME=str(self.root / "home"),
+        self.env = dict(os.environ, KOMORI_AGENT_HOME=str(self.root / "home"),
                         PYTHONDONTWRITEBYTECODE="1")
 
     def git(self, *args, cwd=None):

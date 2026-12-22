@@ -5,7 +5,7 @@ fn main() {
         ".git/HEAD",
         ".git/refs",
         ".git/packed-refs",
-        ".koodu-replay.json",
+        ".komori-replay.json",
         "src",
         "examples",
         "dev",

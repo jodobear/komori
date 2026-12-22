@@ -45,7 +45,7 @@ def lock(path):
 def home(repo):
     common = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     identity = hashlib.sha256(str(common).encode()).hexdigest()[:16]
-    parent = Path(os.environ.get("KOODU_AGENT_HOME", str(Path(tempfile.gettempdir()) / "koodu-agent")))
+    parent = Path(os.environ.get("KOMORI_AGENT_HOME", str(Path(tempfile.gettempdir()) / "komori-agent")))
     if not parent.is_absolute():
         raise ValueError("agent home must be absolute")
     base = parent.resolve() / identity
@@ -92,11 +92,11 @@ def new(base, repo, name, revision=None, branch=None):
 
 def environment(run):
     env = dict(os.environ, TMPDIR=str(run / "tmp"), CARGO_TARGET_DIR=str(run / "target"),
-               KOODU_AGENT_HOME=str(run.parent.parent.parent),
+               KOMORI_AGENT_HOME=str(run.parent.parent.parent),
                CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "2"),
                CARGO_PROFILE_DEV_DEBUG=os.environ.get("CARGO_PROFILE_DEV_DEBUG", "0"),
                CARGO_PROFILE_TEST_DEBUG=os.environ.get("CARGO_PROFILE_TEST_DEBUG", "0"),
-               KOODU_EVIDENCE_DIR=str(run / "evidence"), PYTHONDONTWRITEBYTECODE="1")
+               KOMORI_EVIDENCE_DIR=str(run / "evidence"), PYTHONDONTWRITEBYTECODE="1")
     for key in ("CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"):
         env.pop(key, None)
     for name in ("tmp", "target"):

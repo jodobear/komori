@@ -33,7 +33,7 @@ if any(x.stat().st_mtime_ns > Path(command[0]).stat().st_mtime_ns for x in input
 a.output.mkdir(parents=True, exist_ok=True)
 if any(a.output.iterdir()):
     raise SystemExit('evidence output must be empty; preserve previous replay')
-env = dict(os.environ, KOODU_RAW_JOURNAL=str(a.output.resolve()/'observations.jsonl'))
+env = dict(os.environ, KOMORI_RAW_JOURNAL=str(a.output.resolve()/'observations.jsonl'))
 try:
     result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, timeout=10)
 except subprocess.TimeoutExpired as error:

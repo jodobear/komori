@@ -16,7 +16,7 @@ esac
 if (( $# )); then
   [[ $name =~ ^[[:alnum:]_:]+$ ]] || usage
 fi
-log=$(mktemp -d "${KOODU_EVIDENCE_DIR:-${TMPDIR:-/tmp}}/check.XXXXXXXX")
+log=$(mktemp -d "${KOMORI_EVIDENCE_DIR:-${TMPDIR:-/tmp}}/check.XXXXXXXX")
 echo "Logs $log"
 run_step() {
   local file="$log/$1.log"
