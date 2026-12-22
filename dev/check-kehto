@@ -23,13 +23,13 @@ def replay(*args):
 
 
 def inspector(messages, target):
-    # With build.target set, debug/koodu can still exist from a prior build.
+    # With build.target set, debug/komori can still exist from a prior build.
     paths = [Path(row["executable"]).resolve() for row in messages
              if row["reason"] == "compiler-artifact" and row.get("executable")
              and row["manifest_path"] == str(ROOT / "desktop/Cargo.toml")
-             and row["target"]["name"] == "koodu" and row["target"]["kind"] == ["bin"]]
+             and row["target"]["name"] == "komori" and row["target"]["kind"] == ["bin"]]
     if len(paths) != 1 or not paths[0].is_relative_to(target) or not paths[0].is_file():
-        raise ValueError("expected exactly one Koodu inspector in this target")
+        raise ValueError("expected exactly one Komori inspector in this target")
     return paths[0]
 
 
@@ -51,7 +51,7 @@ def main():
         raise SystemExit("incomplete Kehto readiness comparison")
     build = subprocess.check_output([
         "cargo", "+1.100.1", "build", "--offline", "--locked", "--manifest-path",
-        "desktop/Cargo.toml", "--target-dir", target, "--bin", "koodu",
+        "desktop/Cargo.toml", "--target-dir", target, "--bin", "komori",
         "--message-format=json-render-diagnostics",
     ], text=True)
     binary = inspector(map(json.loads, build.splitlines()), target)

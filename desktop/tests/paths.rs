@@ -9,7 +9,7 @@ fn refuse_non_regular_files_without_disclosing_their_paths() {
         "/tmp",
         "/koodu-private-missing-input",
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_koodu"))
+        let output = Command::new(env!("CARGO_BIN_EXE_komori"))
             .args(["--inspect", path])
             .arg(&html)
             .env_clear()

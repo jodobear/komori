@@ -1,7 +1,7 @@
 //! Disposable GTK owner. The supervisor drives controls only after observing the wire.
 use super::*;
 use gtk::{glib, prelude::*};
-use koodu::sessions::{Delivery, Prompt};
+use komori::sessions::{Delivery, Prompt};
 use std::{cell::RefCell, rc::Rc};
 
 mod controls;

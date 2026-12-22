@@ -664,7 +664,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "koodu"
+name = "komori"
 version = "0.1.0"
 dependencies = [
  "applecider",

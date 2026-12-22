@@ -1,5 +1,5 @@
 //! Independent public-handle probes. No suspend/reconnect API assumed.
-use koodu::{Error, Frame, Handle, Host, Peer};
+use komori::{Error, Frame, Handle, Host, Peer};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -46,7 +46,7 @@ fn inert_mailbox(peer: &Peer) {
     }
     assert!(matches!(peer.request(), Err(Error::PeerClosed)));
 }
-fn progressed_a(s: &koodu::Snapshot) {
+fn progressed_a(s: &komori::Snapshot) {
     assert_eq!(s.terminal, None);
     assert_eq!(s.revision, 1);
     assert_eq!(s.cache.len(), 1);

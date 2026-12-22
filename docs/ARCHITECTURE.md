@@ -67,7 +67,7 @@ belongs to Komori. A rule about bytes, identity or grant state
 belongs to the SDK. A developer workflow that needs no engine belongs to the
 CLI.
 
-Today the core lives in the `koodu` crate, and `koodu --inspect` hosts the
+Today the core lives in the `komori` crate, and `komori --inspect` hosts the
 first CLI workflow. Both move to Kakko when it splits out. Komori's command
 line then keeps only runtime options.
 
@@ -75,7 +75,7 @@ line then keeps only runtime options.
 
 Keep one implementation of each rule. The [inspector](../desktop/src/inspect.rs)
 already shares [Build::verify](../src/admission.rs) between GTK and
-`koodu --inspect`. A future `kakko` command should consume typed results
+`komori --inspect`. A future `kakko` command should consume typed results
 directly. Keep presentation and command parsing with their callers.
 
 Today verification also rejects every required domain because Komori

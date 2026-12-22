@@ -202,7 +202,7 @@ base = Path(os.environ['KOODU_MUTATION_ROOT']).resolve() if 'KOODU_MUTATION_ROOT
 base.mkdir(parents=True, exist_ok=True)
 run_dir = Path(tempfile.mkdtemp(prefix='run-', dir=base))
 if warm:
-    # Build only locked dependencies here. No Koodu artifact enters this seed.
+    # Build only locked dependencies here. No Komori artifact enters this seed.
     seed = run_dir / 'dependencies'
     subprocess.run(['cargo', '+1.100.1', 'build', '--offline', '--locked',
                     '--target-dir', seed, '-p', 'applecider', '-p', 'bitcoin_hashes@1.2.0',
@@ -232,7 +232,7 @@ for name, old, new, selected, *location in MUTANTS:
         if faulty and warm:
             # A copied target must compile the altered package and run its own test.
             runners = re.findall(rf'^ +Running tests/{suite}\.rs \((.+)\)$', result.stderr, re.M)
-            if ('Compiling koodu v' not in result.stderr or f'({copy})' not in result.stderr
+            if ('Compiling komori v' not in result.stderr or f'({copy})' not in result.stderr
                     or len(runners) != 1 or not (copy / runners[0]).resolve(strict=True).is_relative_to(
                         Path(env['CARGO_TARGET_DIR']).resolve())):
                 raise SystemExit(f'missing fresh mutation build or test: {evidence}')

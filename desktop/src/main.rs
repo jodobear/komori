@@ -7,12 +7,12 @@ mod window;
 use inspect::Pair;
 use std::process::ExitCode;
 
-const HELP: &str = "Koodu offline signed-build inspector
+const HELP: &str = "Komori offline signed-build inspector
 
-Usage: koodu
-       koodu MANIFEST HTML
-       koodu --inspect MANIFEST HTML
-       koodu --help
+Usage: komori
+       komori MANIFEST HTML
+       komori --inspect MANIFEST HTML
+       komori --help
 
 No arguments opens GTK. Two paths opens GTK with a signed JSON manifest
 and its exact HTML artifact. --inspect prints a report without a display.
@@ -55,7 +55,7 @@ fn main() -> ExitCode {
         [] => window::run(None),
         [manifest, html] if manifest != "--inspect" => window::run(Some(Pair::new(manifest, html))),
         _ => {
-            eprintln!("Usage: koodu | koodu [--inspect] MANIFEST HTML");
+            eprintln!("Usage: komori | komori [--inspect] MANIFEST HTML");
             ExitCode::from(2)
         }
     }

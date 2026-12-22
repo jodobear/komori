@@ -20,10 +20,10 @@ def build(root):
     template = (desktop / "Cargo.toml").read_text()
     source = str(Path(__file__).with_suffix(".rs"))
     manifest = template.replace('path = ".."', 'path = ' + json.dumps(str(root)))
-    manifest = manifest.replace('name = "koodu"', 'name = "demo"')
+    manifest = manifest.replace('name = "komori"', 'name = "demo"')
     manifest = manifest.replace('path = "src/main.rs"', 'path = ' + json.dumps(source))
     graph = tomllib.loads(manifest)
-    if graph["bin"] != [{"name": "demo", "path": source}] or graph["dependencies"]["koodu"] != {"path": str(root)}:
+    if graph["bin"] != [{"name": "demo", "path": source}] or graph["dependencies"]["komori"] != {"path": str(root)}:
         raise ValueError("unexpected desktop target")
     (project / "Cargo.toml").write_text(manifest)
     (project / "Cargo.lock").write_bytes((desktop / "Cargo.lock").read_bytes())

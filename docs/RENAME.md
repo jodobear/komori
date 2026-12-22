@@ -3,16 +3,16 @@
 Koodu became Komori, the Linux runtime. The planned Rust SDK and offline
 CLI changed from nappr to Kakko.
 [PR #63](https://github.com/jodobear/koodu/pull/63) renamed them in prose.
-The packages, inspector command and repository still use `koodu`.
+The packages, inspector command and repository now use `komori`.
 
 ## Status
 
 | Step | State |
 |---|---|
-| 1. Packages and binary | Next, pending owner approval |
+| 1. Packages and binary | Implemented |
 | 2 to 4. Desktop identity, variables and temporary paths | Pending |
 | 5. Fleet | Verify existing controls. No runner rename required |
-| 6. GitHub repository | Owner decision |
+| 6. GitHub repository | Renamed to `jodobear/komori` |
 | 7. Kakko split | Deferred until a consumer needs it |
 | 8. Publication | Disabled |
 
@@ -145,8 +145,8 @@ separate coordination with the owner.
 
 ### 6. GitHub repository
 
-Only the owner renames `jodobear/koodu` to `jodobear/komori`. Update active
-links and Git remotes afterwards. Check old issue and revision links.
+The repository moved to `jodobear/komori`. Update existing Git remotes.
+Check old issue and revision links.
 [GitHub redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
 can break if the old name is reused.
 

@@ -1,10 +1,10 @@
-use koodu::{Error, Frame, Host, RECORD_BYTES};
+use komori::{Error, Frame, Host, RECORD_BYTES};
 use serde_json::Value;
 use std::time::Duration;
 fn fixtures() -> Value {
     serde_json::from_str(include_str!("../dev/headless/signed-fixtures.json")).unwrap()
 }
-fn setup() -> (Host, koodu::Handle, koodu::Peer) {
+fn setup() -> (Host, komori::Handle, komori::Peer) {
     let f = fixtures();
     let mut host = Host::new(100);
     let (h, peer) = host

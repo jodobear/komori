@@ -1,7 +1,7 @@
 //! Single-fixture WebKit client. Only session.py and owner.rs drive this lab.
 use gtk::{glib, prelude::*};
-use koodu::admission::{Build, Refusal};
-use koodu::sessions::{Port, Prompt, Sessions};
+use komori::admission::{Build, Refusal};
+use komori::sessions::{Port, Prompt, Sessions};
 use relm4::prelude::*;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -394,7 +394,7 @@ impl FixtureSessions {
         } else {
             let fresh = self.pending(Duration::from_secs(20));
             let old = self.held.take().expect("held across reload");
-            assert_eq!(self.host.reject(old), Err(koodu::Error::Revoked));
+            assert_eq!(self.host.reject(old), Err(komori::Error::Revoked));
             self.host.inspect(&fresh).expect("fresh decision survived");
             eprintln!("KSESSION stale rejected");
             self.held = Some(fresh);
@@ -420,7 +420,7 @@ impl FixtureSessions {
         assert_eq!(self.generation, 1);
         self.host.tick().expect("monotonic clock");
         let expired = self.held.take().expect("pending deadline");
-        assert_eq!(self.host.reject(expired), Err(koodu::Error::Revoked));
+        assert_eq!(self.host.reject(expired), Err(komori::Error::Revoked));
         eprintln!("KSESSION expired");
         self.held = Some(self.pending(Duration::from_secs(20)));
         view.evaluate(c"globalThis.confirmFixture(1)");
@@ -437,7 +437,7 @@ impl FixtureSessions {
         if generation == 2 {
             assert_eq!(
                 self.host.reject(self.held.take().unwrap()),
-                Err(koodu::Error::Revoked)
+                Err(komori::Error::Revoked)
             );
             eprintln!("KSESSION empty");
         }
@@ -835,7 +835,7 @@ impl SimpleComponent for Demo {
                 eprintln!("KSIBLING pending at stop");
                 host.stop();
                 assert!(host.is_empty());
-                assert_eq!(host.reject(unanswered), Err(koodu::Error::Revoked));
+                assert_eq!(host.reject(unanswered), Err(komori::Error::Revoked));
                 eprintln!("KSESSION empty");
                 sibling.view.evaluate(c"globalThis.retireSibling()");
             }
@@ -855,7 +855,7 @@ impl SimpleComponent for Demo {
                 );
                 let fresh = session.pending(Duration::from_secs(20));
                 let old = session.held.take().expect("held across renderer death");
-                assert_eq!(session.host.reject(old), Err(koodu::Error::Revoked));
+                assert_eq!(session.host.reject(old), Err(komori::Error::Revoked));
                 session.host.inspect(&fresh).expect("live replacement");
                 session.held = Some(fresh);
                 eprintln!("KSIBLING stale rejected");
@@ -870,7 +870,7 @@ impl SimpleComponent for Demo {
                 eprintln!("KSIBLING pending at stop");
                 session.host.stop();
                 assert!(session.host.is_empty());
-                assert_eq!(session.host.reject(fresh), Err(koodu::Error::Revoked));
+                assert_eq!(session.host.reject(fresh), Err(komori::Error::Revoked));
                 eprintln!("KSESSION empty");
                 sibling.view.evaluate(c"globalThis.retireSibling()");
             }
@@ -913,7 +913,7 @@ impl SimpleComponent for Demo {
                             assert_eq!(reason, Refusal::Bytes);
                             assert!(matches!(
                                 session.host.inspect(session.held.as_ref().unwrap()),
-                                Err(koodu::Error::Revoked)
+                                Err(komori::Error::Revoked)
                             ));
                             self.name.set_label("Reload refused");
                             self.identity.set_label(&reason.to_string());
@@ -1034,11 +1034,11 @@ impl SimpleComponent for Demo {
                     if reason == "death" {
                         assert!(matches!(
                             session.host.inspect(&held),
-                            Err(koodu::Error::Revoked)
+                            Err(komori::Error::Revoked)
                         ));
                         session.held = Some(held);
                     } else {
-                        assert_eq!(session.host.reject(held), Err(koodu::Error::Revoked));
+                        assert_eq!(session.host.reject(held), Err(komori::Error::Revoked));
                     }
                     assert_eq!(session.host.len(), 1);
                     eprintln!("KSIBLING release {reason}");

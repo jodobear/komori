@@ -1100,7 +1100,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "koodu"
+name = "komori"
 version = "0.1.0"
 dependencies = [
  "applecider",
@@ -1110,11 +1110,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "koodu-desktop"
+name = "komori-desktop"
 version = "0.1.0"
 dependencies = [
  "gtk4",
- "koodu",
+ "komori",
  "libc",
  "relm4",
  "tokio",

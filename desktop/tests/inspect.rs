@@ -4,7 +4,7 @@ use std::{path::Path, process::Command};
 #[test]
 fn help_explains_offline_decisions_without_display_or_inputs() {
     for flag in ["--help", "-h"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_koodu"))
+        let output = Command::new(env!("CARGO_BIN_EXE_komori"))
             .arg(flag)
             .env_clear()
             .output()
@@ -13,7 +13,7 @@ fn help_explains_offline_decisions_without_display_or_inputs() {
         assert!(output.stderr.is_empty());
         let text = String::from_utf8(output.stdout).unwrap();
         for required in [
-            "koodu --inspect MANIFEST HTML",
+            "komori --inspect MANIFEST HTML",
             "manifest 64 KiB; HTML 4 MiB",
             "no domains are available",
             "Missing output does not mean no requests",
@@ -39,7 +39,7 @@ fn inspect_offline_without_a_renderer() {
         ("required", "index", "shell", false),
         ("signature", "index", "Signature", false),
     ] {
-        let result = Command::new(env!("CARGO_BIN_EXE_koodu"))
+        let result = Command::new(env!("CARGO_BIN_EXE_komori"))
             .arg("--inspect")
             .arg(dir.join(format!("{manifest}.json")))
             .arg(dir.join(format!("{file}.html")))
@@ -57,7 +57,7 @@ fn inspect_offline_without_a_renderer() {
 #[test]
 fn no_paths_selects_the_window_and_incomplete_inspection_is_usage_error() {
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_koodu"))
+        Command::new(env!("CARGO_BIN_EXE_komori"))
             .args(args)
             .env_clear()
             .output()

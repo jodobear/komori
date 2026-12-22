@@ -1,6 +1,6 @@
 //! Test-only JSONL routing for a trusted local runner. Channel labels are not auth.
-use koodu::lifecycle::{CallerCommand, Coordinator, Decision, Endpoint};
-use koodu::{Delivery, Error, Frame, Request};
+use komori::lifecycle::{CallerCommand, Coordinator, Decision, Endpoint};
+use komori::{Delivery, Error, Frame, Request};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

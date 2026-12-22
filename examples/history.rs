@@ -1,8 +1,8 @@
 //! Trusted offline history driver. One fresh coordinator per input line.
 //! Each token produces one observation. Script errors abort the run so they
 //! cannot stand in for a host refusal. Only an explicit stop exercises cleanup.
-use koodu::lifecycle::{CallerCommand, Coordinator, Decision, Endpoint};
-use koodu::{Delivery, Error, Frame, Request};
+use komori::lifecycle::{CallerCommand, Coordinator, Decision, Endpoint};
+use komori::{Delivery, Error, Frame, Request};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read};
 use std::rc::Rc;
