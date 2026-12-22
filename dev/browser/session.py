@@ -61,6 +61,10 @@ class Witness(http.server.BaseHTTPRequestHandler):
         if self.path in ("/armed", "/delayed", "/observed"):
             port_times.append(time.monotonic_ns())
         hits.append([self.path, self.headers.get("Cookie")])
+        if self.path == "/recover":
+            require(case == "author-death" and select.select([fd, peer_fd], [], [], 0)[0] == [fd],
+                    "replacement requires original exit and live sibling")
+            print("KFAULT original exited", file=sys.stderr, flush=True)
         if self.path == "/barrier":
             if not barrier.wait(6):
                 raise ValueError("unreleased load barrier")

@@ -19,7 +19,9 @@ original in the same window. Expiry and replacement rejected stale decisions.
 During [renderer death and suspension](../dev/browser/README.md#offline-author-trial)
 two WebKit views shared one Rust Sessions owner. After retiring the affected
 document, the host observed a new navigation attempt from the surviving view,
-blocked it and rejected that view's original prompt. Global shutdown revoked
+blocked it and rejected that view's original prompt. After renderer death
+the surviving view reopened the verified pair in a new frame. The original
+decision remained stale after the new binding. Global shutdown revoked
 a fresh pending prompt. Both renderer helpers exited and no session remained.
 The [replacement trial](../dev/browser/README.md#binding-and-process-ownership)
 separately checks a sibling port round trip. The interruption trials cover a

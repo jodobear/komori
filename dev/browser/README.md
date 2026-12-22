@@ -342,13 +342,23 @@ opening a second, offscreen WebKit view. Each has a separate ephemeral
 session, renderer and sandbox helper. The same Rust owner keeps two distinct
 prompts. Withhold confirmation of the sibling's handoff until the original
 renderer dies or the owner deadline passes during suspension. Retire the
-first document alone and reject its stale decision. Then require the sibling's
+first document alone and check its decision is stale. Then require the sibling's
 native navigation refusal and rejection of its original prompt. Leave a fresh
 prompt live through `Sessions::stop`. Require disconnect, revocation, port
 closure and frame removal. The [checker](binding.py) requires this sequence
 before GTK shutdown and, during suspension, before the supervisor resumes the renderer.
 The supervisor checks both helper exits. This exercises a live sibling
 without exposing a second GTK window or granting a domain.
+
+After renderer death, retire the sibling document and verify the original
+signed pair again. The supervisor answers the surviving view's local
+`/recover` request only after observing the original renderer exit and
+checking the sibling renderer is still alive. Require a new frame in that
+view, parser-time module entry and a new binding. Reject the dead renderer's
+decision after opening a fresh prompt for the same scope. Inspect the new
+prompt again. The parent discards the retired sibling callback and records
+a fresh local delivery. This checks document recovery in the surviving
+renderer. It does not start a replacement renderer or deliver an SDK result.
 
 All author cases direct a blocked fetch to a separate loopback listener.
 Require the CSP event when checking installation. The listener counts TCP

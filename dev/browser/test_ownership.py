@@ -33,6 +33,11 @@ class OwnerTest(unittest.TestCase):
         loss = copy.deepcopy(record)
         loss["owner"]["reaped"][0][1] = 143
         check("bind-death", loss)
+        recovered = dict(loss, owner=dict(loss["owner"], sibling=17, sibling_parent=16))
+        check("author-death", recovered)
+        for reaped in ([[14, 143]], [[16, 0]], [[14, 0], [16, 143]], [[14, 143], [16, 143]]):
+            with self.assertRaises(ValueError):
+                check("author-death", dict(recovered, owner=dict(recovered["owner"], reaped=reaped)))
         for rows in ([[16, 0]], [[170, 0]], [[14, 143], [15, 0]]):
             with self.assertRaises(ValueError):
                 check("bind-death", dict(loss, owner=dict(loss["owner"], reaped=rows)))

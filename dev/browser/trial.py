@@ -309,7 +309,10 @@ def check(case, record):
         check_web(case, record)
     else:
         check_lab(case, record, hits, times)
-    if record["hits"] != hits + [["/pending", "control=1"]]:
+    hits.append(["/pending", "control=1"])
+    if case == "author-death":
+        hits.append(["/recover", "control=2"])
+    if record["hits"] != hits:
         raise ValueError("unexpected network or cookie observations")
     action = case.removeprefix("author-").removeprefix("bind-") if bound else case
     samples = {"death": 3, "suspend": 5}.get(action, 4)

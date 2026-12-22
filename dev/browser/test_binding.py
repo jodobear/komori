@@ -223,6 +223,26 @@ class BindingTest(unittest.TestCase):
             ("author-suspend", "frozen", "quit", ["KFAULT resume", SECOND[2], *END]),
         ]:
             body = opened + ["KFAULT " + fault] + stop + ["KSIBLING release " + reason] + done
+            if case == "author-death":
+                with self.assertRaises(ValueError):
+                    sibling(case, prefix + body)
+                replacement = [
+                    "KSIBLING disconnect", "KSIBLING verified replacement", "KFRAME release 8 21 0",
+                    "KFAULT original exited", "KNAV srcdoc", "KFRAME window 8 22 0",
+                    "KFRAME watch 22", "KFRAME namespace 22", "KPHASE 22 read interactive ready",
+                    "KFRAME read 22 module code@about:srcdoc:2375:19 "
+                    "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034",
+                    "KFRAME message 1", "KPHASE 22 DOMContentLoaded", "KPHASE 22 load",
+                    "KFRAME gate 22 observed", "KSIBLING stale rejected", "KSIBLING pending at stop",
+                    "KSIBLING replacement disconnect", "KSESSION empty", "KFRAME release 8 22 0",
+                    'KSIBLING closed ["policy","open-1","bind-1","invalidate-1","close-1","remove-1",'
+                    '"open-2","bind-2","late-discard","fresh-delivery","invalidate-2","close-2","remove-2"]',
+                ]
+                body = body[:body.index("KSIBLING pending at stop")] + replacement + done[-2:]
+                for old, new in [("window 8 22", "window 8 21"), ("window 8 22", "window 9 22"),
+                                 ("late-discard", "fresh-delivery"), ("close-2", "close-1")]:
+                    with self.assertRaises(ValueError):
+                        sibling(case, prefix + [line.replace(old, new) for line in body])
             trace = prefix + body + tail
             expected = prefix + stop + ["KSESSION empty", "KSESSION stopped"] + tail[1:]
             self.assertEqual(sibling(case, trace), expected)

@@ -295,11 +295,31 @@ if (scenario === 'bind-foreign') {
 if (location.pathname === '/sibling') {
     if (!interrupted || !first.port || !current(first, 'progress')) throw Error('missing sibling');
     // The host confirms this binding only after retiring the other view.
-    location.assign('/forbidden-navigation');
+    let active = first;
+    if (scenario === 'author-death') {
+        await new Promise(resolve => {
+            globalThis.recoverSibling = () => {
+                delete globalThis.recoverSibling;
+                resolve();
+            };
+            location.assign('/forbidden-navigation');
+        });
+        const stale = defer(first);
+        retire(first);
+        // Independent supervisor requires the original pidfd to signal exit.
+        if (!(await fetch('/recover')).ok) throw Error('missing death witness');
+        active = await open();
+        if (!active.port || !current(active, 'recovered')) throw Error('missing fresh binding');
+        stale();
+        deliver(active);
+        document.title = 'recovered';
+    } else {
+        location.assign('/forbidden-navigation');
+    }
     await new Promise(resolve => {
         globalThis.retireSibling = () => {
             delete globalThis.retireSibling;
-            retire(first);
+            retire(active);
             resolve();
         };
     });

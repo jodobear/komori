@@ -1,4 +1,5 @@
 """Independent host and native expectations for fixed binding trials."""
+import json
 import re
 
 
@@ -89,41 +90,60 @@ def sibling(case, lines):
     if not primary or primary[-1] != "KSESSION stale rejected":
         raise ValueError("sibling outside second binding")
     windows = [line for line in trace if line.startswith("KFRAME window ")]
-    if len(windows) != 5:
-        raise ValueError("expected two pages and three documents")
+    death = case == "author-death"
+    if len(windows) != (6 if death else 5):
+        raise ValueError("unexpected document count")
     matches = [re.fullmatch(r"KFRAME window ([1-9][0-9]*) ([1-9][0-9]*) ([01])", row)
                for row in windows]
     if not all(matches):
         raise ValueError("malformed window identity")
-    main, child = windows[-2:]
-    page, parent, role = matches[-2].groups()
-    source, frame, subrole = matches[-1].groups()
-    if ((role, subrole) != ("1", "0") or source != page or page == matches[0][1]
-            or len({row[2] for row in matches}) != 5):
+    page, parent, role = matches[3].groups()
+    if (role != "1" or page == matches[0][1]
+            or any(row[1] != page or row[3] != "0" for row in matches[4:])
+            or len({row[2] for row in matches}) != len(matches)):
         raise ValueError("ambiguous sibling identity")
 
-    closed = 'KSIBLING closed ["policy","open-1","bind-1","invalidate-1","close-1","remove-1"]'
+    events = ["policy", "open-1", "bind-1", "invalidate-1", "close-1", "remove-1"]
+    if death:
+        events += ["open-2", "bind-2", "late-discard", "fresh-delivery", "invalidate-2", "close-2", "remove-2"]
+    closed = "KSIBLING closed " + json.dumps(events, separators=(",", ":"))
     end = trace.index(closed) + 1
     overlap = trace[start:end]
-    # The hello may arrive on either side of module entry, but before the gate.
-    hello = overlap.index("KFRAME message 1")
-    if not overlap.index(f"KFRAME namespace {frame}") < hello < overlap.index(f"KFRAME gate {frame} observed"):
-        raise ValueError("misplaced sibling hello")
-    overlap.pop(hello)
-    death = case == "author-death"
+
+    def document(frame):
+        # Each hello may arrive on either side of module entry, but before its own gate.
+        hello = overlap.index("KFRAME message 1")
+        if not overlap.index(f"KFRAME namespace {frame}") < hello < overlap.index(f"KFRAME gate {frame} observed"):
+            raise ValueError("misplaced sibling hello")
+        overlap.pop(hello)
+        return [
+            "KNAV srcdoc", f"KFRAME window {page} {frame} 0",
+            f"KFRAME watch {frame}", f"KFRAME namespace {frame}",
+            f"KPHASE {frame} read interactive ready",
+            f"KFRAME read {frame} module code@about:srcdoc:2375:19 {_MODULE}",
+            f"KPHASE {frame} DOMContentLoaded", f"KPHASE {frame} load",
+            f"KFRAME gate {frame} observed",
+        ]
+
+    frame = matches[4][2]
     expected = [
-        "KSIBLING launch", "KFRAME init", "KNAV sibling", main, "KNAV srcdoc", child,
-        f"KFRAME watch {frame}", f"KFRAME namespace {frame}",
-        f"KPHASE {frame} read interactive ready",
-        f"KFRAME read {frame} module code@about:srcdoc:2375:19 {_MODULE}",
-        f"KPHASE {frame} DOMContentLoaded", f"KPHASE {frame} load",
-        f"KFRAME gate {frame} observed", "KSIBLING bound",
-        "KFAULT terminate" if death else "KFAULT frozen",
+        "KSIBLING launch", "KFRAME init", "KNAV sibling", windows[3], *document(frame),
+        "KSIBLING bound", "KFAULT terminate" if death else "KFAULT frozen",
         "KSESSION pending at stop", "KSESSION disconnect 2",
         "KSIBLING release death" if death else "KSIBLING release quit",
-        "KSIBLING refused", "KSIBLING resolved", "KSIBLING pending at stop",
-        "KSIBLING disconnect", "KSESSION empty",
-        f"KFRAME release {page} {frame} 0", closed,
+        "KSIBLING refused", "KSIBLING resolved",
+    ]
+    if death:
+        expected += [
+            "KSIBLING disconnect", "KSIBLING verified replacement",
+            f"KFRAME release {page} {frame} 0", "KFAULT original exited",
+        ]
+        frame = matches[5][2]
+        expected += document(frame) + ["KSIBLING stale rejected"]
+    expected += [
+        "KSIBLING pending at stop",
+        "KSIBLING replacement disconnect" if death else "KSIBLING disconnect",
+        "KSESSION empty", f"KFRAME release {page} {frame} 0", closed,
     ]
     if overlap != expected:
         raise ValueError("missing or unordered sibling progress")
