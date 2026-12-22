@@ -30,6 +30,7 @@ pub(super) async fn run(mode: &str) {
             let (addr, rounds): (_, &[_]) = match (mode, case.as_str()) {
                 ("peer-b", "expiry") => (B, &[Case::Allow]),
                 ("peer-a", "suspend") => (A, &[Case::Timeout, Case::Allow, Case::Timeout]),
+                ("peer-a", "loss") => (A, &[Case::Allow]),
                 ("peer-a", _) => (A, &[Case::Timeout]),
                 _ => unreachable!(),
             };
@@ -45,7 +46,19 @@ pub(super) async fn run(mode: &str) {
                 let socket = peer(&listener, round, tx, None).await;
                 disconnected(socket).await;
             }
-            let listener = if case == "suspend" {
+            if case == "loss" {
+                use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
+                let (mut socket, _) = subscription(&listener).await;
+                assert!(matches!(
+                    socket.next().await,
+                    Some(Err(Error::Protocol(
+                        ProtocolError::ResetWithoutClosingHandshake
+                    )))
+                ));
+                assert_eq!(socket.get_ref().peek(&mut [0]).await.unwrap(), 0);
+                mark("abrupt-eof");
+            }
+            let listener = if matches!(case.as_str(), "suspend" | "loss") {
                 // Keep the same socket across owner exit and a refused prompt.
                 // A queued connection here cannot belong to the fresh approval.
                 input("verify-idle").await;
@@ -64,7 +77,7 @@ pub(super) async fn run(mode: &str) {
         }
         "owner" if case == "controls" => controls::run(),
         "owner" => desktop(case),
-        "reopen" if case == "suspend" => desktop("reopen".into()),
+        "reopen" if matches!(case.as_str(), "suspend" | "loss") => desktop("reopen".into()),
         _ => unreachable!(),
     }
 }
@@ -321,6 +334,11 @@ fn desktop(case: String) {
             } else {
                 grant(&host, &a, A, 20)
             };
+            if case == "loss" {
+                read_fresh(&host, &g).await;
+                assert_eq!(host.borrow_mut().profile(&g).unwrap().unwrap().id, ID);
+                mark("retained");
+            }
             let (op, result) = start(&host, &g, A, Case::Cancel);
             if case == "quit" {
                 input("quit").await;

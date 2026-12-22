@@ -18,6 +18,7 @@ for case, disabled in [
     ("quit", False),
     ("interrupt", False),
     ("controls", False),
+    ("loss", False),
 ]:
     directory = root / (case + ("-control" if disabled else ""))
     directory.mkdir()
@@ -33,6 +34,8 @@ for case, disabled in [
     lines = output.read_text().splitlines()
     if result.returncode or [line for line in lines if line.startswith("passed ")] != [expected]:
         raise ValueError(directory)
-    if case == "suspend" and lines.count("verified empty restart, idle listener and fresh profile") != 1:
+    if case in ("suspend", "loss") and lines.count("verified empty restart, idle listener and fresh profile") != 1:
         raise ValueError("missing restart proof")
+    if case == "loss" and sum(line.startswith("owner lost ") for line in lines) != 1:
+        raise ValueError("missing abrupt loss proof")
     print(expected, flush=True)

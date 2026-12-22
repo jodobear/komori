@@ -58,12 +58,7 @@ async fn receive(ws: &mut Socket) -> Value {
     frame
 }
 
-async fn peer(
-    listener: &TcpListener,
-    case: Case,
-    ready: oneshot::Sender<()>,
-    revoked: Option<&std::cell::Cell<bool>>,
-) -> Socket {
+async fn subscription(listener: &TcpListener) -> (Socket, String) {
     let (tcp, _) = listener.accept().await.unwrap();
     #[cfg(feature = "gtk")]
     println!("accept {}", gtk::glib::monotonic_time());
@@ -72,6 +67,16 @@ async fn peer(
     let id = req[1].as_str().unwrap();
     assert!(!id.is_empty());
     assert_eq!(req, json!(["REQ", id, {"authors":[ALICE], "kinds":[0]}]));
+    (ws, id.to_owned())
+}
+
+async fn peer(
+    listener: &TcpListener,
+    case: Case,
+    ready: oneshot::Sender<()>,
+    revoked: Option<&std::cell::Cell<bool>>,
+) -> Socket {
+    let (mut ws, id) = subscription(listener).await;
     ready.send(()).unwrap();
     if !matches!(case, Case::Timeout | Case::Cancel) {
         if case != Case::Empty {

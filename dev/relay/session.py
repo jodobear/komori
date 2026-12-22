@@ -198,6 +198,69 @@ def finish_peers():
     print("KWin", owner, focus, "no children", flush=True)
 
 
+def observed_profile(fresh, until):
+    end = closed(peer, fresh)
+    summary = read(app, f"client Allow source=ws://{a}/ ")
+    require(summary == "accepted/drop/invalid=(1, 0, 0) revision=1->2", "wrong SDK result")
+    joined = int(read(app, "joined "))
+    require(end <= joined < until, "driver completion outside fresh scope")
+    require(read(app, "delivered ") == f"{a} {event}", "wrong fresh delivery")
+    return joined
+
+
+def restart():
+    global app
+    previous = app.pid
+    exited_at = time.monotonic_ns() // 1000
+    app = start("reopen")
+    require(app.pid != previous, "reused owner")
+    empty = int(read(app, "initial-empty "))
+    present(app)
+    send(app, "go")
+    refused = int(read(app, "rejected "))
+    send(peer, "verify-idle")
+    idle = int(read(peer, "idle "))
+    before = send(app, "approve")
+    approved, until = map(int, read(app, f"approved {a} ").split())
+    cleared = int(read(app, "profile-empty "))
+    fresh = request(peer)
+    require(exited_at <= empty <= refused <= idle <= before <= approved <= cleared <= fresh[0]
+            <= fresh[1] < until, "read before fresh approval or outside scope")
+    joined = observed_profile(fresh, until)
+    detached = int(read(app, "disconnect-a "))
+    require(joined <= detached <= int(read(app, "empty ")), "restart cleanup")
+    exited(app)
+    print("verified empty restart, idle listener and fresh profile")
+
+
+if case == "loss":
+    app = start("owner")
+    present(app)
+    send(app, "go")
+    approved, until = map(int, read(app, f"approved {a} ").split())
+    first = request(peer)
+    require(approved <= first[0], "early read")
+    joined = observed_profile(first, until)
+    retained = int(read(app, "retained "))
+    begin = int(read(app, "begin "))
+    pending = request(peer)
+    fd = os.pidfd_open(app.pid)
+    try:
+        verify(app.pid)
+        sent = time.monotonic_ns() // 1000
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+    finally:
+        os.close(fd)
+    require(app.wait(4) == -signal.SIGKILL and not app.stdout.read(), "expected abrupt loss")
+    eof = int(read(peer, "abrupt-eof "))
+    require(joined <= retained <= begin <= pending[0] <= pending[1] <= sent <= eof
+            < min(until, begin + 5_000_000), "loss outside pending read")
+    print("owner lost", app.pid, -signal.SIGKILL, sent, "peer EOF", eof, flush=True)
+    restart()
+    finish_peers()
+    print("passed", case, int(disabled))
+    sys.exit(0)
+
 if case == "controls":
     import controls
 
@@ -273,32 +336,7 @@ exited(app)
 if case == "interrupt":
     interrupts.append(time.monotonic_ns() // 1000)
 if case == "suspend":
-    previous = app.pid
-    exited_at = time.monotonic_ns() // 1000
-    app = start("reopen")
-    require(app.pid != previous, "reused owner")
-    empty = int(read(app, "initial-empty "))
-    present(app)
-    send(app, "go")
-    refused = int(read(app, "rejected "))
-    send(peer, "verify-idle")
-    idle = int(read(peer, "idle "))
-    before = send(app, "approve")
-    approved, until = map(int, read(app, f"approved {a} ").split())
-    cleared = int(read(app, "profile-empty "))
-    fresh = request(peer)
-    require(exited_at <= empty <= refused <= idle <= before <= approved <= cleared <= fresh[0]
-            <= fresh[1] < until, "read before fresh approval or outside scope")
-    end = closed(peer, fresh)
-    summary = read(app, f"client Allow source=ws://{a}/ ")
-    require(summary == "accepted/drop/invalid=(1, 0, 0) revision=1->2", "wrong SDK result")
-    joined = int(read(app, "joined "))
-    require(end <= joined < until, "driver completion outside fresh scope")
-    require(read(app, "delivered ") == f"{a} {event}", "wrong fresh delivery")
-    detached = int(read(app, "disconnect-a "))
-    require(joined <= detached <= int(read(app, "empty ")), "restart cleanup")
-    exited(app)
-    print("verified empty restart, idle listener and fresh profile")
+    restart()
 finish_peers()
 check(rows, first if case == "suspend" else last, last, replies, interrupts)
 if case == "interrupt":
