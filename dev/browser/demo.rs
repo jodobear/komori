@@ -151,7 +151,8 @@ mod webkit {
                         binding.input(match message.property::<String>("name").as_str() {
                             "fixture-first" if sibling => Action::SiblingBound,
                             "fixture-first" => Action::Bound(1),
-                            "fixture-second" if !sibling => Action::Bound(2),
+                            "fixture-second" if sibling => Action::RecoveryBound,
+                            "fixture-second" => Action::Bound(2),
                             _ => Action::Invalid,
                         });
                         Some(true.to_value())
@@ -334,6 +335,7 @@ enum Action {
     Hold,
     SiblingBound,
     SiblingProgress,
+    RecoveryBound,
     SiblingClosed(String),
     NavigationBlocked,
     Title(String),
@@ -821,11 +823,54 @@ impl SimpleComponent for Demo {
                 assert_eq!(scope.author(), "cd".repeat(32));
                 host.reject(prompt).unwrap();
                 eprintln!("KSIBLING resolved");
+                if sibling.reason == Some("death") {
+                    host.close(&port).unwrap();
+                    assert!(host.is_empty());
+                    sibling.admitted = Some(FixtureSessions::original());
+                    eprintln!("KSIBLING verified replacement");
+                    sibling.view.evaluate(c"globalThis.recoverSibling()");
+                    return;
+                }
                 let unanswered = Sibling::prompt(host, &port);
                 eprintln!("KSIBLING pending at stop");
                 host.stop();
                 assert!(host.is_empty());
                 assert_eq!(host.reject(unanswered), Err(koodu::Error::Revoked));
+                eprintln!("KSESSION empty");
+                sibling.view.evaluate(c"globalThis.retireSibling()");
+            }
+            Action::RecoveryBound => {
+                let sibling = self.sibling.as_mut().unwrap();
+                assert_eq!(sibling.reason, Some("death"));
+                let session = self.sessions.as_mut().unwrap();
+                assert!(session.host.is_empty() && session.live.is_none());
+                session.live = Some(
+                    session
+                        .host
+                        .open(
+                            sibling.admitted.take().expect("verified replacement"),
+                            || eprintln!("KSIBLING replacement disconnect"),
+                        )
+                        .unwrap(),
+                );
+                let fresh = session.pending(Duration::from_secs(20));
+                let old = session.held.take().expect("held across renderer death");
+                assert_eq!(session.host.reject(old), Err(koodu::Error::Revoked));
+                session.host.inspect(&fresh).expect("live replacement");
+                session.held = Some(fresh);
+                eprintln!("KSIBLING stale rejected");
+                sibling.view.evaluate(c"globalThis.confirmFixture(2)");
+            }
+            Action::SiblingClosed(title) if title == "recovered" => {
+                let sibling = self.sibling.as_ref().unwrap();
+                assert_eq!(sibling.reason, Some("death"));
+                let session = self.sessions.as_mut().unwrap();
+                let fresh = session.held.take().unwrap();
+                session.host.inspect(&fresh).expect("fresh at stop");
+                eprintln!("KSIBLING pending at stop");
+                session.host.stop();
+                assert!(session.host.is_empty());
+                assert_eq!(session.host.reject(fresh), Err(koodu::Error::Revoked));
                 eprintln!("KSESSION empty");
                 sibling.view.evaluate(c"globalThis.retireSibling()");
             }
@@ -986,7 +1031,15 @@ impl SimpleComponent for Demo {
                     eprintln!("KSESSION pending at stop");
                     session.host.close(&session.live.take().unwrap()).unwrap();
                     assert!(session.disconnected.replace(false));
-                    assert_eq!(session.host.reject(held), Err(koodu::Error::Revoked));
+                    if reason == "death" {
+                        assert!(matches!(
+                            session.host.inspect(&held),
+                            Err(koodu::Error::Revoked)
+                        ));
+                        session.held = Some(held);
+                    } else {
+                        assert_eq!(session.host.reject(held), Err(koodu::Error::Revoked));
+                    }
                     assert_eq!(session.host.len(), 1);
                     eprintln!("KSIBLING release {reason}");
                     sibling.view.evaluate(c"globalThis.confirmFixture(1)");
