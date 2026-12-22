@@ -8,6 +8,8 @@ use std::path::Path;
 use std::time::Duration;
 use std::{env, fs, io};
 
+mod workspace;
+
 const DIGEST: &str = "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163";
 
 fn main() -> io::Result<()> {
@@ -22,6 +24,7 @@ fn main() -> io::Result<()> {
                 | "author-ready"
                 | "author-parser"
                 | "author-retry"
+                | "author-workspace"
                 | "author-death"
                 | "author-suspend"
                 | "author-inert"
@@ -330,6 +333,8 @@ mod webkit {
 enum Action {
     Ready,
     Go,
+    Inspect,
+    Preview,
     ClickReload,
     ClickClose,
     Hold,
@@ -473,6 +478,7 @@ struct Demo {
     view: Option<webkit::View>,
     sessions: Option<FixtureSessions>,
     root: gtk::ApplicationWindow,
+    preview: Option<gtk::Button>,
     reload: gtk::Button,
     close: gtk::Button,
     status: gtk::Label,
@@ -512,14 +518,15 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
     std::thread::spawn(move || {
         let mut lines = io::stdin().lines();
         let retry = env::var("CASE").as_deref() == Ok("author-retry");
-        let commands = [("go", Action::Go), ("reload", Action::ClickReload)]
-            .into_iter()
+        let automated = !workspace::active();
+        let commands = std::iter::once(("go", Action::Go))
+            .chain(automated.then_some(("reload", Action::ClickReload)))
             .chain(retry.then_some(("retry", Action::ClickReload)))
+            .chain(automated.then_some(match env::var("CASE").as_deref() {
+                Ok("author-death" | "author-suspend") => ("hold", Action::Hold),
+                _ => ("retire", Action::ClickClose),
+            }))
             .chain([
-                match env::var("CASE").as_deref() {
-                    Ok("author-death" | "author-suspend") => ("hold", Action::Hold),
-                    _ => ("retire", Action::ClickClose),
-                },
                 ("quit", Action::Stop("quit")),
                 ("quit", Action::Stop("quit")),
             ]);
@@ -655,6 +662,49 @@ fn capture(
     Ok(Paint::Saved)
 }
 
+impl Demo {
+    fn snapshot(&self, view: &webkit::View, heading: bool, path: &'static str, title: String) {
+        let window = self.root.clone();
+        let view = view.widget().clone();
+        let started = std::time::Instant::now();
+        // Negative control before each live capture, including refusals.
+        assert!(matches!(
+            capture(gtk::Snapshot::new(), &window, &view, heading, path),
+            Ok(Paint::EmptyTree)
+        ));
+        glib::timeout_add_local(Duration::from_millis(100), move || {
+            let before = started.elapsed();
+            let snapshot = gtk::Snapshot::new();
+            gtk::WidgetPaintable::new(Some(&window)).snapshot(
+                &snapshot,
+                window.width().into(),
+                window.height().into(),
+            );
+            let paint = capture(snapshot, &window, &view, heading, path).unwrap_or_else(|err| {
+                eprintln!("snapshot failed: {err}");
+                std::process::exit(1);
+            });
+            let after = started.elapsed();
+            eprintln!(
+                "KPAINT {path} {paint:?} start_us={} end_us={}",
+                before.as_micros(),
+                after.as_micros()
+            );
+            match paint.complete(after) {
+                Ok(true) => {
+                    println!("title {title}");
+                    glib::ControlFlow::Break
+                }
+                Ok(false) => glib::ControlFlow::Continue,
+                Err(err) => {
+                    eprintln!("{err}");
+                    std::process::exit(1);
+                }
+            }
+        });
+    }
+}
+
 impl SimpleComponent for Demo {
     type Init = ();
     type Input = Action;
@@ -697,8 +747,10 @@ impl SimpleComponent for Demo {
         let reload = gtk::Button::with_label("Reload");
         reload.add_css_class("suggested-action");
         reload.set_sensitive(false);
-        bar.append(&reload);
         let close = gtk::Button::with_label("Close");
+        let launch =
+            workspace::active().then(|| workspace::install(&bar, &sender, &reload, &close));
+        bar.append(&reload);
         bar.append(&close);
         page.append(&bar);
 
@@ -714,8 +766,16 @@ impl SimpleComponent for Demo {
         body.append(&info);
         let publisher = label("", "meta");
         body.append(&publisher);
-        let original = FixtureSessions::original();
-        identify(&name, &identity, &publisher, &original);
+        let original = if launch.is_some() {
+            name.set_label("Workspace");
+            status.set_label("Open staged build");
+            publisher.set_label("No bound document    ·    No grant");
+            None
+        } else {
+            let build = FixtureSessions::original();
+            identify(&name, &identity, &publisher, &build);
+            Some(build)
+        };
 
         let view = webkit::View::new(sender.clone(), false);
         let preview = gtk::Frame::new(None);
@@ -747,6 +807,7 @@ impl SimpleComponent for Demo {
             glib::Propagation::Stop
         });
         let model = Self {
+            preview: launch,
             sibling: None,
             view: Some(view),
             root,
@@ -760,7 +821,7 @@ impl SimpleComponent for Demo {
             refused: false,
             history,
             sessions: (Path::new("/lab/parser").is_file()).then(|| FixtureSessions {
-                admitted: Some(original),
+                admitted: original,
                 ..FixtureSessions::default()
             }),
         };
@@ -881,6 +942,28 @@ impl SimpleComponent for Demo {
                 sibling.view.stop();
                 sender.input(Action::Stop(sibling.reason.unwrap()));
             }
+            Action::Go if self.preview.is_some() => {
+                self.snapshot(view, false, "/tmp/idle.png", "[]".into());
+            }
+            Action::Inspect => {
+                let build = workspace::verify().expect("signed workspace");
+                identify(&self.name, &self.identity, &self.publisher, &build);
+                self.status.set_label("Ready to preview");
+                self.history.set_label(
+                    "Required: none    Optional: none    Available: none    No bound document",
+                );
+                self.preview.as_ref().unwrap().set_sensitive(true);
+                eprintln!("KSESSION inspected");
+                self.snapshot(view, false, "/tmp/inspect.png", "[]".into());
+            }
+            Action::Preview => {
+                let session = self.sessions.as_mut().expect("workspace");
+                assert!(session.admitted.is_none() && session.host.is_empty());
+                session.admitted = Some(workspace::verify().expect("same signed build"));
+                self.status.set_label("Starting preview");
+                eprintln!("KSESSION admitted 1");
+                view.start(false);
+            }
             Action::Go => {
                 if self.sessions.is_some() {
                     eprintln!("KSESSION admitted 1");
@@ -901,13 +984,14 @@ impl SimpleComponent for Demo {
                         session.close(1);
                     }
                     assert!(session.host.is_empty() && session.admitted.is_none());
-                    let path = if !self.refused && env::var("CASE").as_deref() == Ok("author-retry")
-                    {
-                        "/lab/changed.html"
+                    let result = if self.preview.is_some() {
+                        workspace::verify()
+                    } else if !self.refused && env::var("CASE").as_deref() == Ok("author-retry") {
+                        FixtureSessions::verify("/lab/changed.html")
                     } else {
-                        "/lab/input.html"
+                        FixtureSessions::verify("/lab/input.html")
                     };
-                    let build = match FixtureSessions::verify(path) {
+                    let build = match result {
                         Ok(build) => build,
                         Err(reason) => {
                             assert_eq!(reason, Refusal::Bytes);
@@ -963,6 +1047,7 @@ impl SimpleComponent for Demo {
                     || title.ends_with("\"released-2\"]")
                     || title.ends_with("\"observed-2\"]")
                 {
+                    self.close.set_sensitive(true);
                     ("Frame 2 bound", "/tmp/demo-2.png")
                 } else {
                     if title.ends_with("\"pending\"]") {
@@ -979,46 +1064,8 @@ impl SimpleComponent for Demo {
                     return;
                 };
                 self.status.set_label(status);
-                let window = self.root.clone();
-                let view = view.widget().clone();
                 let heading = !self.refused && !title.ends_with("\"refused-2\"]");
-                let started = std::time::Instant::now();
-                // Negative control before each live capture, including refusals.
-                assert!(matches!(
-                    capture(gtk::Snapshot::new(), &window, &view, heading, path),
-                    Ok(Paint::EmptyTree)
-                ));
-                glib::timeout_add_local(Duration::from_millis(100), move || {
-                    let before = started.elapsed();
-                    let snapshot = gtk::Snapshot::new();
-                    gtk::WidgetPaintable::new(Some(&window)).snapshot(
-                        &snapshot,
-                        window.width().into(),
-                        window.height().into(),
-                    );
-                    let paint =
-                        capture(snapshot, &window, &view, heading, path).unwrap_or_else(|err| {
-                            eprintln!("snapshot failed: {err}");
-                            std::process::exit(1);
-                        });
-                    let after = started.elapsed();
-                    eprintln!(
-                        "KPAINT {path} {paint:?} start_us={} end_us={}",
-                        before.as_micros(),
-                        after.as_micros()
-                    );
-                    match paint.complete(after) {
-                        Ok(true) => {
-                            println!("title {title}");
-                            glib::ControlFlow::Break
-                        }
-                        Ok(false) => glib::ControlFlow::Continue,
-                        Err(err) => {
-                            eprintln!("{err}");
-                            std::process::exit(1);
-                        }
-                    }
-                });
+                self.snapshot(view, heading, path, title);
             }
             Action::Stop(reason) => {
                 if let Some(sibling) = &mut self.sibling {

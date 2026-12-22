@@ -16,7 +16,7 @@ const prepared = __PLANS__;
 const scenario = __CASE__;
 const author = scenario.startsWith('author-');
 const interrupted = ['author-death', 'author-suspend'].includes(scenario);
-const parser = interrupted || scenario === 'author-parser' || scenario === 'author-retry';
+const parser = interrupted || scenario === 'author-parser' || ['author-retry', 'author-workspace'].includes(scenario);
 const events = [];
 const sessions = new Set();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));

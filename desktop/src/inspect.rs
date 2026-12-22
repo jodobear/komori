@@ -1,27 +1,10 @@
 //! The CLI and GTK share one admission path. Only display projections leave it.
 
-use komori::admission::{ARTIFACT_LIMIT, Build, MANIFEST_LIMIT, Refusal};
-use std::{
-    fs::File,
-    io::{self, Read},
-    os::unix::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
-};
+use crate::pair::Failure;
+pub use crate::pair::Pair;
+use komori::admission::Refusal;
 
 pub const POLICY: &str = "No grant · No bound document · No available domains\nExecution blocked until browser containment is verified.";
-
-#[derive(Clone)]
-pub struct Pair {
-    manifest: PathBuf,
-    html: PathBuf,
-}
-
-// Relm4 messages may be traced. Never include selected paths.
-impl std::fmt::Debug for Pair {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Pair(..)")
-    }
-}
 
 pub struct Report {
     pub title: &'static str,
@@ -31,21 +14,9 @@ pub struct Report {
 }
 
 impl Pair {
-    pub fn new(manifest: impl Into<PathBuf>, html: impl Into<PathBuf>) -> Self {
-        Self {
-            manifest: manifest.into(),
-            html: html.into(),
-        }
-    }
-
     pub fn inspect(&self) -> Report {
-        let Ok(manifest) = read_local(&self.manifest, MANIFEST_LIMIT) else {
-            return Report::unreadable("manifest");
-        };
-        let Ok(html) = read_local(&self.html, ARTIFACT_LIMIT) else {
-            return Report::unreadable("HTML file");
-        };
-        match Build::verify(&manifest, &html) {
+        match self.verify() {
+            Err(Failure::Unreadable(input)) => Report::unreadable(input),
             Ok(build) => Report {
                 title: "Verified build",
                 identity: format!(
@@ -61,13 +32,13 @@ impl Pair {
                 ),
                 verified: true,
             },
-            Err(Refusal::Required(names)) => Report {
+            Err(Failure::Refused(Refusal::Required(names))) => Report {
                 title: "Missing required domains",
                 identity: "Launch refused. This build requires unavailable domains.".into(),
                 domains: format!("Required    {}", domains(&names)),
                 verified: false,
             },
-            Err(reason) => Report {
+            Err(Failure::Refused(reason)) => Report {
                 title: "Build refused",
                 identity: format!("{reason:?} · {reason}"),
                 domains: String::new(),
@@ -88,23 +59,6 @@ impl Report {
             verified: false,
         }
     }
-}
-
-fn read_local(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
-    if !path.symlink_metadata()?.is_file() {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    // Avoid blocking if a FIFO is swapped in between metadata and open.
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY)
-        .open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    let mut bytes = Vec::new();
-    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-    Ok(bytes)
 }
 
 // A signed name can contain markup, bidi controls, terminal escapes or line breaks.

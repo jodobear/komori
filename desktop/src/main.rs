@@ -3,6 +3,7 @@
 
 mod choose;
 mod inspect;
+mod pair;
 mod window;
 use inspect::Pair;
 use std::process::ExitCode;

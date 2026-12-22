@@ -141,7 +141,7 @@ def launch(case, disable, saved=None):
         keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]
     files.append(directory / "input.html")
-    if case == "author-retry":
+    if case in binding.RETRIES:
         # Only the native verifier receives the damaged copy. Neither
         # prepared document may contain bytes from a refused build.
         keep("changed.html", body[:-1] + bytes([body[-1] ^ 1]))
@@ -177,7 +177,12 @@ def launch(case, disable, saved=None):
     if case in WEB or author or ((guarded or bound) and not disable):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
+    if case == "author-workspace":
+        files.extend([manifest, HERE.parent / "picker.py"])
     args = command(directory, keep, files, case, disable)
+    if case == "author-workspace":
+        import picker
+        picker.keyboard_display(args, files, directory, keep, 1)
     if author or staged:
         files.append(HERE / "installation.js")
     if author:
@@ -186,7 +191,8 @@ def launch(case, disable, saved=None):
     if staged:
         files.append(HERE / "stage.js")
     if case == "bind-demo" or case in binding.AUTHOR:
-        files += [HERE / "demo.rs", HERE / "demo.py", ROOT / "desktop/Cargo.toml",
+        files += [HERE / "demo.rs", HERE / "demo.py", HERE / "workspace.rs",
+                  ROOT / "desktop/src/pair.rs", ROOT / "desktop/Cargo.toml",
                   ROOT / "desktop/Cargo.lock", Path("/usr/bin/tesseract")]
     if guarded or bound:
         files.extend([generator, HERE.parent / "kehto/source.mjs"])
@@ -322,7 +328,7 @@ def check(case, record):
     samples = {"death": 3, "suspend": 5, "overdue": 6}.get(action, 4)
     if case == "bind-demo" or case in binding.AUTHOR:
         demo.resources(record)
-        samples += 3 if case == "author-retry" else 2
+        samples += demo.capture_count(case)
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
         raise ValueError("window ownership")
     if record["case"] != case or record["action"] != (

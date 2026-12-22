@@ -145,7 +145,7 @@ class BindingTest(unittest.TestCase):
             "author-hint": ("bind-2 no-hint-lock" + refused, "no-hint-lock"),
             "author-partial": ("bind-2 incomplete-frame-lock" + refused, "incomplete-frame-lock"),
         }
-        self.assertEqual(("author-parser", "author-retry", "author-death", "author-suspend", *cases), AUTHOR)
+        self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-death", "author-suspend", *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
         for case, (tail, verdict) in cases.items():

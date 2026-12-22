@@ -62,7 +62,8 @@ _REFUSALS = {
     "author-partial": "incomplete-frame-lock",
 }
 INTERRUPTED = ("author-death", "author-suspend")
-PARSER = ("author-parser", "author-retry", *INTERRUPTED)
+RETRIES = ("author-retry", "author-workspace")
+PARSER = ("author-parser", *RETRIES, *INTERRUPTED)
 AUTHOR = (*PARSER, "author-ready", "author-inert", *_REFUSALS)
 CASES = BINDING + AUTHOR
 _MODULE = "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034"
@@ -191,7 +192,7 @@ def sessions(case, lines):
     launch = ["KNAV srcdoc", "window", "read", "gate"]
     expected = ["KSESSION admitted 1", "KNAV start"] + launch
     expected += ["KSESSION open 1", "KSESSION expired", "KNAV refused", "KSESSION disconnect 1"]
-    if case == "author-retry":
+    if case in RETRIES:
         expected += ["KSESSION rejected bytes", "release", "KSESSION refusal captured",
                      "KSESSION admitted 2"]
     else:
@@ -205,6 +206,11 @@ def sessions(case, lines):
     expected.append("KSESSION stopped")
     if case == "author-suspend":
         expected.append("release")
+    if case == "author-workspace":
+        expected = ["KSESSION key open", "KSESSION inspected", "KSESSION key preview"] + expected
+        expected.insert(expected.index("KSESSION disconnect 1"), "KSESSION key reload")
+        expected.insert(expected.index("KSESSION admitted 2"), "KSESSION key retry")
+        expected.insert(expected.index("KSESSION disconnect 2"), "KSESSION key retire")
     if trace != expected:
         raise ValueError("Rust session lifecycle mismatch")
 
