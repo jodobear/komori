@@ -200,8 +200,8 @@ class ChooserTest(unittest.TestCase):
                 check_shutdown(final, closed, pending, changes, 10, times)
 
     def test_decision_history(self):
-        def state(stage, *entries):
-            labels = [('label', 'Recent decisions · newest first'), ('label', '   ·   '.join(entries))]
+        def state(stage, *entries, extra=()):
+            labels = [('label', 'Recent decisions · newest first'), ('label', '   ·   '.join(entries)), *extra]
             return b'STATE ' + stage.encode() + b' ' + json.dumps([[], labels]).encode()
 
         cancel = 'Open cancelled'
@@ -212,6 +212,7 @@ class ChooserTest(unittest.TestCase):
         lines = prefix + [state('invalid selection', *expected), state('late A reply', *expected), state('fresh')]
         check_reports(lines, stages)
         for index, bad in [
+            (8, state('fresh', extra=[('text', '/private/file')])),
             (6, state('invalid selection', *expected, cancel)),
             (6, state('invalid selection', *reversed(expected))),
             (7, state('late A reply', *expected[1:])),

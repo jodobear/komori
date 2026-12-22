@@ -201,9 +201,8 @@ def check_history(stage, labels, history):
     elif stage == 'discarded':
         history.insert(0, 'Inspection cancelled')
     del history[6:]
-    text = [title for role, title in labels if role == 'label']
-    marker = 'Recent decisions · newest first'
-    require(text.count(marker) == 1 and text[-2:] == [marker, '   ·   '.join(history)],
+    marker = ['label', 'Recent decisions · newest first']
+    require(labels.count(marker) == 1 and labels[-2:] == [marker, ['label', '   ·   '.join(history)]],
             (stage, 'wrong decision history'))
 
 
