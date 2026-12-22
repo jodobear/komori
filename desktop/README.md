@@ -121,6 +121,10 @@ after it requests exit.
 
 Each run prints a private evidence directory with input hashes, stdout
 and stderr. KWin checks focus and owner. AT-SPI exposes reported text.
+At every recorded state, compare the decision history with the six most
+recent scripted decisions, newest first. Require only the expected titles.
+A late reply must leave the list unchanged. Restart must clear it.
+This checks accessible text at each sample, not intervening frames.
 For each settled build or refusal, `BOUNDS` records the current status,
 policy, identity or reason, and any declarations before the history section.
 Require nonoverlapping label rectangles inside the 760×640 logical window.
