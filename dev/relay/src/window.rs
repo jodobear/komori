@@ -4,6 +4,8 @@ use gtk::{glib, prelude::*};
 use koodu::sessions::{Delivery, Prompt};
 use std::{cell::RefCell, rc::Rc};
 
+mod controls;
+
 const A: &str = "127.0.0.1:38765";
 const B: &str = "127.0.0.1:38766";
 type Host = Rc<RefCell<Sessions>>;
@@ -31,8 +33,13 @@ pub(super) async fn run(mode: &str) {
                 ("peer-a", _) => (A, &[Case::Timeout]),
                 _ => unreachable!(),
             };
-            let listener = TcpListener::bind(addr).await.unwrap();
+            let mut listener = TcpListener::bind(addr).await.unwrap();
             mark("listening");
+            if case == "controls" {
+                input("verify-idle").await;
+                listener = TcpListener::from_std(idle_socket(listener)).unwrap();
+                mark("idle");
+            }
             for &round in rounds {
                 let (tx, _rx) = oneshot::channel();
                 let socket = peer(&listener, round, tx, None).await;
@@ -55,6 +62,7 @@ pub(super) async fn run(mode: &str) {
             input("finished").await;
             drop(idle_socket(listener));
         }
+        "owner" if case == "controls" => controls::run(),
         "owner" => desktop(case),
         "reopen" if case == "suspend" => desktop("reopen".into()),
         _ => unreachable!(),
