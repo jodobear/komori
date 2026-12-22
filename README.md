@@ -12,12 +12,11 @@ Komori is a native runtime for signed web napplets on Linux. It is built on
 To write and publish napplets, use the [napplet CLI](https://github.com/napplet/web).
 Kakko is the Rust counterpart of the [Kehto](https://github.com/kehto/web) runtime toolkit.
 
-The project was called Koodu. The package, binary, paths and environment variables
-still use `koodu` until the [code rename](docs/RENAME.md). There is no separate `kakko` release yet.
+There is no separate `kakko` release yet. See the [rename plan](docs/RENAME.md).
 
-Start the [GTK4 and Relm4 inspector](desktop/) with `koodu`. Choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
+Start the [GTK4 and Relm4 inspector](desktop/) with `komori`. Choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
 
-With no desktop portal, run `koodu MANIFEST HTML`. Use `koodu --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
+With no desktop portal, run `komori MANIFEST HTML`. Use `komori --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
 
 **The inspector cannot execute napplets.** The isolated [Relm4 author trial](dev/browser/README.md#offline-author-trial) runs one frozen signed build, reloads it and closes. The parser trial connects the verified build to Rust sessions. It observes the module reading the empty namespace before DOMContentLoaded. [C8](docs/CONTAINMENT.md#c8-decision) delays that read until after load.
 
@@ -45,4 +44,4 @@ dev/check
 | Where should an agent start? | [Product roadmap and handoff](docs/HANDOFF.md#product-roadmap) and [engineering playbook](CONTRIBUTING.md#developing-with-agents) |
 | How do I change it? | [Contributing](CONTRIBUTING.md), [Rust style](STYLE.md) and [release limits](docs/RELEASING.md) |
 
-The unpublished Cargo package is `koodu`. Komori owns its product and delivery. Applecider is a [pinned dependency](Cargo.toml).
+The unpublished Cargo package is `komori`. Komori owns its product and delivery. Applecider is a [pinned dependency](Cargo.toml).

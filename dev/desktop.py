@@ -39,7 +39,7 @@ def session():
     for action in ("close", "interrupt"):
         started = time.monotonic_ns()
         app = subprocess.Popen(
-            ["./koodu", *inputs], stdout=subprocess.DEVNULL
+            ["./komori", *inputs], stdout=subprocess.DEVNULL
         )
         deadline = time.monotonic() + 10
         while not verify(app.pid, waiting=True):
@@ -50,7 +50,7 @@ def session():
         verify(app.pid)
         time.sleep(0.5)
         proc = Path(f"/proc/{app.pid}")
-        if not os.path.samefile(proc / "exe", "koodu"):
+        if not os.path.samefile(proc / "exe", "komori"):
             raise RuntimeError("wrong client binary")
         events = list(struct.iter_unpack("iIII", os.read(fd, 4096)))
         if events != [(1, 32, 0, 0), (2, 32, 0, 0)]:
@@ -92,14 +92,14 @@ def session():
 
 def launch():
     if len(sys.argv) != 2:
-        raise SystemExit("usage: python3 dev/desktop.py PATH_TO_KOODU")
+        raise SystemExit("usage: python3 dev/desktop.py PATH_TO_KOMORI")
     dev = Path(__file__).resolve().parent
     sys.path.insert(0, str(dev / "browser"))
     from isolated import command
 
     binary = Path(sys.argv[1]).resolve(strict=True)
-    if binary.name != "koodu":
-        raise ValueError("expected installed koodu executable")
+    if binary.name != "komori":
+        raise ValueError("expected installed komori executable")
     dest = Path(tempfile.mkdtemp(prefix="koodu-inspector-"))
     print(dest, flush=True)
     def keep(name, content):

@@ -1,5 +1,5 @@
 //! Trusted caller observations. No routing by document-supplied fields.
-use koodu::{Error, admission::Build, sessions::*};
+use komori::{Error, admission::Build, sessions::*};
 use serde_json::Value;
 use std::{cell::Cell, rc::Rc, time::Duration};
 

@@ -168,7 +168,7 @@ class AgentWork(unittest.TestCase):
             with module["lock"](second / "lock") as owner:
                 fn(base, self.repo, second, env2, owner.fileno())
         self.assertEqual(len(builds), 1)
-        self.assertNotIn("koodu", builds[0])
+        self.assertNotIn("komori", builds[0])
         source = base / "seeds" / ("a" * 64) / "target/dependency"
         self.assertNotEqual(source.stat().st_ino, (second / "target/dependency").stat().st_ino)
         (second / "target/dependency").write_text("changed")

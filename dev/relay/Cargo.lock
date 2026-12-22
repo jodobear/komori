@@ -1033,7 +1033,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "koodu"
+name = "komori"
 version = "0.1.0"
 dependencies = [
  "applecider",
@@ -1043,13 +1043,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "koodu-relay-trial"
+name = "komori-relay-trial"
 version = "0.1.0"
 dependencies = [
  "applecider",
  "futures-util",
  "gtk4",
- "koodu",
+ "komori",
  "serde_json",
  "tokio",
  "tokio-tungstenite",

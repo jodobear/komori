@@ -1,5 +1,5 @@
 //! Public-host conflicting-rank observations. No expected trace imported.
-use koodu::{Frame, Host, Snapshot};
+use komori::{Frame, Host, Snapshot};
 use serde_json::{Value, json};
 use std::io::Write;
 

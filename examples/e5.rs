@@ -1,5 +1,5 @@
 //! Runtime observation adapter. Fixture labels apply only after observed IDs.
-use koodu::{Error, Frame, Handle, Host, Snapshot};
+use komori::{Error, Frame, Handle, Host, Snapshot};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::io::Write;

@@ -39,14 +39,14 @@ class Gate(unittest.TestCase):
         select = runpy.run_path(str(DEV / "check-kehto"))["inspector"]
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
-            binary = target / "triple/debug/koodu"
-            stale = target / "debug/koodu"
+            binary = target / "triple/debug/komori"
+            stale = target / "debug/komori"
             for file in (binary, stale):
                 file.parent.mkdir(parents=True)
                 file.touch()
             row = dict(reason="compiler-artifact", executable=str(binary),
                        manifest_path=str(DEV.parent / "desktop/Cargo.toml"),
-                       target=dict(name="koodu", kind=["bin"]))
+                       target=dict(name="komori", kind=["bin"]))
             self.assertEqual(select([row], target), binary.resolve())
             for records in ([], [row, row], [dict(row, executable=None)],
                             [dict(row, manifest_path="other")], [dict(row, executable=__file__)],

@@ -15,7 +15,7 @@ use applecider::{
     streams::Capacity,
 };
 use futures_util::{SinkExt, StreamExt};
-use koodu::{
+use komori::{
     Error,
     admission::Build,
     sessions::{Grant, Port, Profile, Read, Sessions},

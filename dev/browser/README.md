@@ -275,7 +275,7 @@ their absence after refusal. This only selects a capture for the fixed
 black-on-white fixture. GTK's Cairo renderer rasterizes the widget snapshot
 offscreen. The live window still uses the original renderer. With six
 synchronized displays on one CPU the first offscreen render through the
-window renderer could block GTK for about two seconds. See [#36](https://github.com/jodobear/koodu/issues/36).
+window renderer could block GTK for about two seconds. See [#36](https://github.com/jodobear/komori/issues/36).
 
 Each `KPAINT` line in the private log records start
 and finish in microseconds since capture was requested. `EmptyTree` means

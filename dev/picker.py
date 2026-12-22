@@ -414,7 +414,7 @@ def observe():
             os.environ['WAYLAND_DEBUG'] = 'client'
         if 'CPU_LOAD' in os.environ:
             os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-        app = subprocess.Popen([*prefix, './koodu', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
+        app = subprocess.Popen([*prefix, './komori', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
 
         def mapped():
             require(app.poll() is None, f'exited before mapping, code {app.returncode}')
@@ -424,7 +424,7 @@ def observe():
 
         def guard():
             require(app.poll() is None, f'inspector exited, code {app.returncode}')
-            require(os.path.samefile(f'/proc/{app.pid}/exe', 'koodu'), 'different client')
+            require(os.path.samefile(f'/proc/{app.pid}/exe', 'komori'), 'different client')
             verify(app.pid)
 
         time.sleep(.4)
@@ -859,7 +859,7 @@ def launch():
         parser.error('--cpu-load requires --keyboard or --keyboard-2x')
     mode = args.mode or 'open'
     binary = args.binary.resolve(strict=True)
-    require(binary.name == 'koodu', 'expected inspector binary')
+    require(binary.name == 'komori', 'expected inspector binary')
     dev = Path.cwd() / 'dev'
     sys.path.insert(0, str(dev / 'browser'))
     from isolated import command

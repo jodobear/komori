@@ -29,7 +29,7 @@ if sources != ["git+{git}?rev={rev}#{rev}".format(**dep)]:
 print('SDK', dep['rev'])
 PY
 cargo +1.100.1 build --locked "${features[@]}"
-binary="$CARGO_TARGET_DIR/debug/koodu-relay-trial"
+binary="$CARGO_TARGET_DIR/debug/komori-relay-trial"
 sha256sum "$binary" Cargo.toml Cargo.lock src/*.rs check ../../Cargo.toml ../../Cargo.lock ../../src/*.rs ../admission/{valid.json,index.html} ../headless/signed-fixtures.json >"$tmp/inputs"
 git rev-parse HEAD >>"$tmp/inputs"
 if [[ ${1:-} == --gtk ]]; then

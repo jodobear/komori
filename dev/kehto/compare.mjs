@@ -9,7 +9,7 @@ import { observe } from './registry.mjs';
 import { loadAdmission } from './source.mjs';
 
 const [, , root, binary] = process.argv;
-assert.ok(root && binary, 'expected kehto/web tree and freshly built koodu binary');
+assert.ok(root && binary, 'expected kehto/web tree and freshly built komori binary');
 const admit = await loadAdmission(root);
 const fixture = name => fileURLToPath(new URL('../admission/' + name, import.meta.url));
 

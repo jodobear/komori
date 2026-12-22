@@ -1,5 +1,5 @@
 //! Call the production boundary directly with frozen, independently signed bytes.
-use koodu::admission::{Build, Refusal};
+use komori::admission::{Build, Refusal};
 
 const MANIFEST: &[u8] = include_bytes!("../dev/admission/valid.json");
 const HTML: &[u8] = include_bytes!("../dev/admission/index.html");

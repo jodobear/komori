@@ -28,7 +28,7 @@ separately checks a sibling port round trip. The interruption trials cover a
 fixed parent and a pending decision. No service request or grant ran.
 
 Some runs during concurrent builds missed the three-second preview paint
-deadline after the host opened the session. [#36](https://github.com/jodobear/koodu/issues/36)
+deadline after the host opened the session. [#36](https://github.com/jodobear/komori/issues/36)
 documented a delay in the capture path under load. The [updated observer](../dev/browser/README.md#offline-author-trial)
 records when each attempt starts and ends. This distinguishes late capture
 from missing preview content without establishing reliable first paint.

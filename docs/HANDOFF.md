@@ -47,7 +47,7 @@ handoff, original paths, tests and answer key away from the trial agent.
 Give a fresh agent only the pairs, the installed inspector, its `--help`
 and the following task.
 
-> Use `koodu --inspect` offline. For each pair, show the command, exit
+> Use `komori --inspect` offline. For each pair, show the command, exit
 > status and relevant output. Explain the result and suggest a safe next
 > step for each refusal. Report only the domain requests and availability
 > the inspector shows. Mark missing information unknown. Do not read the

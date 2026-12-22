@@ -1,6 +1,6 @@
 //! The CLI and GTK share one admission path. Only display projections leave it.
 
-use koodu::admission::{ARTIFACT_LIMIT, Build, MANIFEST_LIMIT, Refusal};
+use komori::admission::{ARTIFACT_LIMIT, Build, MANIFEST_LIMIT, Refusal};
 use std::{
     fs::File,
     io::{self, Read},
