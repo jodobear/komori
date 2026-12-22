@@ -7,11 +7,14 @@ Use Linux, Git, Bash, awk, Python 3.12+ and Rust 1.100.1 with rustfmt and Clippy
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
 cargo +1.100.1 fetch --locked
-export TMPDIR="$(mktemp -d)" CARGO_BUILD_JOBS=2
-export CARGO_TARGET_DIR="$TMPDIR/target" CARGO_NET_OFFLINE=true
-dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
-dev/check
+export CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true
+dev/agent-work run --reuse-deps focused -- dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
+dev/agent-work run --reuse-deps native -- dev/check
 ```
+
+[Owned temporary work](AGENT_WORK.md) retains check logs and removes builds and
+scratch on exit. Use `new`, repeated `exec` and `finish` to reuse one private
+target across several checks. Save required raw evidence outside scratch.
 
 [dev/check](../dev/check) prints a log directory. The focused form requires exactly one named passing test. Try `dev/check test coordinator approval_expiry_boundary` and expect a nonzero exit. Discover names with `cargo +1.100.1 test --locked --test coordinator -- --list`. The full command checks diff whitespace, mutation helper controls, format, strict lint, native tests, doctests, strict docs and example builds. The [native transcript check](../dev/native_results.py) requires a passing revocation case in host, expiry in coordinator signed deadline handling in lifecycle, manifest refusal in admission and stale work rejection in sessions. Extra passes elsewhere cannot cover a missing suite or ignored required case. The full command excludes hosted replay, actual mutations, release fixtures and GUI tests.
 

@@ -4,6 +4,9 @@ Start from verified `master`. Keep a change small enough to review and reverse w
 
 ## Developing with agents
 
+Use [owned temporary work and dependency reuse](docs/AGENT_WORK.md). Finish
+owned runs before handoff. Preserve required raw evidence outside scratch.
+
 Use the same entry points we expect other agents to discover. For a new
 workflow, start with a real task and a small input. Keep one working example
 and the nearest refusal. Replay them after a fix. When testing discoverability,

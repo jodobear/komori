@@ -14,6 +14,11 @@ when a workflow is hard to discover, use or verify.
 
 ## During delivery
 
+- Use [owned temporary work](docs/AGENT_WORK.md) for agent builds and worktrees.
+  Reuse one private target per run, seed dependencies with `--reuse-deps`.
+  Save required evidence in `KOODU_EVIDENCE_DIR` before cleanup. Finish owned
+  runs before handoff; report retained work. Inspect `dev/agent-work sweep` at
+  task start. Never delete another run's work or force removal of dirty source.
 - One writer per checkout, separate Cargo targets including mutation copies. Give overlapping edits to one integrator. Delegate a specific outcome, allowed paths, input revisions, expected observations and stopping point. Recheck the combined tree.
 - Use exact focused checks, then `dev/check` and [affected gates](CONTRIBUTING.md#checks). Never credit an empty selection or synthetic controls as product behavior. Inspect failures before retrying. Never weaken an oracle to obtain a pass.
 - On every confirmed regression, retain a deterministic case. For recurrence, remove the cause at its owner, use types or static checks when sufficient, otherwise test the actual effect. Show that the defense detects the original fault. Document only judgment the checks cannot encode.
