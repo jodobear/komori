@@ -45,7 +45,7 @@ class ContainmentTest(unittest.TestCase):
     def test_matrix(self):
         cases = {
             "stage-ready": ([dict(READY, verdict="completed")], trace(
-                [ARMED[0], ARMED[1] + " dcaebb08f25d8670430d0936954657363925ae87004d66045dfdebb865b9f601"])),
+                [ARMED[0], ARMED[1] + " 3570f9731b98b4500f99806a9e291cac6ab4423bec1006cd41cf357216145d6e"])),
             "stage-missing": ([dict(FAILED, verdict="no-bootstrap")], trace(FAILURE)),
             "stage-frame": ([dict(PARTIAL, verdict="no-frame-lock")], trace(FAILURE)),
             "stage-partial": ([dict(PARTIAL, verdict="incomplete-frame-lock")], trace(FAILURE)),
@@ -69,6 +69,10 @@ class ContainmentTest(unittest.TestCase):
         self.assertCountEqual(CASES, cases.keys())
         with self.assertRaises(ValueError):
             check("stage-ready", [dict(READY, verdict="completed")], trace(ARMED))
+        # Same signed module, previous lab entry event.
+        previous = "dcaebb08f25d8670430d0936954657363925ae87004d66045dfdebb865b9f601"
+        with self.assertRaisesRegex(ValueError, "unexpected containment marker"):
+            check("stage-ready", cases["stage-ready"][0], trace([ARMED[0], ARMED[1] + " " + previous]))
         for case, (rows, lines) in cases.items():
             check(case, rows, lines)
             for index, line in enumerate(lines):

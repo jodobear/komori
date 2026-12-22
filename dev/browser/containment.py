@@ -101,7 +101,7 @@ def check(case, observed, lines):
                 pending = [f"{prefix}-{index}", f"first-{index}"]
                 if case == "stage-ready":
                     # Exact module with entry and completion probes.
-                    pending[1] += " dcaebb08f25d8670430d0936954657363925ae87004d66045dfdebb865b9f601"
+                    pending[1] += " 3570f9731b98b4500f99806a9e291cac6ab4423bec1006cd41cf357216145d6e"
             else:
                 pending = [f"failed-{index}"]
         windows.append(frame)
