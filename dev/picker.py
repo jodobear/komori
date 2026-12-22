@@ -863,7 +863,7 @@ def launch():
     dev = Path.cwd() / 'dev'
     sys.path.insert(0, str(dev / 'browser'))
     from isolated import command
-    dest = Path(tempfile.mkdtemp(prefix='koodu-picker-'))
+    dest = Path(tempfile.mkdtemp(prefix='komori-picker-'))
     print(dest, flush=True)
     def keep(name, content):
         (dest / name).write_bytes(content)

@@ -34,7 +34,7 @@ function instrument(generation) {
   const early = [], late = [];
   let shell, pending;
   addEventListener('fixture-entry', () => {
-    const mark = label => dispatchEvent(new Event('KOODU_TEST-' + label + '-' + generation));
+    const mark = label => dispatchEvent(new Event('KOMORI_TEST-' + label + '-' + generation));
     shell = window.napplet.shell;
     const names = Reflect.ownKeys(window.napplet);
     const pinned = key => {

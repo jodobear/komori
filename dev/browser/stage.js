@@ -2,7 +2,7 @@
     const check = installation();
     addEventListener('DOMContentLoaded', () => {
         if (location.href !== 'about:srcdoc' || parent !== top) return;
-        const mark = name => dispatchEvent(new Event('KOODU_TEST-' + name + '-1'));
+        const mark = name => dispatchEvent(new Event('KOMORI_TEST-' + name + '-1'));
         const refuse = verdict => {
             mark('failed');
             parent.postMessage({generation: 1, verdict}, '*');
@@ -14,7 +14,7 @@
         // exception in the module keeps the completion witness from running.
         const script = document.createElement('script');
         script.type = 'module';
-        script.textContent = "dispatchEvent(new Event('KOODU_TEST-first-1'));\n" + __MODULE__ + `
+        script.textContent = "dispatchEvent(new Event('KOMORI_TEST-first-1'));\n" + __MODULE__ + `
             parent.postMessage('KOODU_FIRST', '*');
             parent.postMessage({generation: 1, verdict: 'completed'}, '*');
         `;

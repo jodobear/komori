@@ -126,9 +126,9 @@ Use full committed app SHA as `app_sha`, pin as `sdk_sha`, fresh scratch directo
 ```sh
 app_sha=$(git rev-parse HEAD)
 sdk_sha=f128a7309c110a41964d2fb37a8d98ad0851e971
-mkdir -p "$TMPDIR/koodu-correlation-controls"
-python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/koodu-correlation-controls"
-python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/koodu-correlation-controls"
+mkdir -p "$TMPDIR/komori-correlation-controls"
+python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/komori-correlation-controls"
+python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --self-test --scratch "$TMPDIR/komori-correlation-controls"
 python3 dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$TMPDIR/replay"
 python3 -O dev/check-host-evidence.py --expected-revision "$app_sha" --expected-sdk-revision "$sdk_sha" --binary "$CARGO_TARGET_DIR/debug/examples/e5" --evidence "$TMPDIR/replay"
 ```
@@ -306,7 +306,7 @@ From clean committed checkout, with fresh output paths:
 ```sh
 export TMPDIR="$(mktemp -d)"
 export PYTHONDONTWRITEBYTECODE=1 CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true
-lifecycle_run=$(mktemp -d "$TMPDIR/koodu-lifecycle.XXXXXXXX")
+lifecycle_run=$(mktemp -d "$TMPDIR/komori-lifecycle.XXXXXXXX")
 export CARGO_TARGET_DIR="$lifecycle_run/target"
 cargo +1.100.1 build --offline --locked --examples
 cargo +1.100.1 test --offline --locked --test lifecycle --test coordinator

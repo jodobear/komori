@@ -25,7 +25,7 @@ static void observe(WebKitFrame *frame)
     g_autoptr(JSCContext) context = webkit_frame_get_js_context(frame);
     g_autoptr(JSCValue) window = jsc_context_get_global_object(context);
     for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
-        g_autofree char *event = g_strconcat("KOODU_TEST-", names[i], NULL);
+        g_autofree char *event = g_strconcat("KOMORI_TEST-", names[i], NULL);
         char *record = g_strdup_printf("%" G_GUINT64_FORMAT " %s",
             webkit_frame_get_id(frame), names[i]);
         g_autoptr(JSCValue) listener = jsc_value_new_function(context, NULL,
