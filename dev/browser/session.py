@@ -255,6 +255,12 @@ if case == "bind-overdue":
 require(pending.wait(18), ("pending request absent", hits))
 verify(client)
 title = read()
+if workspace:
+    other = read()
+    if title == "released":
+        title, other = other, title
+    require(other == "released", "no native release before shutdown")
+    print("KSESSION release confirmed", file=sys.stderr, flush=True)
 require(title.startswith("title "), title)
 observation = json.loads(title[6:])
 if paired:

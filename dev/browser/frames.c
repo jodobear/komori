@@ -82,6 +82,14 @@ static void observe_parent(WebKitFrame *frame)
 static void disposed(gpointer data, GObject *object)
 {
     g_printerr("KFRAME release %s\n", (char *)data);
+    // The workspace supervisor waits for the second native child wrapper,
+    // independently of the fixed parent's earlier DOM removal notice.
+    static unsigned released;
+    if (fixture_page && g_str_has_suffix(data, " 0")
+        && g_file_test("/lab/independent.json", G_FILE_TEST_EXISTS) && ++released == 2) {
+        WebKitUserMessage *notice = webkit_user_message_new("workspace-released", NULL);
+        webkit_web_page_send_message_to_view(fixture_page, notice, NULL, NULL, NULL);
+    }
     g_free(data);
 }
 

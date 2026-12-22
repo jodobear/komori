@@ -212,6 +212,7 @@ def sessions(case, lines):
         expected.insert(expected.index("KSESSION disconnect 1"), "KSESSION key reload")
         expected.insert(expected.index("KSESSION admitted 2"), "KSESSION key retry")
         expected.insert(expected.index("KSESSION disconnect 2"), "KSESSION key retire")
+        expected.insert(expected.index("KSESSION stopped"), "KSESSION release confirmed")
     if trace != expected:
         raise ValueError("Rust session lifecycle mismatch")
 

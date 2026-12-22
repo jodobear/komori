@@ -152,6 +152,7 @@ mod webkit {
                     .connect_local("user-message-received", false, move |args| {
                         let message = args[1].get::<glib::Object>().expect("WebKitUserMessage");
                         binding.input(match message.property::<String>("name").as_str() {
+                            "workspace-released" if workspace::active() => Action::Released,
                             "fixture-first" if sibling => Action::SiblingBound,
                             "fixture-first" => Action::Bound(1),
                             "fixture-second" if sibling => Action::RecoveryBound,
@@ -335,6 +336,7 @@ enum Action {
     Go,
     Inspect,
     Preview,
+    Released,
     ClickReload,
     ClickClose,
     Hold,
@@ -950,6 +952,11 @@ impl SimpleComponent for Demo {
                 eprintln!("KSIBLING closed {title}");
                 sibling.view.stop();
                 sender.input(Action::Stop(sibling.reason.unwrap()));
+            }
+            Action::Released => {
+                let session = self.sessions.as_ref().unwrap();
+                assert!(session.host.is_empty() && session.generation == 2);
+                println!("released");
             }
             Action::Go if self.preview.is_some() => {
                 self.snapshot(view, false, "/tmp/idle.png", "[]".into());
