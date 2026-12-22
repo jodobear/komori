@@ -11,7 +11,7 @@ and recover from failure using the shipped examples, help and diagnostics.
 | Name | Intended use |
 |---|---|
 | Kakko SDK | The Rust core. Verifies builds and owns grants, sessions, expiry and cleanup order. Has no browser engine and no UI. Komori and other hosts build on it. |
-| `kakko` CLI | A developer tool built on the SDK. Inspects and validates builds offline. Testing and authoring workflows come later, as real projects need them. It does not run napplets. |
+| `kakko` CLI | A developer tool built on the SDK. Inspects and validates builds offline. Add testing workflows when real projects need them. It does not run napplets. |
 | Komori | The runtime app. Runs signed web napplets unchanged on Linux. Adds a browser engine, containment, trusted approval UI and cleanup to the SDK. |
 
 Kakko is a developer toolkit, not an end-user product. Komori is the product.

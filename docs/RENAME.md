@@ -1,141 +1,164 @@
 # Rename plan
 
-The project was called Koodu, and its planned toolkit was called nappr. The
-runtime is now Komori and the toolkit is Kakko. The documentation uses the new
-names. Code, packages, paths and the repository still use `koodu`.
-
-This plan covers the code rename. Each step is a separate pull request that
-needs approval.
+Koodu became Komori, the Linux runtime. The planned Rust SDK and offline
+CLI changed from nappr to Kakko.
+[PR #63](https://github.com/jodobear/koodu/pull/63) renamed them in prose.
+The packages, inspector command and repository still use `koodu`.
 
 ## Status
 
 | Step | State |
 |---|---|
-| Documentation | Done in [#63](https://github.com/jodobear/koodu/pull/63), 2026-12-22 |
-| 1 to 8 below | Not started |
+| 1. Packages and binary | Next, pending owner approval |
+| 2 to 4. Desktop identity, variables and temporary paths | Pending |
+| 5. Fleet | Verify existing controls. No runner rename required |
+| 6. GitHub repository | Owner decision |
+| 7. Kakko split | Deferred until a consumer needs it |
+| 8. Publication | Disabled |
 
-Start with step 1. Steps 1 to 4 stay inside the repository. Steps 5, 6 and 8
-need the owner.
+Start each code change from verified `master`. Use a separate PR and owner
+approval for each step. Follow the [checks](../CONTRIBUTING.md#checks),
+including `dev/check`, full local CI before push and manual Fleet controls
+before merge. This plan grants no approval.
 
-Branches made before #63 may conflict in docs that #63 renamed. Keep the
-branch's text and apply the same rename to it, Koodu to Komori and nappr to
-Kakko. Leave `koodu` in commands, paths, variables and links, and leave
-`CHANGELOG.md` alone. `work/offline-author-c9` has one such conflict, in
-`docs/HANDOFF.md`.
+For older branches, compare both sides against their merge base. Preserve
+current fixes and reapply only outstanding work. Resolve code and evidence
+conflicts before updating prose. Use the commands supported by the target
+revision. Never choose a whole side based on the old project name.
 
-## Names
+## Inventory and exclusions
 
-| Old | New | Scope |
-|---|---|---|
-| Koodu | Komori | The runtime app, its package, binary and window |
-| nappr SDK | Kakko SDK | The Rust library |
-| `nappr` CLI | `kakko` CLI | The developer command |
+Run before each step from the repository root.
 
-## What keeps the old name
+```sh
+git grep -il koodu
+git grep -il koodu -- ':!*.md' | wc -l
+git grep -inw nappr
+(cd dev/admission && sha256sum --check --strict SHA256SUMS)
+```
 
-- Signed fixtures in `dev/admission/`. Their bytes are signed and hashed,
-  including the `koodu-test` d-tag and the `KOODU_FIRST` message inside the
-  HTML artifacts. The fixture README forbids regenerating them. They are test
-  data, not branding.
-- Code that must match those fixtures: the `koodu-test` expectations in
-  `tests`, `desktop` and the browser lab, and every `KOODU_FIRST` check in
-  `dev/browser`.
-- `CHANGELOG.md` entries and links to past revisions.
-- Evidence already recorded under old names. New checks read the new names,
-  and a reader of old evidence must accept the old ones.
+At `6792104`, 70 non-Markdown files mention `koodu`. Of those, 13 are frozen
+[admission inputs](../dev/admission/README.md), including refusal cases.
+Keep all of `dev/admission/` unchanged, including the digest list.
+
+- Preserve the `koodu-test` identifier in fixture assertions and every
+  `KOODU_FIRST` witness and check. Never regenerate signed bytes.
+- Keep the wording in `dev/check-grants.py`. The [host evidence checker](../dev/check-host-evidence.py)
+  pins its exact digest. A branding edit would invalidate replay.
+- Keep the private Wayland display and socket name `koodu-test` too. This
+  separate convention ties the launcher to the desktop, browser and relay
+  observers. It is independent of the signed identifier.
+- Preserve `CHANGELOG.md`, historical links and recorded evidence. Verify old
+  receipts with their original checkout and inputs. Never accept an old
+  revision or changed digest as evidence for a new build.
 
 ## Steps
 
-### 1. Package and binary
+### 1. Packages and binary
 
-Rename the Cargo package `koodu` to `komori`, `koodu-desktop` to
-`komori-desktop`, `koodu-relay-trial` to `komori-relay-trial` and the binary
-`koodu` to `komori`. Update every `use koodu::` in `tests`, `examples`,
-`desktop` and `dev/relay`, the three lock files, `CARGO_BIN_EXE_koodu` in
-`desktop/tests`, and the binary paths in `dev/check-kehto`, `dev/test_ci.py`,
-`dev/desktop.py`, `dev/picker.py`, `dev/relay/check` and the docs.
+Rename `koodu` to `komori`, `koodu-desktop` to `komori-desktop` and
+`koodu-relay-trial` to `komori-relay-trial`. The desktop binary becomes
+`komori`. Keep the current package boundaries and `publish = false`.
 
-Check: `dev/check` passes, and `komori --help` and `komori --inspect` give
-the same output as before apart from the name.
+- Update all three manifests and locks, including path dependencies. Check
+  that dependency versions, sources and features stay fixed. Update every
+  `koodu::` path in tests, examples, desktop, relay and `dev/browser/demo.rs`.
+- Change both the binary substitution and dependency lookup in
+  `dev/browser/demo.py`. Its generated target must still be `demo`.
+- Update `CARGO_BIN_EXE_koodu` and help expectations in `desktop/tests`.
+  Change help and usage in `desktop/src/main.rs`, the launch argument and
+  portal fallback command in `desktop/src/window.rs`, and current commands
+  in the root and desktop READMEs, architecture and handoff.
+- Update executable selection and diagnostics in `dev/check-kehto`,
+  `dev/kehto/compare.mjs`, `dev/test_ci.py`, `dev/desktop.py`, `dev/picker.py`
+  and `dev/relay/check`. Change `PATH_TO_KOODU` to `PATH_TO_KOMORI` in the
+  usage message. Keep the stale executable rejection test.
+- Update the fresh compilation check in `dev/mutate-host.py` and the
+  dependency seed exclusion in `dev/test_agent_work.py`. Require the
+  renamed package to compile in each mutation copy.
+
+Run `dev/check-desktop` separately. Compare help, stdout, stderr and exit
+codes against the old binary in a separate target. Use the
+[CLI cases](../desktop/tests/inspect.rs). Valid and optional pairs exit 0,
+changed bytes and unavailable required domains exit 1, bare `--inspect`
+exits 2. Only the command and product names may change.
+
+On a clean commit run `python3 -B dev/mutate-host.py --warm-deps approval-expiry-boundary`.
+Require the expected failure and passing clean control. Run the
+[Kehto comparison](TESTING.md#kehto-reference), [installed inspector and picker](../desktop/README.md#verification),
+[isolated demo](../dev/browser/README.md#isolated-relm4-demo),
+[author trials](../dev/browser/README.md#offline-author-trial) and
+[loopback relay checks](../dev/relay/README.md) including `--gtk`.
+Native tests alone omit these callers.
 
 ### 2. Application identity
 
-Change the app ID `org.koodu.Inspector`, the window title and the help text in
-`desktop/src`. The browser lab uses `org.koodu.Fixture` and
-`org.koodu.Observer` in `dev/browser` and `dev/picker.py`. The relay trial
-window shows the name in `dev/relay/src/window`. A new app ID
-changes the desktop portal identity, so rerun the installed chooser check in
-`desktop/README.md`.
+Change `org.koodu.Inspector`, the window title and remaining UI text together.
+Update `/org/koodu/Inspector` in `dev/picker.py` and title checks in
+`dev/chooser.py`. Match `org.koodu.Fixture` and `org.koodu.Observer` across
+`dev/browser`, D-Bus calls and picker desktop entries. Include the probe,
+demo and both relay window titles. Update the description in `dev/native_results.py`.
+
+A new app ID can change portal identity. Rerun the
+[installed KDE chooser](../desktop/README.md#installed-kde-chooser) at both
+scales, the isolated demo and GTK relay trial. Check focus after cancellation,
+successful selection, shutdown and child cleanup.
 
 ### 3. Build and environment variables
 
-Rename the build variables `KOODU_BINDING` and `KOODU_REVISION`, the
-environment variables `KOODU_RAW_JOURNAL` and `KOODU_MUTATION_ROOT`, and the
-`.koodu-replay.json` evidence file named in `build.rs`, `dev/check-sdk`,
-`dev/host_binding.py` and `dev/mutate-host.py`. Rename the agent work
-variables `KOODU_EVIDENCE_DIR` and `KOODU_AGENT_HOME` and the `koodu-agent`
-directory in `dev/agent-work`, `dev/check`, `dev/test_agent_work.py`,
-`AGENTS.md` and `docs/AGENT_WORK.md`. Agents in flight read these names, so
-rename them between runs and never keep two names on `master`.
+Switch all six `KOODU_` variables to `KOMORI_` in one change. Finish active
+runs first. Preserve access to retained evidence before changing the
+`koodu-agent` default directory. Keep one name per variable on `master`.
 
-`KOODU_TEST-` is a message prefix shared by `frames.c`, `prepare.mjs`,
-`shell.mjs` and `stage.js` in the browser lab. It can change only in all four
-at once. `KOODU_FIRST` is inside signed fixtures and stays.
+- Update `KOODU_BINDING` and `KOODU_REVISION` in `dev/host_binding.py`, the Rust examples
+  and `dev/check-sdk`. Rename the `.koodu-replay.json` archive marker in
+  `build.rs`, the binding reader and both SDK and mutation writers together.
+- Update `KOODU_RAW_JOURNAL` in `dev/run-host.py` and the E5 and ranks examples.
+  Update `KOODU_MUTATION_ROOT` in `dev/mutate-host.py` and the environment cleanup
+  in `dev/ci`.
+- Update `KOODU_AGENT_HOME` and `KOODU_EVIDENCE_DIR` in `dev/agent-work`, `dev/check`,
+  `dev/test_agent_work.py`, `AGENTS.md` and the [work guide](AGENT_WORK.md).
 
-Check: the host evidence checkers and mutation runs pass, and a reader still
-accepts evidence recorded before the rename.
+Run the [host replay](host-replay.md), [SDK replay](TESTING.md#sdk-replay),
+mutation checks and work lifecycle tests. Verify that logs survive cleanup
+and changed inputs fail verification.
 
 ### 4. Scripts and temporary paths
 
-Rename the `koodu-*` temporary directory prefixes in `dev/ci`,
-`dev/check-desktop`, `dev/check-u1`, `dev/desktop.py`, `dev/browser`,
-`proofs/lean/check` and the commands in `docs/host-replay.md`, and
-`PATH_TO_KOODU` in `dev/desktop.py`. These are cosmetic, so they can join
-step 3.
+Rename temporary prefixes in `dev/ci`, `dev/check-desktop`, `dev/check-u1`,
+`dev/desktop.py`, `dev/picker.py`, `dev/relay/check`, `dev/browser`,
+`proofs/lean/check` and the host replay commands. Include the missing path
+in `desktop/tests/paths.rs`. Check path redaction and scratch cleanup.
 
-### 5. CI and runners
+The lab event prefix `KOODU_TEST-` is separate from the signed witness.
+If renamed, change `frames.c`, `prepare.mjs`, `shell.mjs` and `stage.js`
+together. Run the [browser matrix and disabled observer control](../dev/browser/README.md).
 
-`fleet-controls.yml` checks the repository name `jodobear/koodu` and runner
-names ending in `-koodu`, such as `poi-koodu`. Change the repository check
-together with step 6. Runner names live outside this repository and change
-with the runner registration.
+### 5. Fleet verification
 
-### 6. Repository
+[Fleet controls](../.github/workflows/fleet-controls.yml) checks repository
+ID, owner and visibility. It reads the current repository name at run time.
+The workflow expects a registration ending in `-nappr`. Keep the exact registration
+check. The owner verifies [runner enrollment and dispatch](TESTING.md#fleet-controls)
+before and after a repository rename. Changing registration would require
+separate coordination with the owner.
 
-Rename the GitHub repository `koodu` to `komori`. GitHub redirects old issue
-and tree links, so existing links keep working. Update the links in the docs
-afterwards.
+### 6. GitHub repository
+
+Only the owner renames `jodobear/koodu` to `jodobear/komori`. Update active
+links and Git remotes afterwards. Check old issue and revision links.
+[GitHub redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
+can break if the old name is reused.
 
 ### 7. Kakko split
 
-Move the core into a `kakko` library crate and the inspector command into a
-`kakko-cli` package that installs a `kakko` binary. `komori --inspect` then
-becomes `kakko inspect`. ARCHITECTURE.md says to split when a consumer needs
-it. This step is a product decision, separate from the rename.
+Follow the [consumer criteria](ARCHITECTURE.md#growing-the-kakko-sdk).
+A future `kakko` library and `kakko-cli` package could move
+`komori --inspect` to `kakko inspect`. Keep inspection available in Komori
+until a separately approved migration covers callers, refusals and cleanup.
 
-### 8. crates.io
+### 8. Publication
 
-`kakko`, `kakko-cli` and `komori` were free on 2026-12-22. Publishing a
-placeholder is permanent and public. Do it only with explicit approval.
-
-## Audit
-
-Checked against `master` at #63 on 2026-12-22. Rerun the inventory before
-step 1, because later branches can add new uses of the old name.
-
-- 70 tracked non-Markdown files mention `koodu`. I classified every one.
-  Each falls under a step above or under "What keeps the old name".
-- 13 of them are signed fixtures in `dev/admission/` and stay unchanged.
-- Eight `KOODU_` names are in use. Six are build or environment variables
-  (step 3), `KOODU_TEST-` is a lab message prefix (step 3), and
-  `KOODU_FIRST` is fixture data.
-- No step edits signed bytes or touches a file listed in
-  `dev/admission/SHA256SUMS`.
-- Steps 1 to 4 need no network or new authority. Steps 5, 6 and 8 change
-  things outside the repository and need the owner.
-- Risks:
-  - The evidence file rename in step 3 can break comparison with older
-    recorded runs.
-  - The app ID change in step 2 can reset portal permissions on a developer
-    machine.
-  - Both are covered by the checks named in their steps.
+Keep [publication disabled](RELEASING.md). No placeholder uploads.
+Recheck registry names and [crates.io policy](https://crates.io/policies)
+when a real package is ready. Publishing requires explicit owner approval.
