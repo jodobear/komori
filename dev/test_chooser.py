@@ -199,6 +199,28 @@ class ChooserTest(unittest.TestCase):
             with self.subTest(closed=closed, changes=changes, times=times), self.assertRaises(RuntimeError):
                 check_shutdown(final, closed, pending, changes, 10, times)
 
+    def test_decision_history(self):
+        def state(stage, *entries):
+            labels = [('label', 'Recent decisions · newest first'), ('label', '   ·   '.join(entries))]
+            return b'STATE ' + stage.encode() + b' ' + json.dumps([[], labels]).encode()
+
+        cancel = 'Open cancelled'
+        refused = 'Choose one local file'
+        stages = ['cancelled'] * 6 + ['invalid selection', 'late A reply', 'fresh']
+        prefix = [state('cancelled', *([cancel] * n)) for n in range(1, 7)]
+        expected = [refused] + [cancel] * 5
+        lines = prefix + [state('invalid selection', *expected), state('late A reply', *expected), state('fresh')]
+        check_reports(lines, stages)
+        for index, bad in [
+            (6, state('invalid selection', *expected, cancel)),
+            (6, state('invalid selection', *reversed(expected))),
+            (7, state('late A reply', *expected[1:])),
+            (7, state('late A reply', '/private/file', *expected[1:])),
+            (8, state('fresh', cancel)),
+        ]:
+            with self.assertRaisesRegex(RuntimeError, 'wrong decision history'):
+                check_reports(lines[:index] + [bad] + lines[index + 1:], stages)
+
     def test_cancellation_in_history(self):
         history = [('label', 'Recent decisions · newest first'), ('label', 'Open cancelled')]
         self.assertNotIn('Open cancelled', current_labels([('label', 'Choosing files…'), *history]))
@@ -226,6 +248,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 9 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 10 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')
