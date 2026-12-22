@@ -1,4 +1,4 @@
-# Testing Koodu
+# Testing Komori
 
 ## Local checks
 
@@ -95,7 +95,7 @@ env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked --manifest-path desktop/C
 dev/ci
 ```
 
-The gate runs release fixtures, both U1 selections, desktop checks and the 17 [workflow](../.github/workflows/grant-contract.yml) mutations plus a local session teardown mutation. Removing cancellation before disconnect must reverse the observed order and fail the replacement test. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Koodu package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
+The gate runs release fixtures, both U1 selections, desktop checks and the 17 [workflow](../.github/workflows/grant-contract.yml) mutations plus a local session teardown mutation. Removing cancellation before disconnect must reverse the observed order and fail the replacement test. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Komori package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
 
 Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the gate, release, native, desktop and mutation logs plus the commit marker. Verify older receipts with their original checkout. Use `dev/ci --verify DIRECTORY` on the same clean revision to reject incomplete or changed records. This checks consistency only. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
 
@@ -144,10 +144,10 @@ Use the [local gate](#before-pushing) for the full selection. Start process repl
 
 ## SDK replay
 
-Paired replay compares two Applecider revisions against one clean Koodu commit.
+Paired replay compares two Applecider revisions against one clean Komori commit.
 Set `SDK` to the absolute path of a trusted Applecider checkout containing both
 commits and `CANDIDATE` to the reviewed full commit. Use a fresh scratch root
-as above. For nappr-only changes, use the [checks for the affected behavior](../CONTRIBUTING.md#checks).
+as above. For Kakko-only changes, use the [checks for the affected behavior](../CONTRIBUTING.md#checks).
 
 ```sh
 pin=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["dependencies"]["applecider"]["rev"])')

@@ -1,6 +1,6 @@
-# Koodu offline inspector
+# Komori offline inspector
 
-Build from a trusted Koodu checkout on Linux with Python 3.12+, Git, Rust
+Build from a trusted Komori checkout on Linux with Python 3.12+, Git, Rust
 1.100.1 and GTK 4.12+ development files. Keep a separate absolute
 `CARGO_TARGET_DIR` for this package. Both Cargo locks must have their
 dependencies cached for offline builds. From this directory run
@@ -58,7 +58,7 @@ paint, keyboard interaction and renderer cost. Never substitute a live session.
 ### Offline picker trial
 
 From the repository root set `binary` to the absolute path of the installed
-Koodu inspector. Use the [private desktop prerequisites](../dev/browser/README.md)
+Komori inspector. Use the [private desktop prerequisites](../dev/browser/README.md)
 plus `at-spi2-core`. WebKit and its type libraries are unnecessary. The trial
 requires bubblewrap, private namespaces, KWin Wayland, dbus-run-session,
 python3-dbus and python3-gi. Use only this outer runner. Never run a saved
@@ -170,7 +170,7 @@ python3 -B dev/test_chooser.py
 ```
 
 The first two runs start the installed portals on a private bus. Escape
-cancels each step in turn. Check focus returns to Koodu and Reload stays
+cancels each step in turn. Check focus returns to Komori and Reload stays
 disabled. Submit both files, verify the identity, replace the manifest with
 the signed optional fixture and press Ctrl+R. Require the new identity and
 optional declaration. Quit and reap the inspector, portals and helpers.

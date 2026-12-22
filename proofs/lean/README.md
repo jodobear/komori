@@ -1,6 +1,6 @@
 # Advisory Lean proofs
 
-Run from the Koodu root with Python 3, Lean 4.19.0 and its bundled Lake on PATH.
+Run from the Komori root with Python 3, Lean 4.19.0 and its bundled Lake on PATH.
 No Lake dependencies. Cargo and hosted jobs skip this project.
 
 ```sh

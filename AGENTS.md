@@ -1,8 +1,8 @@
-# Working on Koodu
+# Working on Komori
 
 Start with [current status](README.md), [product scope](docs/PRODUCT.md) and [the handoff](docs/HANDOFF.md). Follow [contributing](CONTRIBUTING.md) and [Rust style](STYLE.md). A roadmap grants no authority to start implementation, push, merge, publish or change permissions.
 
-Agents develop Koodu and are primary users of the planned nappr SDK and CLI.
+Agents develop Komori and are primary users of the planned Kakko SDK and CLI.
 Follow the [engineering playbook](CONTRIBUTING.md#developing-with-agents)
 when a workflow is hard to discover, use or verify.
 

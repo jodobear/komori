@@ -7,7 +7,7 @@ directory. This comparison introduces no runtime dependency or grants.
 
 ## Ownership
 
-| Reference and entry point | Koodu owner and scope |
+| Reference and entry point | Komori owner and scope |
 |---|---|
 | Paja, `paja/src/browser-target-frame.ts`, layout contracts in `wm` | Trusted GTK4 and Relm4 inspector already verifies and reloads local pairs. Add run, status, refusal and live session replacement after containment. Exclude development URL fallback, catalogs, workspace persistence and multiwindow policy. |
 | Manifest and artifact, `nip/src/5d/current-manifest.ts` | [Rust admission](../src/admission.rs) checks signed local kind 35129 and exact HTML bytes. Applecider verifies events. Keep the original bytes apart from the executable document. No remote resolution or legacy identity conversion. |
@@ -16,8 +16,8 @@ directory. This comparison introduces no runtime dependency or grants.
 | Binding and retirement, `shell/src/nip5d-transport.ts`, `shell-ready.ts` | Authenticate frame, generation and one transferred port before [Sessions::open](../src/sessions.rs). Rust owns expiration. The adapter reports direct loss and closes its resources. Readiness cannot create, select or renew a grant. |
 | Routing, `runtime/src/runtime.ts`, `session-registry.ts`, `domain-handlers.ts` | Headless Rust must select the endpoint from the trusted binding, bound input before enqueue and route only installed operations. Current Sessions handles trusted profile reads. No NAP dispatch exists. Start with no web domains. |
 | Decisions, `runtime/src/permission-admission.ts`, `approval-coordinator.ts`, `acl`, `firewall`, `rate-limit` | Keep [scopes and deadlines](ARCHITECTURE.md) in Rust. Exposing a domain and authorizing an operation are separate decisions. Test refusal before side effects, bounded queues and cancellation under load. No policy database or generic permission engine needed yet. |
-| Effects, `services/src/coordinated-relay.ts`, `runtime/src/service-dispatch.ts` | Koodu checks policy at admission, effect, commit and delivery. Applecider owns reusable relay, verification and store behavior. Keep U6 isolated. No new SDK request or web relay capability follows. |
-| `conformance`, `mocks`, `cli` | Borrow caller cases and controlled failures. Keep Koodu's own acceptance expectations, scripted Host and Coordinator, [native sessions tests](../tests/sessions.rs) and independent observers. No need to ship a JS test runner or a daemon. |
+| Effects, `services/src/coordinated-relay.ts`, `runtime/src/service-dispatch.ts` | Komori checks policy at admission, effect, commit and delivery. Applecider owns reusable relay, verification and store behavior. Keep U6 isolated. No new SDK request or web relay capability follows. |
+| `conformance`, `mocks`, `cli` | Borrow caller cases and controlled failures. Keep Komori's own acceptance expectations, scripted Host and Coordinator, [native sessions tests](../tests/sessions.rs) and independent observers. No need to ship a JS test runner or a daemon. |
 
 Headless means Rust can decide and replay a request with no display. Running
 HTML still requires a supervised browser. The native UI observes the same
@@ -40,7 +40,7 @@ decisions the tests observe. A UI event cannot stand in for a completed effect.
 4. For the base case, observe an empty namespace, one handoff and zero
    readiness traffic. Test the optional shell separately. Kehto offers shell
    whenever available, even undeclared. Paja's development workflow requires
-   it. Koodu advertises nothing until a domain qualifies.
+   it. Komori advertises nothing until a domain qualifies.
 5. Retire on replacement or direct loss. Invalidate before cancelling, close
    the host port and remove the frame. Independently verify no stale effect,
    commit or delivery while a sibling progresses. Reopening the same build
@@ -49,7 +49,7 @@ decisions the tests observe. A UI event cannot stand in for a completed effect.
 ## Conformance coverage to require
 
 [Kehto's authority file](https://github.com/kehto/web/blob/cce65053597a0145130761c2a3689e3a4649d55d/packages/conformance/src/authority.ts)
-matches Koodu's 5D, NAP and relay pins. Recheck on changes. These 26 checks
+matches Komori's 5D, NAP and relay pins. Recheck on changes. These 26 checks
 from [four scenario files](https://github.com/kehto/web/tree/cce65053597a0145130761c2a3689e3a4649d55d/packages/conformance/src/scenarios)
 are a selected inventory. None has product credit here.
 
@@ -75,7 +75,7 @@ checks that the requested defect ran, produced the intended findings and left
 unrelated checks passing. A successful summary can include skipped requirements.
 These scenarios do not exhaust callback orderings.
 
-Koodu adapts the separation between inputs, observations and expectations.
+Komori adapts the separation between inputs, observations and expectations.
 Run the [pinned component comparison](TESTING.md#kehto-reference) independently
 of CI. Keep the no-domain profile. Require exact admission decisions plus
 native evidence for observations the reference cannot make. A matching
@@ -85,7 +85,7 @@ The pinned [browser admission function](https://github.com/kehto/web/blob/cce650
 retains a permission invalidation listener when abort precedes a late admitted
 decision in the controlled registry trial. The provisional session is gone
 and nothing commits. Active retirement and replacement release the listener.
-Full runtime impact remains unknown. Require zero live listeners in Koodu,
+Full runtime impact remains unknown. Require zero live listeners in Komori,
 including those acquired as cancellation completes. Recheck generation before
 acquisition and release any registration returned after retirement.
 
@@ -116,7 +116,7 @@ Compare the pinned [in-thread transport](https://github.com/kehto/web/blob/cce65
 with [the lab host](../dev/browser/bind.html). Run [both gates](TESTING.md#kehto-reference).
 The [reference](../dev/kehto/tripwire.mjs) runs Kehto's own transport,
 origin and session registries against synthetic window, frame, port and
-runtime inputs. Koodu uses WebKitGTK, real frames and ports, a local
+runtime inputs. Komori uses WebKitGTK, real frames and ports, a local
 callback and a separate native observer. Compare outcomes, not event order
 inside different implementations.
 
@@ -129,7 +129,7 @@ inside different implementations.
 | clean | bind-clean-release | Release twice, deliver once, retire on host request |
 
 On a rejected hello Kehto closes the offered port before unregistering.
-Koodu invalidates the slot first. Koodu also refuses an inaccessible sample.
+Komori invalidates the slot first. Komori also refuses an inaccessible sample.
 The five guarded prevention pairs still use Kehto's preparation code directly.
 They establish behavior on those inputs only. No Paja UI, worker transport,
 full conformance suite, domain routing or product integration ran here.

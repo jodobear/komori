@@ -18,7 +18,7 @@ precedent only, never authority or runtime evidence.
 | [Public registry](https://github.com/napplet/naps/blob/005a70fd3e3f80f8221219c298c3a74170735b82/README.md#interfaces-and-conventions) | NAP domains optional; relay/resource entries link to drafts. Neither spec file exists on this registry revision. | Read-only headless experiment; no NAP conformance claim. |
 | [NAP-SHELL](https://github.com/napplet/naps/blob/005a70fd3e3f80f8221219c298c3a74170735b82/naps/NAP-SHELL.md#shell-behavior), registry draft | Authenticated endpoint identity precedes domain service. Optional readiness cannot establish identity, grant authority or gate other domains. | Host binds scope before calls. No shell handshake prerequisite. |
 | [NAP-IDENTITY](https://github.com/napplet/naps/blob/005a70fd3e3f80f8221219c298c3a74170735b82/naps/NAP-IDENTITY.md#security-considerations), registry draft | Reports shell-user identity, distinct from napplet identity; read-only, no signing or encryption. | Alice profile read is a relay-data scenario, not implementation of shell-user `identity.getProfile`. Identity domain deferred. |
-| [NAP-RELAY](https://github.com/napplet/naps/blob/9f30b3505335a52c574ff570576687d6467021ff/naps/NAP-RELAY.md#shell-behavior), PR #2 draft | Subscribe/query, close, matching delivery; host ACL and scoped relay policy. Full domain also includes publication and encryption. | Model read/close behavior only. R1/R2 cache isolation is stricter Koodu policy, not inferred protocol mandate. Publication and crypto deferred. |
+| [NAP-RELAY](https://github.com/napplet/naps/blob/9f30b3505335a52c574ff570576687d6467021ff/naps/NAP-RELAY.md#shell-behavior), PR #2 draft | Subscribe/query, close, matching delivery; host ACL and scoped relay policy. Full domain also includes publication and encryption. | Model read/close behavior only. R1/R2 cache isolation is stricter Komori policy, not inferred protocol mandate. Publication and crypto deferred. |
 | [NAP-RELAY sidecars](https://github.com/napplet/naps/blob/9f30b3505335a52c574ff570576687d6467021ff/naps/NAP-RELAY.md#sidecar-pre-resolution), same draft | Optional pre-resolution defaults OFF. Relay hints advisory, cannot bypass policy; may redact hints. | No byte prefetch. Source hints and diagnostics obey read scope. |
 | [NAP-RESOURCE](https://github.com/napplet/naps/blob/8c0645d32ceb159bc3e8bcec1107a92862b7e86a/naps/NAP-RESOURCE.md#api-surface), PR #13 draft | Runtime fetch policy, per-identity resource cache, cancelled-ID late-result suppression; independent bulk items. | Domain unavailable. Profile URLs confer no fetch permission. Resource limits/recommendations are not relay budgets. |
 | [Web projection](https://github.com/napplet/naps/blob/005a70fd3e3f80f8221219c298c3a74170735b82/projections/web.md#domain-surfacing), registry mapping | Browser namespace presence signals domain availability; refers to upstream NIP-5D for binding. | No browser, injected namespace or transport implementation. |
@@ -32,7 +32,7 @@ origin. Headless experiment proves neither browser isolation nor that assertion.
 
 ## Host authority and first boundary
 
-Koodu owns the [restricted-read policy](grant-acceptance.md).
+Komori owns the [restricted-read policy](grant-acceptance.md).
 First host may use public SDK with per-grant state and scripted peers. Internal
 ownership, executor, messaging and storage architecture remain open. No UI,
 untrusted code execution, embedded support or web transport in this step.
@@ -99,7 +99,7 @@ policy; first scripted schedule needs none.
 
 ## Bounded execution policy
 
-Koodu-only proposed first-run budgets below, not NAP defaults. Extensions must confirm public SDK
+Komori-only proposed first-run budgets below, not NAP defaults. Extensions must confirm public SDK
 can enforce each bound; inability is blocker, not unlimited fallback.
 Fixture runner records effective values and uses controlled time. These budgets
 apply to separate future cases, never change E5 expected trace.

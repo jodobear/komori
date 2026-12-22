@@ -5,7 +5,7 @@
 - U2. [Admission](../src/admission.rs) checks a signed manifest up to 64 KiB and exact UTF-8 HTML up to 4 MiB. [Sessions](../src/sessions.rs) owns up to eight verified documents. Each approval covers one native kind-0 scope, one live read at a time and eight input attempts across that grant. Missing authority denies access. [Public tests](../tests/sessions.rs) exercise repeated retirement, stale prompts, held work and cancellation across deadlines. No document can call the trusted API.
 - U3. The [child trials](CONTAINMENT.md#c5-decision) paired five guarded refusals with five observed child windows. An unguarded transient child disappeared before the parent sampled it. [Parser and staged trials](../dev/browser/README.md#offline-author-trial) observed the same module look up the unavailable `napplet.storage` property before DOMContentLoaded and after load respectively. Only the parser trials connect the verified build to Rust Sessions. The post-load check cannot prevent earlier execution.
 - U4. The [inspector](../desktop/) and [scripted portal](../dev/picker.py) exercised Open, Reload, Escape and Quit at 1× and 2× on virtual KWin. Each scale passed 28 checks including identity, refusal, focus, failed reload and cancellation. With [single-CPU contention](../desktop/README.md#offline-picker-trial), Escape closed the matching request and a late reply left the new choice intact. See the [installed chooser observations](#installed-chooser) for file monitoring limits.
-- U5. Original signed Freeze Frame Response, Stick Brawl and Poly Dogfight pairs passed offline inspection. One reached [canvas initialization](#compatibility-comparison). [Node readiness](TESTING.md#kehto-reference) uses a simulated window. The [isolated WebKit trial](../dev/browser/README.md#shell-readiness) checks the pinned Kehto exchange in real frames with a diagnostic child. Koodu advertises no shell.
+- U5. Original signed Freeze Frame Response, Stick Brawl and Poly Dogfight pairs passed offline inspection. One reached [canvas initialization](#compatibility-comparison). [Node readiness](TESTING.md#kehto-reference) uses a simulated window. The [isolated WebKit trial](../dev/browser/README.md#shell-readiness) checks the pinned Kehto exchange in real frames with a diagnostic child. Komori advertises no shell.
 - U6. [Isolated relay checks](../dev/relay/) exercise scoped results, a dropped insert at EOSE, explicit cancellation after sibling delivery and driver shutdown. The basic trial shares a process. The [GTK trial](../dev/relay/README.md#gtk-grant-trial) uses separate loopback witnesses. It observed expiry during sibling verification, suspension, same-source reapproval and pending reads cancelled on close, scripted quit and SIGINT. The test window displayed a scoped request, denial and cancellation. A new owner required fresh approval after clean exit and after loss during a pending read. Orderly pool shutdown waits for observed CLOSE in this lab. A killed owner left TCP EOF without a WebSocket close handshake. Production grant controls and web relay access remain unavailable.
 - U7. [Installed inspector measurements](#installed-inspector) cover read-only use. Product launch, resource and release qualification remain open.
 
@@ -60,10 +60,10 @@ supplied Freeze Frame Response. Preserve the original signed manifest with event
 and HTML SHA-256 `b5633add0b6e43317322ebcc40b452159d3d40b16f9879b4ea28701f9b541e5b`.
 No rebuilding or re-signing.
 
-In private WebKitGTK trials, compare Koodu's no-domain handoff with Paja
+In private WebKitGTK trials, compare Komori's no-domain handoff with Paja
 0.42.2 runtime-pointer memory mode, Open file. The local reference used
 locked esbuild inputs from the Kehto pin, storage and config disabled.
-Koodu verified the signed pair. Paja assigned an unsigned local identity.
+Komori verified the signed pair. Paja assigned an unsigned local identity.
 Both transferred one port, exposed neither optional domain and reached
 canvas tabindex 0 at DOMContentLoaded. Only Paja exposed shell.
 The observer hashed the live module text as
@@ -79,7 +79,7 @@ the transferred port. One run kept the bootstrap's single `shell.ready`.
 The other sent a duplicate on the same port. Each received one `shell.init`
 before a FIFO marker. The ready promise returned a frozen environment with
 shell and without storage or config. This observation covers Paja's memory
-mode only. Koodu exposed no shell or relay domain.
+mode only. Komori exposed no shell or relay domain.
 
 ### Installed chooser
 
@@ -90,7 +90,7 @@ Selecting the signed pair and reloading it showed the expected identity.
 These runs used temporary local files without a document portal mount.
 
 The file watcher also saw opens before both choices were complete.
-A portal-only control without Koodu reproduced an extra manifest open
+A portal-only control without Komori reproduced an extra manifest open
 when the dialog reopened. Inotify can merge repeated events and supplies
 no caller PID.
 

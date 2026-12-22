@@ -158,7 +158,7 @@ the retired callback. Require no stale dispatch, explicit port closure,
 empty registries, frame removal, native wrapper release and helper cleanup.
 
 The entry and drain markers are local test traffic. This checks a Kehto
-exchange in WebKitGTK. It confers no Koodu shell authority and cannot
+exchange in WebKitGTK. It confers no Komori shell authority and cannot
 establish remote port closure from silence.
 
 ## Binding and process ownership
