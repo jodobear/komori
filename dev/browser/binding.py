@@ -29,6 +29,13 @@ _TRIALS = {
     "bind-progress": _BOUND + _FRESH + _RETIRE
                      + ["open-3", "bind-3", "late-discard", "hold-envelope", "invalidate-3",
                         "close-3", "remove-3", "fresh-delivery", "already-released"] + _FINISH,
+    "bind-overdue": _BOUND + _FRESH
+                    + ["open-3", "bind-3", "open-4", "bind-4", "closing", "silent",
+                       "scheduled", "responsive", "overdue"]
+                    + _RETIRE + _FINISH + ["invalidate-3", "close-3", "remove-3"]
+                    + ["late-discard-1", "late-discard-2", "late-discard-3"]
+                    + ["hold-envelope", "fresh-delivery", "already-released",
+                       "invalidate-4", "close-4", "remove-4"],
     "bind-held-duplicate": _OPEN + ["hold", "duplicate", "invalidate-1", "reject-close",
                                     "reject-close", "remove-1"],
     "bind-shape": _OPEN + ["malformed", "invalidate-1", "reject-close", "remove-1"],
@@ -261,7 +268,9 @@ def _native(case, lines):
     # Assign frame roles by creation order only for these single-page inputs.
     nested = case.startswith("bind-child-")
     count = 9 if case == "bind-repeat" else 2
-    if nested or case in ("bind-sibling", "bind-progress"):
+    if case == "bind-overdue":
+        count = 5
+    elif nested or case in ("bind-sibling", "bind-progress"):
         count = 4
     elif case == "bind-foreign" or case in _REPLACEMENT or case in AUTHOR:
         count = 3
@@ -286,6 +295,11 @@ def _native(case, lines):
     if case in AUTHOR:
         return _author(case, windows, release, lines)
     one = ["KFRAME message 1"]
+    if case == "bind-overdue":
+        expected = ["KFRAME init", windows[0]]
+        for window in windows[1:]:
+            expected.extend([window, "KFRAME message 1"])
+        return expected + release[1:] + [release[0]]
     if case == "bind-repeat":
         expected = ["KFRAME init", windows[0]]
         for window, end in zip(windows[1:], release[1:]):

@@ -94,6 +94,15 @@ fn main() -> io::Result<()> {
             writeln!(input, "{expected}")?;
         }
     }
+    if std::env::var("CASE").as_deref() == Ok("bind-overdue") {
+        if command()? != "armed\n" {
+            return Err(io::Error::other("missing diagnostic work"));
+        }
+        // Lab clock only. The renderer cannot advance its own callbacks.
+        let deadline = Instant::now() + Duration::from_millis(500);
+        thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        println!("overdue");
+    }
     let quit = match command()?.as_str() {
         "stop\n" => true,
         "loss\n" => false,
