@@ -68,12 +68,23 @@ def validate(name, log):
         if sorted(re.findall(r"^Passed (\w+)$", log, re.M)) != sorted(FOCUSED):
             raise ValueError("missing, duplicate or unexpected focused check")
     if name == "desktop":
-        if len(re.findall(r"^test result: ok\. [1-9]\d* passed; 0 failed; 0 ignored;", log, re.M)) < 4:
-            raise ValueError("incomplete desktop suites")
         rows = log.splitlines()
         for case in DESKTOP:
             if rows.count(f"test {case} ... ok") != 1:
                 raise ValueError(f"expected one passing desktop test named {case}")
+        passes = 0
+        suites = 0
+        for row in rows:
+            if re.fullmatch(r"test \S+ \.\.\. ok", row):
+                passes += 1
+            elif row.startswith("test result:"):
+                summary = re.match(r"test result: ok\. ([1-9]\d*) passed; 0 failed; 0 ignored;", row)
+                if not summary or int(summary[1]) != passes:
+                    raise ValueError("inconsistent desktop suite results")
+                passes = 0
+                suites += 1
+        if passes or suites < 4:
+            raise ValueError("incomplete desktop suites")
         return
     if name == "release":
         counts = re.findall(r"^Ran (\d+) tests in .+$", log, re.M)

@@ -27,9 +27,10 @@ The command counts relay hints without printing or contacting them. It
 fetches nothing and verifies no signature. Exit 0 means decoded, 1 means
 refused and 2 means incorrect usage. Local build inspection checks the
 signature and HTML separately from the address. Two identifiers can have
-the same shortened preview. To establish an exact match, compare the full
-identifier and publisher or the full event ID. The Rust API checks these
-constraints with `VerifiedManifest::verify`.
+the same shortened preview. For an `naddr`, compare the full identifier
+and publisher. For an `nevent`, compare the full event ID and any supplied
+publisher. The Rust API checks these constraints and kind 35129 with
+`VerifiedManifest::verify`.
 
 ## Inspect a local build
 

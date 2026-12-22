@@ -139,16 +139,24 @@ class Gate(unittest.TestCase):
         self.assertEqual(len(set(names)), 18)
         self.assertIn("address::tests::reject_malformed_identity_and_tlvs", names)
         self.assertIn("address_argument_count_errors_exit_before_gtk", names)
-        suites = "test result: ok. 1 passed; 0 failed; 0 ignored;\n" * 4
-        rows = "".join(f"test {name} ... ok\n" for name in names)
-        ci["validate"]("desktop", rows + suites)
+
+        def suite(cases):
+            rows = "".join(f"test {name} ... ok\n" for name in cases)
+            return rows + f"test result: ok. {len(cases)} passed; 0 failed; 0 ignored;\n"
+
+        log = "".join(suite(group) for group in (names[:10], names[10:14], names[14:17], names[17:]))
+        ci["validate"]("desktop", log)
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            ci["validate"]("desktop", log.replace("10 passed", "1 passed"))
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            ci["validate"]("desktop", log.replace("4 passed", "3 passed").replace("10 passed", "11 passed"))
         with self.assertRaises(ValueError):
-            ci["validate"]("desktop", rows + suites.split("\n", 1)[1])
+            ci["validate"]("desktop", suite(names))
         for name in names:
             row = f"test {name} ... ok\n"
             for replacement in ("", row * 2, "test unrelated ... ok\n"):
-                with self.subTest(name=name, replacement=replacement), self.assertRaises(ValueError):
-                    ci["validate"]("desktop", rows.replace(row, replacement) + suites)
+                with self.subTest(name=name, replacement=replacement), self.assertRaisesRegex(ValueError, name):
+                    ci["validate"]("desktop", log.replace(row, replacement))
 
     def test_no_empty_stages_or_skips(self):
         ci["validate"]("gate", "Ran 10 tests in 1s\nOK")
