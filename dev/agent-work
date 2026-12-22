@@ -121,6 +121,17 @@ def seed_key(repo, env):
     return digest.hexdigest()
 
 
+@contextlib.contextmanager
+def teardown():
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in signals}
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
 def supervised(command, repo, env, log, descriptors=()):
     process = subprocess.Popen(command, cwd=repo, env=env, stdout=log,
                                stderr=subprocess.STDOUT, start_new_session=True,
@@ -128,8 +139,9 @@ def supervised(command, repo, env, log, descriptors=()):
     try:
         return process.wait()
     finally:
-        stop_group(process.pid)
-        process.wait()
+        with teardown():
+            stop_group(process.pid)
+            process.wait()
 
 
 def seed(base, repo, run, env, owner_fd):
@@ -204,6 +216,11 @@ def clean_artifacts(run):
 
 
 def finish(run, state, delivered):
+    with teardown():
+        return finish_owned(run, state, delivered)
+
+
+def finish_owned(run, state, delivered):
     # Keep all evidence. Dirty/unmerged source must survive even on failure.
     clean_artifacts(run)
     retained = None
@@ -230,6 +247,8 @@ def finish(run, state, delivered):
 
 
 def interrupted(signum, frame):
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
     raise InterruptedError(f"signal {signum}")
 
 
@@ -269,6 +288,7 @@ def main():
             try:
                 run, state = owned(base, candidate.name)
                 with lock(run / "lock"):
+                    run, state = owned(base, candidate.name)
                     if time.time() - state["updated"] < args.older_than_hours * 3600:
                         continue
                     if args.apply:
@@ -297,6 +317,7 @@ def main():
     else:
         run, state = owned(base, args.name)
     with lock(run / "lock") as owner:
+        run, state = owned(base, run.name)
         if args.action == "finish":
             print(json.dumps(finish(run, state, args.delivered_to)))
             return 0

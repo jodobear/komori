@@ -1,4 +1,6 @@
 """Exercise cleanup against real files, Git worktrees and live child processes."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -170,6 +172,33 @@ class AgentWork(unittest.TestCase):
         with patch.object(subprocess, "check_output", return_value=b"compiler-two"):
             self.assertNotEqual(original, fn(self.repo, {}))
 
+    def test_sweep_reloads_state_after_acquiring_lock(self):
+        run = self.new()
+        (run / "target").mkdir()
+        (run / "target/keep").write_text("fresh command output")
+        module = runpy.run_path(str(self.tool))
+        state = json.loads((run / "owner.json").read_text())
+        state["updated"] = 0
+        (run / "owner.json").write_text(json.dumps(state))
+        original = module["lock"]
+
+        @contextlib.contextmanager
+        def race(path):
+            with original(path) as owner:
+                if path == run / "lock":
+                    fresh = json.loads((run / "owner.json").read_text())
+                    fresh["updated"] = time.time()
+                    (run / "owner.json").write_text(json.dumps(fresh))
+                yield owner
+
+        fn = module["main"]
+        with patch.dict(fn.__globals__, ROOT=self.repo, lock=race):
+            with patch.dict(os.environ, self.env):
+                with patch.object(sys, "argv", [str(self.tool), "sweep", "--apply"]):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        fn()
+        self.assertEqual((run / "target/keep").read_text(), "fresh command output")
+
     def test_seed_eviction_obeys_live_lock(self):
         run = self.new()
         base = run.parent.parent
@@ -212,6 +241,29 @@ class AgentWork(unittest.TestCase):
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+    def test_repeated_signal_reaps_term_ignoring_child(self):
+        ready = self.root / "ready-pid"
+        p = subprocess.Popen([sys.executable, str(self.tool), "run", "repeated", "--", sys.executable, "-c",
+                              "import os,pathlib,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                              "pathlib.Path(" + repr(str(ready)) + ").write_text(str(os.getpid())); time.sleep(30)"],
+                             env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        deadline = time.monotonic() + 5
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertTrue(ready.exists())
+        child = int(ready.read_text())
+        self.addCleanup(lambda: self.kill_if_alive(child))
+        p.terminate()
+        time.sleep(.025)
+        p.terminate()
+        stdout, stderr = p.communicate(timeout=5)
+        self.assertEqual(p.returncode, 2, stderr)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+        run = Path(json.loads(stdout)["evidence"]).parent
+        self.assertFalse((run / "target").exists())
 
     def test_signal_cleans_target(self):
         ready = self.root / "ready"
