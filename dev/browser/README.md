@@ -18,7 +18,7 @@ python3 -B dev/browser/trial.py valid --disable-observer
 
 Add `--replay` to any enabled case or group to rebuild and check each receipt
 immediately. Separate selections cover 13 original, 22 containment, 22 binding
-and ten [author trials](#offline-author-trial). A skipped group leaves that evidence open.
+and eleven [author trials](#offline-author-trial). A skipped group leaves that evidence open.
 
 The last command must fail with `first script or execution witness missing or unexpected`.
 A setup error gives no credit. Substitute any case below for `all`.
@@ -293,11 +293,46 @@ dispatch events. Require the main frame's release on normal shutdown even
 if the process observer reports no surviving child. The test leaves the
 installed inspector unchanged.
 
+## Integrated author window
+
+Run the [demo prerequisites](#isolated-relm4-demo) first. From the repository
+root with the fixture verifier built and `KEHTO_WEB` set, run
+
+```sh
+python3 -B dev/browser/trial.py author-workspace --replay
+```
+
+Review `demo-1.png` through `demo-6.png` in the printed evidence directory.
+A private KWin compositor sends keyboard shortcuts to one focused GTK window.
+Open uses one staged pair in disposable storage. Only the pinned manifest and
+HTML match the two prepared documents. No file chooser, arbitrary execution,
+network grant or signing is available in this window.
+
+| Capture | Action and result |
+|---|---|
+| 1 | Empty workspace. No input reads or document. |
+| 2 | Ctrl+O inspects both files. Show publisher, build hash, required, optional and available domains. Preview remains blank. |
+| 3 | The supervisor changes one HTML byte. Ctrl+Enter rereads the pair and refuses Preview before navigation. Clear the identity. |
+| 4 | Restore the original bytes. Ctrl+Enter opens a fresh verified preview with no grant. |
+| 5 | Change the same file again. Ctrl+R disconnects the session and refuses the changed build. The first frame disappears. |
+| 6 | Restore the original. Ctrl+R retries, opens a second frame and rejects the old decision. |
+
+Ctrl+Q retires the second session. The supervisor waits for native frame
+release and the parent's removal report before asking the owner to stop twice.
+The five-second cleanup budget starts at Close. In an earlier run the owner
+stopped after DOM removal but before WebKit released the child wrapper.
+
+The observer checks GTK key events, window focus, file access, captures and
+native session order. File watches see access to the two private paths without
+identifying a reader PID. The supervisor writes replacements without reading
+those paths. The [shared reader](../../desktop/src/pair.rs) applies the same
+limits as the installed inspector, which still runs no HTML.
+
 ## Offline author trial
 
 Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
 toolchains and private setup. Start with a rejected reload and recovery in
-one window. The second command runs and replays all ten cases.
+one window. The second command runs and replays all eleven cases.
 
 ```sh
 python3 -B dev/browser/trial.py author-retry --replay
@@ -313,6 +348,7 @@ read observer leaves the installation gate and frame counts intact.
 | Case | Expected result |
 |---|---|
 | author-parser | Keep the original module in place through Kehto preparation. Require one read while interactive before DOMContentLoaded in each generation. Check the loaded document again after handoff. |
+| author-workspace | [Inspect before Preview](#integrated-author-window), reject changes before launch and on reload, then retry and close through GTK keyboard shortcuts. |
 | author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
 | author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |
 | author-ready | One module read in each of two fresh windows. Reject a held completion after reload. Deliver a fresh local completion once across two attempts. Close the second port and remove the frame. |

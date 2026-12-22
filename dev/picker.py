@@ -89,7 +89,7 @@ def keyboard(owner, clock=time.monotonic_ns):
                 send(4, 10, words(code, 0))
                 time.sleep(.03)
             return submit
-        keys = {'open': (29, 24), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,)}[name]
+        keys = {'open': (29, 24), 'preview': (29, 28), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,)}[name]
         started = clock()
         for code in keys:
             send(4, 10, words(code, 1))
@@ -840,6 +840,36 @@ def verify_keyboard(trace, scale, installed=False, f12=False):
     require(re.search(r'wp_presentation_feedback#\d+\.presented\(', trace), 'missing presentation feedback')
 
 
+def keyboard_display(cmd, paths, dest, keep, scale, *, kde_chooser=False, cpu_load=False):
+    # Only the observer gets KWin's emulated input protocol. This entry,
+    # menu and output configuration exist only inside the disposable bwrap.
+    entry = b"""[Desktop Entry]
+Name=Komori keyboard trial
+Type=Application
+Exec=/lab/observer
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
+"""
+    keep('org.komori.Observer.desktop', entry)
+    keep('applications.menu', b'<Menu><Name>Applications</Name><AppDir>/home/lab/.local/share/applications</AppDir><Include><All/></Include></Menu>')
+    keep('kwinoutputconfig.json', json.dumps([
+        dict(name='outputs', data=[dict(connectorName='Virtual-1', scale=scale)]),
+        dict(name='setups', data=[dict(outputs=[dict(outputIndex=0, enabled=True, priority=0, position=dict(x=0, y=0))])]),
+    ]).encode())
+    index = cmd.index('/usr/bin/dbus-run-session')
+    if kde_chooser:
+        cmd[index:index] = ['--setenv', 'KDE_CHOOSER', '1']
+    if cpu_load:
+        cmd[index:index] = ['--setenv', 'CPU_LOAD', '1']
+    cmd[index:index] = ['--ro-bind', str(dest / 'applications.menu'), '/etc/xdg/menus/applications.menu',
+                        '--ro-bind', str(dest / 'kwinoutputconfig.json'), '/etc/xdg/kwinoutputconfig.json',
+                        '--ro-bind', str(Path('/usr/bin/python3').resolve()), '/lab/observer',
+                        '--ro-bind', str(dest / 'org.komori.Observer.desktop'),
+                        '/home/lab/.local/share/applications/org.komori.Observer.desktop']
+    cmd[-1] = '/lab/observer -IB /lab/session.py'
+    cmd[cmd.index('--virtual') + 1:cmd.index('--virtual') + 1] = ['--scale', str(scale)]
+    paths += [dest / 'applications.menu', dest / 'kwinoutputconfig.json', dest / 'org.komori.Observer.desktop', Path('/usr/bin/python3').resolve()]
+
+
 def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
@@ -879,33 +909,7 @@ def launch():
     cmd = command(dest, keep, paths, mode)
     if mode in KEYBOARD_CASES:
         scale = 2 if mode == 'keyboard-2x' else 1
-        # Only the observer gets KWin's emulated input protocol. This entry,
-        # menu and output configuration exist only inside the disposable bwrap.
-        entry = b"""[Desktop Entry]
-Name=Komori keyboard trial
-Type=Application
-Exec=/lab/observer
-X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
-"""
-        keep('org.komori.Observer.desktop', entry)
-        keep('applications.menu', b'<Menu><Name>Applications</Name><AppDir>/home/lab/.local/share/applications</AppDir><Include><All/></Include></Menu>')
-        keep('kwinoutputconfig.json', json.dumps([
-            dict(name='outputs', data=[dict(connectorName='Virtual-1', scale=scale)]),
-            dict(name='setups', data=[dict(outputs=[dict(outputIndex=0, enabled=True, priority=0, position=dict(x=0, y=0))])]),
-        ]).encode())
-        index = cmd.index('/usr/bin/dbus-run-session')
-        if args.kde_chooser:
-            cmd[index:index] = ['--setenv', 'KDE_CHOOSER', '1']
-        if args.cpu_load:
-            cmd[index:index] = ['--setenv', 'CPU_LOAD', '1']
-        cmd[index:index] = ['--ro-bind', str(dest / 'applications.menu'), '/etc/xdg/menus/applications.menu',
-                            '--ro-bind', str(dest / 'kwinoutputconfig.json'), '/etc/xdg/kwinoutputconfig.json',
-                            '--ro-bind', str(Path('/usr/bin/python3').resolve()), '/lab/observer',
-                            '--ro-bind', str(dest / 'org.komori.Observer.desktop'),
-                            '/home/lab/.local/share/applications/org.komori.Observer.desktop']
-        cmd[-1] = '/lab/observer -IB /lab/session.py'
-        cmd[cmd.index('--virtual') + 1:cmd.index('--virtual') + 1] = ['--scale', str(scale)]
-        paths += [dest / 'applications.menu', dest / 'kwinoutputconfig.json', dest / 'org.komori.Observer.desktop', Path('/usr/bin/python3').resolve()]
+        keyboard_display(cmd, paths, dest, keep, scale, kde_chooser=args.kde_chooser, cpu_load=args.cpu_load)
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
     if args.kde_chooser:

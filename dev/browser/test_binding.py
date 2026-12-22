@@ -145,7 +145,7 @@ class BindingTest(unittest.TestCase):
             "author-hint": ("bind-2 no-hint-lock" + refused, "no-hint-lock"),
             "author-partial": ("bind-2 incomplete-frame-lock" + refused, "incomplete-frame-lock"),
         }
-        self.assertEqual(("author-parser", "author-retry", "author-death", "author-suspend", *cases), AUTHOR)
+        self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-death", "author-suspend", *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
         for case, (tail, verdict) in cases.items():
@@ -205,6 +205,52 @@ class BindingTest(unittest.TestCase):
             for bad in (early, late, *mutations(expected)):
                 with self.assertRaises(ValueError):
                     sessions(case, bad)
+
+        workspace = [
+            "KSESSION key open", "KSESSION inspected", "KSESSION key preview",
+            "KSESSION preview refused", "KSESSION key preview", *first[:-1],
+            "KSESSION key reload", first[-1], "KSESSION rejected bytes", *RELEASE,
+            "KSESSION refusal captured", "KSESSION key retry", "KSESSION admitted 2",
+            *second, "KSESSION key retire", *end, release, "KSESSION release confirmed", stopped,
+        ]
+        sessions("author-workspace", workspace)
+        # DOM removal used to let the owner stop before the wrapper was released.
+        for bad in [workspace[:-3] + [stopped, release], *mutations(workspace)]:
+            with self.assertRaises(ValueError):
+                sessions("author-workspace", bad)
+
+    def test_workspace_observations(self):
+        trace = []
+        for number, key, code, effect in [
+            ("idle", "open", 24, "inspected"),
+            ("inspect", "preview", 28, "preview refused"),
+            ("blocked", "preview", 28, "admitted 1"),
+            ("1", "reload", 19, "disconnect 1"),
+            ("refusal", "retry", 19, "admitted 2"),
+            ("2", "retire", 16, "disconnect 2"),
+        ]:
+            trace.append(f"KFILES {number} " + ("[]" if number == "idle" else "[1, 2]"))
+            trace.append("KSESSION key " + key)
+            for k, edge in [(29, 1), (code, 1), (code, 0), (29, 0)]:
+                trace.append(f"wl_keyboard#26.key(12, 17, {k}, {edge})")
+            trace.append("KSESSION " + effect)
+        log = "\n".join(trace)
+        demo.check_keyboard(log)
+        for bad in [log + "\norg_kde_kwin_fake_input", log.replace("[1, 2]", "[1]", 1),
+                    log.replace("KFILES idle []", "KFILES idle [1, 2]"),
+                    *("\n".join(trace[:i] + trace[i+1:]) for i in range(len(trace)))]:
+            with self.assertRaises(ValueError):
+                demo.check_keyboard(bad)
+        common = "Open Preview No bound document No grant "
+        ready = ("Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
+                 "Required: none Optional: none Available: none")
+        refusal = "Preview refused HTML differs from the signed hash No code ran Restore the signed HTML"
+        for stage, body in [("idle", "Open staged build"), ("inspect", ready), ("blocked", refusal)]:
+            demo.check_inspection(common + body, stage)
+            for wrong in [body, common + body + " Conformant napplet fixture",
+                          common + (refusal if stage == "inspect" else ready)]:
+                with self.assertRaises(ValueError):
+                    demo.check_inspection(wrong, stage)
 
     def test_sibling_progress(self):
         prefix = HOST + FIRST + [SECOND[0], "KSESSION stale rejected"]
@@ -432,6 +478,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 13 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 14 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")

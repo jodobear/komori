@@ -65,6 +65,10 @@ fn main() -> io::Result<()> {
         python.args(["-IB", "/lab/probe.py"]);
         python
     };
+    let workspace = std::env::var("CASE").as_deref() == Ok("author-workspace");
+    if workspace {
+        client.env("WAYLAND_DEBUG", "client");
+    }
     let mut probe = client
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -77,7 +81,7 @@ fn main() -> io::Result<()> {
         return Err(io::Error::other("expected go"));
     }
     writeln!(input, "go")?;
-    if demo {
+    if demo && !workspace {
         let interrupted = matches!(
             std::env::var("CASE").as_deref(),
             Ok("author-death" | "author-suspend")

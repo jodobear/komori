@@ -11,6 +11,7 @@ import select
 import signal
 import socket
 import socketserver
+import struct
 import subprocess as sp
 import threading
 import time
@@ -139,6 +140,28 @@ if case.startswith("author-"):
     sink = socketserver.TCPServer(("127.0.0.1", 38766), Connection)
     listener = threading.Thread(target=sink.serve_forever, args=(0.05,), daemon=True)
     listener.start()
+workspace = case == "author-workspace"
+if workspace:
+    from picker import keyboard
+    manifest = Path("/tmp/manifest.json")
+    html = Path("/tmp/index.html")
+    manifest.write_bytes(Path("independent.json").read_bytes())
+    original = Path("input.html").read_bytes()
+    changed = Path("changed.html").read_bytes()
+    require(changed == original[:-1] + bytes([original[-1] ^ 1]), "wrong edit")
+    html.write_bytes(original)
+    libc = ctypes.CDLL(None)
+    watch = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    require(watch >= 0, "workspace watch")
+    # IN_ACCESS only. The supervisor writes but never reads the staged paths.
+    for i, path in enumerate((manifest, html), 1):
+        require(libc.inotify_add_watch(watch, bytes(path), 1) == i, "workspace input watch")
+
+    def reads():
+        if not select.select([watch], [], [], 0)[0]:
+            return []
+        return list(struct.iter_unpack("iIII", os.read(watch, 4096)))
+
 p = sp.Popen(
     ["/lab/owner"] if bound else ["/usr/bin/python3", "-IB", "/lab/probe.py"],
     stdout=sp.PIPE,
@@ -166,6 +189,11 @@ if Path("demo").is_file():
     actions = [("1", "reload"), ("2", final)]
     if case == "author-retry":
         actions.insert(1, ("refusal", "retry"))
+    if workspace:
+        press = keyboard(owner)
+        actions = [("idle", "open"), ("inspect", "preview"), ("blocked", "preview"),
+                   ("1", "reload"),
+                   ("refusal", "retry"), ("2", "retire")]
     for number, action in actions:
         ready, _, _ = select.select([client_fd, p.stdout], [], [])
         require(client_fd not in ready, "demo exited before capture")
@@ -173,10 +201,10 @@ if Path("demo").is_file():
         require(line.startswith("title "), "missing demo frame")
         verify(client)
         samples.append(sample(client))
-        if case.startswith("author-"):
+        if case.startswith("author-") and number not in ("idle", "inspect", "blocked"):
             web_samples.append(sample(renderer()))
         print("STATE", line[6:])
-        path = "/tmp/refusal.png" if action == "retry" else f"/tmp/demo-{number}.png"
+        path = f"/tmp/demo-{number}.png" if number.isdigit() else f"/tmp/{number}.png"
         image = Path(path).read_bytes()
         require(0 < len(image) < 2 << 20, "invalid capture size")
         print("PNG", base64.b64encode(image).decode("ascii"))
@@ -187,7 +215,21 @@ if Path("demo").is_file():
         if paired and action == "hold":
             pid = renderer()
             fd = os.pidfd_open(pid)
-        write(action)
+        if workspace:
+            accessed = reads()
+            require(accessed == ([] if number == "idle" else [(1, 1, 0, 0), (2, 1, 0, 0)]),
+                    ("wrong workspace reads", number, accessed))
+            if number in ("idle", "inspect", "blocked"):
+                require(not hits, "navigation before Preview")
+            print("KFILES", number, [event[0] for event in accessed], file=sys.stderr, flush=True)
+            if number in ("inspect", "1"):
+                html.write_bytes(changed)
+            elif number in ("blocked", "refusal"):
+                html.write_bytes(original)
+            print("KSESSION key", action, file=sys.stderr, flush=True)
+            press({"retry": "reload", "retire": "quit"}.get(action, action))
+        else:
+            write(action)
     os.close(client_fd)
 if case == "bind-overdue":
     require(armed.wait(10), "peers not armed")
@@ -213,6 +255,12 @@ if case == "bind-overdue":
 require(pending.wait(18), ("pending request absent", hits))
 verify(client)
 title = read()
+if workspace:
+    other = read()
+    if title == "released":
+        title, other = other, title
+    require(other == "released", "no native release before shutdown")
+    print("KSESSION release confirmed", file=sys.stderr, flush=True)
 require(title.startswith("title "), title)
 observation = json.loads(title[6:])
 if paired:
@@ -316,6 +364,9 @@ require(not stat.exists() and disconnected.wait(1), ("teardown", pid, hits))
 if paired:
     require(select.select([peer_fd], [], [], 0)[0] and not Path(f"/proc/{peer}").exists(),
             "sibling survived")
+if workspace:
+    require(not reads(), "workspace read on close")
+    os.close(watch)
 server.shutdown()
 if case.startswith("author-"):
     # All browser processes have exited. Prove this listener can see contact.

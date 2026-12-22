@@ -13,6 +13,7 @@
 
 On WebKitGTK 2.54.3 GTK verified the signed build before launch. The native
 handoff triggered a fresh unanswered Rust decision in each generation.
+The [integrated window](../dev/browser/README.md#integrated-author-window) used KWin keyboard input to inspect the staged pair before Preview. It reread both files and refused changed HTML before navigation and again on reload. After retry, Close waited for native child release before stopping the host.
 The [retry case](../dev/browser/README.md#offline-author-trial) refused
 a changed byte, cleared the preview and identity, then reopened the
 original in the same window. Expiry and replacement rejected stale decisions.

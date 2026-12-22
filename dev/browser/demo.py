@@ -39,9 +39,18 @@ def build(root):
     return binary.read_bytes()
 
 
+def capture_count(case):
+    if case == "author-workspace":
+        return 6
+    return 3 if case in binding.RETRIES else 2
+
+
 def resources(record, process="client", field="gtk_samples"):
     samples = record.get(field)
-    if not isinstance(samples, list) or len(samples) != (3 if record.get("case") == "author-retry" else 2):
+    count = capture_count(record.get("case"))
+    if record.get("case") == "author-workspace" and field == "web_samples":
+        count -= 3  # inspection and pre-launch refusal have no preview
+    if not isinstance(samples, list) or len(samples) != count:
         raise ValueError("wrong number of process samples")
     for row in samples:
         if (not isinstance(row, list) or len(row) != 3 or row[0] != record[process]
@@ -80,12 +89,18 @@ def verify(directory, keep, case):
     lines = (directory / "output").read_text().splitlines()
     frames = [line for line in lines if line.startswith(("STATE ", "PNG "))]
     expected_frames = [(1, first), (2, second)]
-    if case == "author-retry":
+    if case in binding.RETRIES:
         expected_frames.insert(1, (None, first + ["invalidate-1", "close-1", "remove-1"]))
-    check_paint((directory / "log").read_text().splitlines(), [
+    paints = [
         ("refusal" if n is None else f"demo-{n}", n is not None and state[-1] != "refused-2")
         for n, state in expected_frames
-    ])
+    ]
+    log = (directory / "log").read_text()
+    if case == "author-workspace":
+        expected_frames[:0] = [("idle", []), ("inspect", []), ("blocked", [])]
+        paints[:0] = [("idle", False), ("inspect", False), ("blocked", False)]
+        check_keyboard(log)
+    check_paint(log.splitlines(), paints)
     if len(frames) != 2 * len(expected_frames):
         raise ValueError("missing or repeated captured frame")
     for index, (generation, expected) in enumerate(expected_frames, start=1):
@@ -96,6 +111,9 @@ def verify(directory, keep, case):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
+        if generation in ("idle", "inspect", "blocked"):
+            check_inspection(text, generation)
+            continue
         check_labels(text, generation, second)
         if case in binding.PARSER:
             if "Host navigation blocked" not in text or "Only the local preview is allowed" not in text:
@@ -130,3 +148,50 @@ def check_labels(text, index, second):
     for label in labels:
         if label not in text:
             raise ValueError(f"missing demo label {label!r} in {text!r}")
+
+
+def check_keyboard(log):
+    # Pair each observed read and delivered shortcut with the next host effect.
+    steps = [
+        ("idle", "open", 24, "inspected"),
+        ("inspect", "preview", 28, "preview refused"),
+        ("blocked", "preview", 28, "admitted 1"),
+        ("1", "reload", 19, "disconnect 1"),
+        ("refusal", "retry", 19, "admitted 2"),
+        ("2", "retire", 16, "disconnect 2"),
+    ]
+    expected, edges = [], []
+    effects = {"KSESSION " + effect for _, _, _, effect in steps}
+    for stage, action, key, effect in steps:
+        files = [] if stage == "idle" else [1, 2]
+        expected.extend([f"KFILES {stage} {files}", f"KSESSION key {action}", key, "KSESSION " + effect])
+        edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
+    actual, events = [], []
+    for line in log.splitlines():
+        if "KFILES" in line or "KSESSION key" in line or line in effects:
+            actual.append(line)
+        match = re.search(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)$", line)
+        if match:
+            code, state = map(int, match.groups())
+            events.append((code, state))
+            if state and code != 29:
+                actual.append(code)
+    if events != edges or actual != expected or "org_kde_kwin_fake_input" in log:
+        raise ValueError("wrong workspace reads, keyboard sequence or client access")
+
+
+def check_inspection(text, stage):
+    required = ["Open", "Preview", "No bound document", "No grant"]
+    forbidden = ["Conformant napplet fixture", "Frame 1 bound", "Host navigation blocked"]
+    identity = ["Verified fixture", "SHA-256", "Publisher", "napplet-web", "4163"]
+    if stage == "blocked":
+        required.extend(["Preview refused", "HTML differs from the signed hash", "No code ran",
+                         "Restore the signed HTML"])
+        forbidden.extend(identity)
+    elif stage == "idle":
+        required.append("Open staged build")
+        forbidden.extend(identity)
+    else:
+        required.extend(identity + ["Ready to preview", "Required: none", "Optional: none", "Available: none"])
+    if any(s not in text for s in required) or any(s in text for s in forbidden):
+        raise ValueError(f"wrong {stage} capture: {text!r}")
