@@ -162,7 +162,7 @@ def main():
     controls_only = sys.argv[1:] == ["--controls"]
     if len(sys.argv) != 1 and not controls_only:
         raise SystemExit("usage: dev/ci [--controls | --verify DIRECTORY]")
-    dest = Path(tempfile.mkdtemp(prefix="koodu-ci-"))
+    dest = Path(tempfile.mkdtemp(prefix="komori-ci-"))
     print(f"Checking {head}  {dest}", flush=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR", dest / "targets"))
     if not target.is_absolute() or target.resolve().is_relative_to(ROOT) or dest.is_relative_to(ROOT):

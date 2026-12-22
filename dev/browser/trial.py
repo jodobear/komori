@@ -57,7 +57,7 @@ def program(gate, partial):
 
 
 def launch(case, disable, saved=None):
-    directory = saved or Path(tempfile.mkdtemp(prefix="koodu-browser-"))
+    directory = saved or Path(tempfile.mkdtemp(prefix="komori-browser-"))
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
     bound = case in binding.CASES

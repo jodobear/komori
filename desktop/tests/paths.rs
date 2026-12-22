@@ -7,7 +7,7 @@ fn refuse_non_regular_files_without_disclosing_their_paths() {
         "/dev/null",
         "/proc/self/exe",
         "/tmp",
-        "/koodu-private-missing-input",
+        "/komori-private-missing-input",
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_komori"))
             .args(["--inspect", path])

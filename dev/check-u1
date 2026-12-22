@@ -11,7 +11,7 @@ export CARGO_NET_OFFLINE=true PYTHONDONTWRITEBYTECODE=1
 # Native transcript checks need standard suite headers and test rows.
 export CARGO_TERM_COLOR=never CARGO_TERM_QUIET=false CARGO_TERM_VERBOSE=false
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
-TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/koodu-check.XXXXXXXX")"
+TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/komori-check.XXXXXXXX")"
 export TMPDIR
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$TMPDIR/target}"
 echo "Logs $TMPDIR"

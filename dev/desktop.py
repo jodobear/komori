@@ -100,7 +100,7 @@ def launch():
     binary = Path(sys.argv[1]).resolve(strict=True)
     if binary.name != "komori":
         raise ValueError("expected installed komori executable")
-    dest = Path(tempfile.mkdtemp(prefix="koodu-inspector-"))
+    dest = Path(tempfile.mkdtemp(prefix="komori-inspector-"))
     print(dest, flush=True)
     def keep(name, content):
         (dest/name).write_bytes(content)

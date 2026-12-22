@@ -111,7 +111,7 @@ def controls():
 
 
 def challenge(suite, source, faults):
-    scratch = Path(tempfile.mkdtemp(prefix=f"koodu-lean-{suite[0]}-"))
+    scratch = Path(tempfile.mkdtemp(prefix=f"komori-lean-{suite[0]}-"))
     print(f"Lean controls in {scratch}", flush=True)
     for label, needle, replacement, diagnostic in faults:
         file = scratch / f"{label}.lean"

@@ -196,7 +196,7 @@ def launch():
     controls.add_argument("--no-store", action="store_true")
     options = parser.parse_args()
     here = Path(__file__).resolve().parent
-    directory = Path(tempfile.mkdtemp(prefix="koodu-storage-"))
+    directory = Path(tempfile.mkdtemp(prefix="komori-storage-"))
     print(directory, flush=True)
 
     def keep(name, content):
