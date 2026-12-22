@@ -72,6 +72,13 @@ The supervisor verifies window ownership and focus before sending input.
 - Close that window with another read pending. Exercise scripted quit
   and SIGINT in separate processes. Require cancellation before disconnect,
   repeated stop, joined drivers and no remaining child.
+- After the suspended owner closes and exits, restart the trusted GTK
+  test owner on the same display, home and loopback listener. Require
+  an empty session set. Reject a prompt and check the listener for queued
+  connections before approving a new one. Check the new grant has no
+  profile. Require a new connection, one verified result, matching CLOSE,
+  driver exit and delivery before the owner releases its final document.
+  This checks a clean restart. It does not cover recovery after a crash.
 
 Immediate pool shutdown raced the queued NIP-01 CLOSE in the first trial.
 The SDK attempts CLOSE on drop without waiting for a flush. The supervisor

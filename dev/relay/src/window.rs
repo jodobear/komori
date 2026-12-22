@@ -38,16 +38,36 @@ pub(super) async fn run(mode: &str) {
                 let socket = peer(&listener, round, tx, None).await;
                 disconnected(socket).await;
             }
+            let listener = if case == "suspend" {
+                // Keep the same socket across owner exit and a refused prompt.
+                // A queued connection here cannot belong to the fresh approval.
+                input("verify-idle").await;
+                let listener = TcpListener::from_std(idle_socket(listener)).unwrap();
+                mark("idle");
+                let (tx, _rx) = oneshot::channel();
+                let socket = peer(&listener, Case::Allow, tx, None).await;
+                disconnected(socket).await;
+                listener
+            } else {
+                listener
+            };
             // Leave the listener open until the owner exits. Reject extra connections.
             input("finished").await;
-            assert_eq!(
-                listener.into_std().unwrap().accept().unwrap_err().kind(),
-                std::io::ErrorKind::WouldBlock
-            );
+            drop(idle_socket(listener));
         }
         "owner" => desktop(case),
+        "reopen" if case == "suspend" => desktop("reopen".into()),
         _ => unreachable!(),
     }
+}
+
+fn idle_socket(listener: TcpListener) -> std::net::TcpListener {
+    let socket = listener.into_std().unwrap();
+    assert!(
+        matches!(socket.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+        "unexpected queued connection"
+    );
+    socket
 }
 
 async fn input(expected: &str) {
@@ -220,13 +240,17 @@ async fn suspend(host: &Host, a: &Port, button: &gtk::Button) -> Grant {
     assert!(matches!(host.borrow_mut().effect(&op), Err(Error::Revoked)));
     assert!(matches!(host.borrow_mut().begin(&old), Err(Error::Revoked)));
     assert_eq!(host.borrow_mut().deliver(held), Err(Error::Revoked));
-    let (read, reply) = start(host, &fresh, A, Case::Allow);
+    read_fresh(host, &fresh).await;
+    fresh
+}
+
+async fn read_fresh(host: &Host, fresh: &Grant) {
+    let (read, reply) = start(host, fresh, A, Case::Allow);
     let Outcome::Accepted(raw) = reply.await else {
         panic!("no fresh result")
     };
     let held = host.borrow_mut().commit(&read, &raw, 50).unwrap().unwrap();
     delivered(host, read, held, A);
-    fresh
 }
 
 fn stop(host: &Host, reason: &str) {
@@ -240,6 +264,9 @@ fn desktop(case: String) {
     gtk::init().unwrap();
     let host = Rc::new(RefCell::new(Sessions::with_clock(now)));
     assert!(host.borrow().is_empty());
+    if case == "reopen" {
+        mark("initial-empty");
+    }
     let a = Rc::new(open(&host, "disconnect-a"));
     let button = gtk::Button::with_label("Suspend local profile read");
     let window = gtk::Window::builder()
@@ -269,6 +296,15 @@ fn desktop(case: String) {
         input("go").await;
         if case == "expiry" {
             expiry(&host, &a).await;
+        } else if case == "reopen" {
+            let denied = prompt(&host, &a, A, 20);
+            host.borrow_mut().reject(denied).unwrap();
+            mark("rejected");
+            input("approve").await;
+            let fresh = grant(&host, &a, A, 20);
+            mark("profile-empty");
+            read_fresh(&host, &fresh).await;
+            host.borrow_mut().stop();
         } else {
             let g = if case == "suspend" {
                 suspend(&host, &a, &button).await
