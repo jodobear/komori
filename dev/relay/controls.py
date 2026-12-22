@@ -103,8 +103,15 @@ def run(app, peer, read, send, request, closed, author, addr):
     ]
     ask = "No grant. Allow a kind-0 read for up to 20 seconds?"
 
+    def decision(name):
+        before, after, until = map(int, read(app, "scope ").split())
+        require(before <= until - 20_000_000 <= after, "wrong grant lifetime")
+        sent = press(ask, ["Deny", "Allow read"], name)
+        require(after <= sent < until, "decision outside grant window")
+        return sent, until
+
     def press(status, buttons, name):
-        int(read(app, "ready "))
+        ready = int(read(app, "ready "))
         end = time.monotonic() + 3
         while True:
             nodes = tree(app)
@@ -122,24 +129,26 @@ def run(app, peer, read, send, request, closed, author, addr):
         obj, = [obj for r, n, obj in nodes if r == "button" and n == name]
         verify(app.pid)
         sent = time.monotonic_ns() // 1000
+        require(ready <= sent, "late control")
         require(dbus.Interface(obj, "org.a11y.atspi.Action").DoAction(0, timeout=2), name)
         return sent
 
-    deny = press(ask, ["Deny", "Allow read"], "Deny")
+    deny, first_until = decision("Deny")
     rejected = int(read(app, "rejected "))
-    press("Read denied. No grant.", ["Ask again"], "Ask again")
+    retry = press("Read denied. No grant.", ["Ask again"], "Ask again")
+    require(deny <= rejected < first_until and rejected <= retry, "late rejection")
     send(peer, "verify-idle")
     idle = int(read(peer, "idle "))
-    allow = press(ask, ["Deny", "Allow read"], "Allow read")
+    allow, until = decision("Allow read")
     approval = int(read(app, "approved "))
     begin = int(read(app, "begin "))
     req = request(peer)
-    require(deny <= rejected <= idle <= allow <= approval <= begin <= req[0], "contact before approval")
+    require(retry <= idle <= allow <= approval <= begin <= req[0], "contact before approval")
     stop = press("Grant active. Reading profile.", ["Cancel read"], "Cancel read")
     suspend = int(read(app, "suspend "))
     cancel = int(read(app, "cancel "))
     close = closed(peer, req)
-    require(req[1] <= stop <= suspend <= cancel <= close < begin + 5_000_000, "late cancel")
+    require(req[1] <= stop <= suspend <= cancel <= close < min(begin + 5_000_000, until), "late cancel")
     require(read(app, f"client Cancel source=ws://{addr}/ ") == "accepted/drop/invalid=(0, 0, 0) revision=0->0",
             "late result")
     joined = int(read(app, "joined "))

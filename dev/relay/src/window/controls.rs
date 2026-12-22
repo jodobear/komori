@@ -57,10 +57,13 @@ pub(super) fn run() {
         let host = Rc::new(RefCell::new(Sessions::with_clock(now)));
         let port = open(&host, "disconnect-a");
         let grant = loop {
+            let before = now().as_micros();
             let pending = prompt(&host, &port, A, 20);
+            let after = now().as_micros();
             {
                 let mut owner = host.borrow_mut();
                 let (build, scope) = owner.inspect(&pending).unwrap();
+                println!("scope {before} {after} {}", scope.until().as_micros());
                 let fields = [
                     ("Build", build.identifier()),
                     ("Publisher", build.publisher()),

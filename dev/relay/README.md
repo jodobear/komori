@@ -63,7 +63,9 @@ The supervisor verifies window ownership and focus before sending input.
   manifest, expected author and loopback source. Check the grant status,
   button names, window and control rectangles, and the first and last
   character of each label. Sample the listener after denial and before
-  approval. Require one matching request, cancellation, unchanged SDK
+  approval. Compare the inspected expiry with the clock interval around
+  each prompt. Require a 20-second scope and CLOSE before either the read
+  or grant expires. Require one matching request, cancellation, unchanged SDK
   revision, driver exit and cleanup. This checks accessible text and
   geometry on virtual KWin. It cannot establish paint or physical input.
 - Expire A's one-second grant while GTK repeatedly verifies B's signed
