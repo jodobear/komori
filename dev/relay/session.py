@@ -131,12 +131,16 @@ def check(rows, first, last, replies, signals=()):
         i = cancels[-1]
         require(actions[i-1:i+3] == [reason, "cancel", "disconnect-a", "stopped"], reason)
     if case == "interrupt":
+        clients = [row for row in rows if row.startswith("client ")]
+        require(clients == [f"client Cancel source=ws://{a}/ accepted/drop/invalid=(0, 0, 0) revision=0->0"],
+                "wrong cancelled read")
         sent, again, acknowledged, exited_at = signals
         require(actions == ["begin", "interrupt", "cancel", "disconnect-a", "stopped",
-                            "repeat", "stopped", "discarded", "joined", "empty"], "repeat stop order")
+                            "repeat", "stopped", "discarded", "draining", "joined", "empty"], "repeat stop order")
         require(first[0] <= sent <= one(times, "interrupt") <= cancel and
                 first[1] <= again <= one(times, "repeat") <= one(times, "discarded")
-                <= acknowledged <= one(times, "joined") <= one(times, "empty") <= exited_at,
+                <= acknowledged <= one(times, "draining") <= one(times, "joined")
+                <= one(times, "empty") <= exited_at,
                 "repeat outside drain")
         require(exited_at < min(sent + 4_000_000, starts[0] + 5_000_000), "extended shutdown")
     require(one(times, "disconnect-a") >= int(times[cancels[-1]][1]), "early disconnect")
@@ -283,6 +287,8 @@ if case == "interrupt":
     print("interrupt observations", *interrupts)
     for changed, signals, expected in [
         ([r for r in rows if not r.startswith("repeat ")], interrupts, "repeat stop order"),
+        ([r.replace("revision=0->0", "revision=0->1") for r in rows], interrupts, "wrong cancelled read"),
+        ([r for r in rows if not r.startswith("draining ")], interrupts, "repeat stop order"),
         (rows, [sent, last[1] - 1, acknowledged, exited_at], "repeat outside drain"),
         (rows, [sent, again, acknowledged, sent + 4_000_000], "extended shutdown"),
     ]:

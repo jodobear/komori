@@ -151,6 +151,9 @@ fn start(
         // Dropping a subscription queues a best-effort CLOSE. Keep the
         // transport alive until the independent peer actually observes it.
         input("drain").await;
+        if std::env::var("CASE").as_deref() == Ok("interrupt") {
+            mark("draining");
+        }
         assert!(pool.shutdown());
         driver.await.unwrap().unwrap();
         result
