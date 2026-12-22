@@ -243,14 +243,16 @@ class BindingTest(unittest.TestCase):
             ("refusal", "retry", 19, "admitted 2"),
             ("2", "retire", 16, "disconnect 2"),
         ]:
-            trace.append(f"KFILES {number} " + ("[]" if number == "idle" else "[1, 2]"))
+            trace.append(f"KFILES {number} " + ("[]" if number == "idle" else "[(1, 1), (1, 16), (2, 1), (2, 16)]"))
             trace.append("KSESSION key " + key)
             for k, edge in [(29, 1), (code, 1), (code, 0), (29, 0)]:
                 trace.append(f"wl_keyboard#26.key(12, 17, {k}, {edge})")
             trace.append("KSESSION " + effect)
         log = "\n".join(trace)
         demo.check_keyboard(log)
-        for bad in [log + "\norg_kde_kwin_fake_input", log.replace("[1, 2]", "[1]", 1),
+        for bad in [log + "\norg_kde_kwin_fake_input", log.replace(", (2, 16)", "", 1),
+                    log.replace("(1, 16)", "(1, 16), (1, 1), (1, 16)", 1),
+                    log.replace("(2, 16)", "(2, 16), (2, 1), (2, 16)", 1),
                     log.replace("KFILES idle []", "KFILES idle [1, 2]"),
                     *("\n".join(trace[:i] + trace[i+1:]) for i in range(len(trace)))]:
             with self.assertRaises(ValueError):

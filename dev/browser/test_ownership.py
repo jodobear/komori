@@ -14,13 +14,17 @@ class OwnerTest(unittest.TestCase):
                           display="koodu-test", network=[[1, "lo"]], engine=[2, 54, 3, True, False, False],
                           focus=[[[11, True]]] * (4 + 2 * captures), gtk_samples=[[11, 10, 3]] * captures,
                           web_samples=[], port_times=[], hits=[], control=12345, accepted=[12345],
-                          timeline=dict(close=1, stop=10), action="quit", stops=["stop quit"] * 2,
+                          timeline=dict(close=1, shortcut=4, retired=7, stop=10), action="quit", stops=["stop quit"] * 2,
                           status=0, children=0, pending_disconnected=False)
             trial.check(case, record)
             for change in (
                 dict(renderer=15), dict(hits=[["/start", None]]), dict(web_samples=[[15, 10, 3]]),
                 dict(focus=record["focus"][:-1]), dict(stops=["stop quit"]), dict(children=1),
-                dict(pending_disconnected=True), dict(timeline=dict(close=11, stop=10)),
+                dict(pending_disconnected=True), dict(timeline=dict(close=1, stop=10)),
+                dict(timeline=dict(record["timeline"], close=11)),
+                dict(timeline=dict(record["timeline"], stop=3)),
+                dict(timeline=dict(record["timeline"], stop=7)),
+                dict(timeline=dict(record["timeline"], shortcut=7)),
                 dict(timeline=dict(close=1, stop=10, pending=2, disconnect=15)),
                 dict(owner=dict(record["owner"], exited=5_000_000_002)),
                 dict(owner=dict(record["owner"], reaped=[[14, 143]])),

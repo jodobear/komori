@@ -361,6 +361,8 @@ def check(case, record):
             raise ValueError("unexpected TCP contact or missing positive control")
         if case not in binding.INTERRUPTED:
             fields.add("close")
+        if case in binding.WORKSPACE:
+            fields.update(("shortcut", "retired"))
         demo.resources(record, "renderer", "web_samples")
     if (
         set(timeline) != fields
@@ -369,6 +371,11 @@ def check(case, record):
         or (not before_preview and not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"])
     ):
         raise ValueError("work did not span first stop")
+    if case in binding.WORKSPACE:
+        ready = timeline["retired"]
+        if not (timeline["close"] < timeline["shortcut"] < ready < timeline["stop"]
+                and (before_preview or timeline["shortcut"] < timeline["pending"] < ready)):
+            raise ValueError("shutdown outside workspace retirement order")
     if case == "bind-overdue" and not (0 < timeline["frozen"] <= timeline["expired"] - 500_000_000
                                         and timeline["expired"] <= timeline["resumed"] < timeline["pending"]):
         raise ValueError("deadline outside renderer stop")

@@ -176,7 +176,7 @@ def check_keyboard(log, case="author-workspace"):
     expected, edges = [], []
     effects = {"KSESSION " + effect for _, _, _, effect in steps}
     for stage, action, key, effect in steps:
-        files = [] if stage == "idle" else [1, 2]
+        files = [] if stage == "idle" else [(1, 1), (1, 16), (2, 1), (2, 16)]
         expected.extend([f"KFILES {stage} {files}", f"KSESSION key {action}", key, "KSESSION " + effect])
         edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
     actual, events = [], []

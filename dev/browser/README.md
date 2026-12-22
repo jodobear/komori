@@ -330,16 +330,18 @@ The five-second cleanup budget starts at Close. In an earlier run the owner
 stopped after DOM removal but before WebKit released the child wrapper.
 
 The observer checks GTK key events, window focus, file access, captures and
-native session order. File watches see access to the two private paths without
-identifying a reader PID. The supervisor writes replacements without reading
-those paths. The [shared reader](../../desktop/src/pair.rs) applies the same
+native session order. File watches pair access with a read-only close on
+each private path. They cannot identify the reader or count individual reads
+on one descriptor. The supervisor writes replacements without reading those
+paths. Replay checks that the supervisor sent Ctrl+Q and confirmed retirement
+before its first stop request. The [shared reader](../../desktop/src/pair.rs) applies the same
 limits as the installed inspector, which still runs no HTML.
 
 ## Offline author trial
 
 Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
 toolchains and private setup. Start with a rejected reload and recovery in
-one window. The second command runs and replays all eleven cases.
+one window. The second command runs and replays all fourteen cases.
 
 ```sh
 python3 -B dev/browser/trial.py author-retry --replay
@@ -355,7 +357,7 @@ read observer leaves the installation gate and frame counts intact.
 | Case | Expected result |
 |---|---|
 | author-parser | Keep the original module in place through Kehto preparation. Require one read while interactive before DOMContentLoaded in each generation. Check the loaded document again after handoff. |
-| author-idle, author-inspect, author-first | Close before Open, after inspection or after the first preview. Require the matching read count, binding state and cleanup for each case. |
+| author-idle, author-inspect, author-first | Close before Open, after inspection or after the first preview. Check ordered file accesses, binding state and cleanup for each case. |
 | author-workspace | [Inspect before Preview](#integrated-author-window), reject changes before launch and on reload, then retry and close through GTK keyboard shortcuts. |
 | author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
 | author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |
@@ -418,7 +420,7 @@ prompt again. The parent discards the retired sibling callback and records
 a fresh local delivery. This checks document recovery in the surviving
 renderer. It does not start a replacement renderer or deliver an SDK result.
 
-All author cases direct a blocked fetch to a separate loopback listener.
+Author cases that launch a document direct a blocked fetch to a separate loopback listener.
 Require the CSP event when checking installation. The listener counts TCP
 accepts independently of HTTP. Only the supervisor's positive control after
 client cleanup may connect. This covers one destination inside the namespace.

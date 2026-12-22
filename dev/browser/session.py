@@ -169,9 +169,11 @@ if workspace:
     libc = ctypes.CDLL(None)
     watch = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
     require(watch >= 0, "workspace watch")
-    # IN_ACCESS only. The supervisor writes but never reads the staged paths.
+    # IN_CLOSE_NOWRITE separates successive opens even when Linux would
+    # merge adjacent IN_ACCESS events. Supervisor replacements only write.
+    access, closed = 1, 16
     for i, path in enumerate((manifest, html), 1):
-        require(libc.inotify_add_watch(watch, bytes(path), 1) == i, "workspace input watch")
+        require(libc.inotify_add_watch(watch, bytes(path), access | closed) == i, "workspace input watch")
 
     def reads():
         if not select.select([watch], [], [], 0)[0]:
@@ -232,18 +234,21 @@ if Path("demo").is_file():
             fd = os.pidfd_open(pid)
         if workspace:
             accessed = reads()
-            require(accessed == ([] if number == "idle" else [(1, 1, 0, 0), (2, 1, 0, 0)]),
-                    ("wrong workspace reads", number, accessed))
+            files = [] if number == "idle" else [1, 2]
+            expected = [(i, event, 0, 0) for i in files for event in (access, closed)]
+            require(accessed == expected, ("wrong workspace reads", number, accessed))
             if number in ("idle", "inspect", "blocked"):
                 require(not hits, "navigation before Preview")
-            print("KFILES", number, [event[0] for event in accessed], file=sys.stderr, flush=True)
+            print("KFILES", number, [(i, mask) for i, mask, _, _ in accessed], file=sys.stderr, flush=True)
             if case == "author-workspace" and number in ("inspect", "1"):
                 html.write_bytes(changed)
             elif number in ("blocked", "refusal"):
                 html.write_bytes(original)
             verify(client)
             print("KSESSION key", action, file=sys.stderr, flush=True)
-            press({"retry": "reload", "retire": "quit"}.get(action, action))
+            sent = press({"retry": "reload", "retire": "quit"}.get(action, action))
+            if action == "retire":
+                timeline["shortcut"] = sent
         else:
             write(action)
     os.close(client_fd)
@@ -314,6 +319,9 @@ if bound:
             helper = parent_of(peer)
             require(Path(f"/proc/{helper}/comm").read_text().strip() == "bwrap", "unexpected sibling parent")
             ownership.update(sibling=peer, sibling_parent=helper)
+if workspace:
+    # The GTK reply and, for a live preview, both removal reports preceded this sample.
+    timeline["retired"] = time.monotonic_ns()
 action = mode if mode in ("death", "close", "interrupt") else "quit"
 verify(client)
 stops = []
