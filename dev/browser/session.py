@@ -46,6 +46,7 @@ else:
 hits, port_times = [], []
 timeline = {}
 barrier = threading.Event()
+armed = threading.Event()
 pending = threading.Event()
 disconnected = threading.Event()
 connections = []
@@ -65,6 +66,10 @@ class Witness(http.server.BaseHTTPRequestHandler):
             require(case == "author-death" and select.select([fd, peer_fd], [], [], 0)[0] == [fd],
                     "replacement requires original exit and live sibling")
             print("KFAULT original exited", file=sys.stderr, flush=True)
+        if self.path == "/overdue":
+            require(case == "bind-overdue", "unexpected deadline")
+            armed.set()
+            require(barrier.wait(5), "no host deadline")
         if self.path == "/barrier":
             if not barrier.wait(6):
                 raise ValueError("unreleased load barrier")
@@ -184,6 +189,27 @@ if Path("demo").is_file():
             fd = os.pidfd_open(pid)
         write(action)
     os.close(client_fd)
+if case == "bind-overdue":
+    require(armed.wait(10), "peers not armed")
+    verify(client)
+    pid = renderer()
+    fd = os.pidfd_open(pid)
+    stat = Path(f"/proc/{pid}/status")
+    signal.pidfd_send_signal(fd, signal.SIGSTOP)
+    limit = time.monotonic() + 2
+    while "State:\tT" not in stat.read_text():
+        require(time.monotonic() < limit, "renderer still running")
+        time.sleep(.01)
+    timeline["frozen"] = time.monotonic_ns()
+    write("armed")
+    require(read() == "overdue", "missing Rust deadline")
+    timeline["expired"] = time.monotonic_ns()
+    require("State:\tT" in stat.read_text(), "resumed before deadline")
+    verify(client)
+    timeline["resumed"] = time.monotonic_ns()
+    signal.pidfd_send_signal(fd, signal.SIGCONT)
+    barrier.set()
+
 require(pending.wait(18), ("pending request absent", hits))
 verify(client)
 title = read()
@@ -193,6 +219,8 @@ if paired:
     peer = renderer(exclude=pid)
     peer_fd = os.pidfd_open(peer)
     require(not select.select([fd, peer_fd], [], [], 0)[0], "renderer exited before fault")
+elif case == "bind-overdue":
+    require(renderer() == pid and not select.select([fd], [], [], 0)[0], "replaced renderer")
 else:
     pid = renderer()
     fd = os.pidfd_open(pid)
