@@ -17,7 +17,7 @@ python3 -B dev/browser/trial.py valid --disable-observer
 ```
 
 Add `--replay` to any enabled case or group to rebuild and check each receipt
-immediately. Separate selections cover 13 original, 22 containment, 21 binding
+immediately. Separate selections cover 13 original, 22 containment, 22 binding
 and ten [author trials](#offline-author-trial). A skipped group leaves that evidence open.
 
 The last command must fail with `first script or execution witness missing or unexpected`.
@@ -190,6 +190,7 @@ uses the parent's title. No extra diagnostic message from the bound child.
 | duplicate, held-duplicate | Synthetic peers send a second hello after acceptance or while the first port is held. Invalidate and close both ports |
 | stale, reload, sibling | Close pending or bound ports before replacement. Discard a delayed bind and an old local completion. Accept the fresh completion. A sibling can finish binding after replacement |
 | progress | Keep a synthetic sibling bound during replacement. Reject the old local completion. Require a round trip over the sibling port after replacement, then one local delivery across two attempts after the replacement closes |
+| overdue | Hold local work for three synthetic peers across a Rust deadline. Require explicit host retirement, three distinct discarded callbacks and one fresh sibling delivery |
 | death, suspend | Keep a bound frame and the parent's HTTP request live. Require real renderer termination or two stop acknowledgements while the renderer remains stopped |
 | child-hello, child-load, child-port, child-release | Disposable peer with a persistent child. Observe an extra native window and immediate revocation at the named check. Require fresh local delivery. Retry the held callback after replacement |
 | clean-release | Release twice with no child while still bound. Require one delivery and one refusal |
@@ -210,6 +211,19 @@ normally. The suspension case arms a 500 ms Rust timer after the confirmed
 stop. Wait for expiry before crediting shutdown. The five-second shutdown
 budget spans both stop requests, client exit and helper collection. These
 are test parameters. The experiment resumes the renderer after both requests.
+
+For `bind-overdue`, the peers announce their test roles over transferred
+ports. One closes its end, one goes silent and one schedules a late reply.
+A fourth stays responsive. The supervisor stops the renderer, observes the
+stopped process, then arms a 500 ms Rust timer. Only after expiry and a
+second stopped-process check does it resume the renderer and release the
+local response. The parent retires the first three ports and frames, drops
+each held completion and checks another round trip on the fourth port.
+
+The deadline runs outside the renderer. JavaScript cleanup runs after
+resume. Role announcements do not prove remote closure or its timing.
+The delayed frame is removed before its scheduled reply. These are local
+test messages and callbacks. No domain, heartbeat or grant is involved.
 
 ## Staged module
 

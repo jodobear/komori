@@ -81,7 +81,8 @@ function current(slot, phase, ports = []) {
 }
 
 function deliver(slot) {
-    events.push(current(slot, 'release') && slot.port ? 'fresh-delivery' : 'late-discard');
+    if (current(slot, 'release') && slot.port) events.push('fresh-delivery');
+    else events.push(scenario === 'bind-overdue' ? 'late-discard-' + slot.id : 'late-discard');
 }
 
 function defer(slot) {
@@ -107,7 +108,7 @@ function bind(slot) {
     labels.set(slot.port, 'close-' + slot.id);
     slot.port.onmessage = event => {
         if (!current(slot, 'port', event.ports)) return;
-        if (scenario === 'bind-overdue' && !event.ports.length && slot.waiting === event.data) {
+        if (scenario === 'bind-overdue' && slot.waiting && !event.ports.length && slot.waiting === event.data) {
             events.push(event.data);
             slot.waiting = null;
             return;

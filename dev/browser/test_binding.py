@@ -64,7 +64,7 @@ TRIALS = {
     "bind-overdue": (
         "policy open-1 bind-1 open-2 bind-2 open-3 bind-3 open-4 bind-4 closing silent scheduled responsive "
         "overdue invalidate-1 close-1 remove-1 invalidate-2 close-2 remove-2 invalidate-3 close-3 remove-3 "
-        "late-discard late-discard late-discard hold-envelope fresh-delivery already-released "
+        "late-discard-1 late-discard-2 late-discard-3 hold-envelope fresh-delivery already-released "
         "invalidate-4 close-4 remove-4",
         HOST + FIRST + ONE + SECOND[:2] + CHILD + ONE + ["KFRAME window 7 14 0"] + ONE
         + RELEASE + SECOND[2:] + CHILD_END + ["KFRAME release 7 14 0"] + END),

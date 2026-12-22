@@ -33,7 +33,7 @@ _TRIALS = {
                     + ["open-3", "bind-3", "open-4", "bind-4", "closing", "silent",
                        "scheduled", "responsive", "overdue"]
                     + _RETIRE + _FINISH + ["invalidate-3", "close-3", "remove-3"]
-                    + ["late-discard"] * 3
+                    + ["late-discard-1", "late-discard-2", "late-discard-3"]
                     + ["hold-envelope", "fresh-delivery", "already-released",
                        "invalidate-4", "close-4", "remove-4"],
     "bind-held-duplicate": _OPEN + ["hold", "duplicate", "invalidate-1", "reject-close",
