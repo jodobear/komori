@@ -222,8 +222,8 @@ each held completion and checks another round trip on the fourth port.
 
 The deadline runs outside the renderer. JavaScript cleanup runs after
 resume. Role announcements do not prove remote closure or its timing.
-The delayed frame is removed before its scheduled reply. These are local
-test messages and callbacks. No domain, heartbeat or grant is involved.
+The trial checks local callback rejection. It does not time the scheduled
+reply. These local test messages grant no authority. No heartbeat is involved.
 
 ## Staged module
 

@@ -472,7 +472,7 @@ def challenge_overdue(record):
                 raise
         else:
             raise AssertionError("accepted invalid deadline")
-    print("Rejected short deadline, early resume and late retirement")
+    print("Rejected short deadline, early resume and resume at pending request")
 
 
 def challenge(record):
