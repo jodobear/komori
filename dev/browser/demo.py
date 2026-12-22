@@ -41,7 +41,7 @@ def build(root):
 
 def capture_count(case):
     if case == "author-workspace":
-        return 5
+        return 6
     return 3 if case in binding.RETRIES else 2
 
 
@@ -49,7 +49,7 @@ def resources(record, process="client", field="gtk_samples"):
     samples = record.get(field)
     count = capture_count(record.get("case"))
     if record.get("case") == "author-workspace" and field == "web_samples":
-        count -= 2  # no preview in the first two captures
+        count -= 3  # inspection and pre-launch refusal have no preview
     if not isinstance(samples, list) or len(samples) != count:
         raise ValueError("wrong number of process samples")
     for row in samples:
@@ -97,8 +97,8 @@ def verify(directory, keep, case):
     ]
     log = (directory / "log").read_text()
     if case == "author-workspace":
-        expected_frames[:0] = [("idle", []), ("inspect", [])]
-        paints[:0] = [("idle", False), ("inspect", False)]
+        expected_frames[:0] = [("idle", []), ("inspect", []), ("blocked", [])]
+        paints[:0] = [("idle", False), ("inspect", False), ("blocked", False)]
         check_keyboard(log)
     check_paint(log.splitlines(), paints)
     if len(frames) != 2 * len(expected_frames):
@@ -111,7 +111,7 @@ def verify(directory, keep, case):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
-        if generation in ("idle", "inspect"):
+        if generation in ("idle", "inspect", "blocked"):
             check_inspection(text, generation)
             continue
         check_labels(text, generation, second)
@@ -151,7 +151,7 @@ def check_labels(text, index, second):
 
 def check_keyboard(log):
     expected = []
-    for key in (24, 28, 19, 19, 16):
+    for key in (24, 28, 28, 19, 19, 16):
         expected.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
     events = re.findall(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)", log)
     if [(int(k), int(v)) for k, v in events] != expected or "org_kde_kwin_fake_input" in log:
@@ -162,7 +162,11 @@ def check_inspection(text, stage):
     required = ["Open", "Preview", "No bound document", "No grant"]
     forbidden = ["Conformant napplet fixture", "Frame 1 bound", "Host navigation blocked"]
     identity = ["Verified fixture", "SHA-256", "Publisher", "napplet-web", "4163"]
-    if stage == "idle":
+    if stage == "blocked":
+        required.extend(["Preview refused", "HTML differs from the signed hash", "No code ran",
+                         "Restore the signed HTML"])
+        forbidden.extend(identity)
+    elif stage == "idle":
         required.append("Open staged build")
         forbidden.extend(identity)
     else:

@@ -737,6 +737,15 @@ impl SimpleComponent for Demo {
             button { padding: 7px 18px; font-weight: bold; }
         ",
         );
+        if workspace::active() {
+            relm4::set_global_css("
+                .bar button { background: #ecf9f6; color: #143b3e; border: 1px solid #ecf9f6; }
+                .bar button:disabled { background: #354d60; color: #cbdce5; border-color: #50697b; opacity: 1; }
+                .bar button:hover:enabled { background: #a2f3db; }
+                .bar button:focus-visible { outline: 2px solid #53dabb; outline-offset: 3px; }
+                .refusal { color: #9f361a; }
+            ");
+        }
         let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         bar.add_css_class("bar");
@@ -959,7 +968,29 @@ impl SimpleComponent for Demo {
             Action::Preview => {
                 let session = self.sessions.as_mut().expect("workspace");
                 assert!(session.admitted.is_none() && session.host.is_empty());
-                session.admitted = Some(workspace::verify().expect("same signed build"));
+                let preview = self.preview.as_ref().unwrap();
+                let build = match workspace::verify() {
+                    Ok(build) => build,
+                    Err(reason) => {
+                        assert_eq!(reason, Refusal::Bytes);
+                        self.name.set_label("Preview refused");
+                        self.status.set_label("No code ran");
+                        self.status.add_css_class("refusal");
+                        self.identity.set_label(&reason.to_string());
+                        self.publisher
+                            .set_label("No bound document    ·    No grant");
+                        self.history
+                            .set_label("Restore the signed HTML, then retry Preview.");
+                        preview.set_sensitive(true);
+                        eprintln!("KSESSION preview refused");
+                        self.snapshot(view, false, "/tmp/blocked.png", "[]".into());
+                        return;
+                    }
+                };
+                self.status.remove_css_class("refusal");
+                identify(&self.name, &self.identity, &self.publisher, &build);
+                self.history.set_label("");
+                session.admitted = Some(build);
                 self.status.set_label("Starting preview");
                 eprintln!("KSESSION admitted 1");
                 view.start(false);
@@ -1000,6 +1031,7 @@ impl SimpleComponent for Demo {
                                 Err(komori::Error::Revoked)
                             ));
                             self.name.set_label("Reload refused");
+                            self.status.add_css_class("refusal");
                             self.identity.set_label(&reason.to_string());
                             self.publisher
                                 .set_label("No bound document    ·    No grant");
@@ -1013,6 +1045,7 @@ impl SimpleComponent for Demo {
                     session.admitted = Some(build);
                     eprintln!("KSESSION admitted 2");
                     if self.refused {
+                        self.status.remove_css_class("refusal");
                         self.refused = false;
                         self.reload.set_label("Reload");
                         view.evaluate(c"globalThis.retryFixture()");

@@ -191,7 +191,8 @@ if Path("demo").is_file():
         actions.insert(1, ("refusal", "retry"))
     if workspace:
         press = keyboard(owner)
-        actions = [("idle", "open"), ("inspect", "preview"), ("1", "reload"),
+        actions = [("idle", "open"), ("inspect", "preview"), ("blocked", "preview"),
+                   ("1", "reload"),
                    ("refusal", "retry"), ("2", "retire")]
     for number, action in actions:
         ready, _, _ = select.select([client_fd, p.stdout], [], [])
@@ -200,7 +201,7 @@ if Path("demo").is_file():
         require(line.startswith("title "), "missing demo frame")
         verify(client)
         samples.append(sample(client))
-        if case.startswith("author-") and number not in ("idle", "inspect"):
+        if case.startswith("author-") and number not in ("idle", "inspect", "blocked"):
             web_samples.append(sample(renderer()))
         print("STATE", line[6:])
         path = f"/tmp/demo-{number}.png" if number.isdigit() else f"/tmp/{number}.png"
@@ -218,10 +219,13 @@ if Path("demo").is_file():
             accessed = reads()
             require(accessed == ([] if number == "idle" else [(1, 1, 0, 0), (2, 1, 0, 0)]),
                     ("wrong workspace reads", number, accessed))
-            if number in ("idle", "inspect"):
+            if number in ("idle", "inspect", "blocked"):
                 require(not hits, "navigation before Preview")
-            if number in ("1", "refusal"):
-                html.write_bytes(changed if number == "1" else original)
+            print("KFILES", number, [event[0] for event in accessed], file=sys.stderr, flush=True)
+            if number in ("inspect", "1"):
+                html.write_bytes(changed)
+            elif number in ("blocked", "refusal"):
+                html.write_bytes(original)
             print("KSESSION key", action, file=sys.stderr, flush=True)
             press({"retry": "reload", "retire": "quit"}.get(action, action))
         else:

@@ -207,7 +207,8 @@ def sessions(case, lines):
     if case == "author-suspend":
         expected.append("release")
     if case == "author-workspace":
-        expected = ["KSESSION key open", "KSESSION inspected", "KSESSION key preview"] + expected
+        expected = ["KSESSION key open", "KSESSION inspected", "KSESSION key preview",
+                    "KSESSION preview refused", "KSESSION key preview"] + expected
         expected.insert(expected.index("KSESSION disconnect 1"), "KSESSION key reload")
         expected.insert(expected.index("KSESSION admitted 2"), "KSESSION key retry")
         expected.insert(expected.index("KSESSION disconnect 2"), "KSESSION key retire")
