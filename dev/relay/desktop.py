@@ -29,4 +29,6 @@ for case, disabled in [
     lines = output.read_text().splitlines()
     if result.returncode or [line for line in lines if line.startswith("passed ")] != [expected]:
         raise ValueError(directory)
+    if case == "suspend" and lines.count("verified empty restart, idle listener and fresh profile") != 1:
+        raise ValueError("missing restart proof")
     print(expected, flush=True)

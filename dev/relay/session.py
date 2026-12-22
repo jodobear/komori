@@ -41,8 +41,10 @@ def send(p, command):
     if p == app:
         verify(app.pid)
     print(p.pid, "input", command, flush=True)
+    sent = time.monotonic_ns() // 1000
     p.stdin.write(command + "\n")
     p.stdin.flush()
+    return sent
 
 
 def request(peer):
@@ -160,12 +162,18 @@ if case == "expiry":
     peers.append(sibling)
 for p in peers:
     read(p, "listening ")
+
+
+def present(process):
+    read(process, "present ")
+    deadline = time.monotonic() + 4
+    while not verify(process.pid, waiting=True):
+        require(time.monotonic() < deadline, "window")
+        time.sleep(0.02)
+
+
 app = start("owner")
-read(app, "present ")
-deadline = time.monotonic() + 4
-while not verify(app.pid, waiting=True):
-    require(time.monotonic() < deadline, "window")
-    time.sleep(0.02)
+present(app)
 rows = []
 suspended = threading.Event()
 
@@ -206,6 +214,33 @@ last = req[1], closed(peer, req)
 reader.join(4)
 require(not reader.is_alive(), "owner did not exit")
 exited(app)
+if case == "suspend":
+    previous = app.pid
+    exited_at = time.monotonic_ns() // 1000
+    app = start("reopen")
+    require(app.pid != previous, "reused owner")
+    empty = int(read(app, "initial-empty "))
+    present(app)
+    send(app, "go")
+    refused = int(read(app, "rejected "))
+    send(peer, "verify-idle")
+    idle = int(read(peer, "idle "))
+    before = send(app, "approve")
+    approved, until = map(int, read(app, f"approved {a} ").split())
+    cleared = int(read(app, "profile-empty "))
+    fresh = request(peer)
+    require(exited_at <= empty <= refused <= idle <= before <= approved <= cleared <= fresh[0]
+            <= fresh[1] < until, "read before fresh approval or outside scope")
+    end = closed(peer, fresh)
+    summary = read(app, f"client Allow source=ws://{a}/ ")
+    require(summary == "accepted/drop/invalid=(1, 0, 0) revision=1->2", "wrong SDK result")
+    joined = int(read(app, "joined "))
+    require(end <= joined < until, "driver completion outside fresh scope")
+    require(read(app, "delivered ") == f"{a} {event}", "wrong fresh delivery")
+    detached = int(read(app, "disconnect-a "))
+    require(joined <= detached <= int(read(app, "empty ")), "restart cleanup")
+    exited(app)
+    print("verified empty restart, idle listener and fresh profile")
 for p in peers:
     send(p, "finished")
     exited(p)
