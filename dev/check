@@ -16,7 +16,7 @@ esac
 if (( $# )); then
   [[ $name =~ ^[[:alnum:]_:]+$ ]] || usage
 fi
-log=$(mktemp -d "${TMPDIR:-/tmp}/check.XXXXXXXX")
+log=$(mktemp -d "${KOODU_EVIDENCE_DIR:-${TMPDIR:-/tmp}}/check.XXXXXXXX")
 echo "Logs $log"
 run_step() {
   local file="$log/$1.log"
@@ -37,6 +37,7 @@ if (( $# )); then
   exit 0
 fi
 run_step diff git diff --check HEAD
+run_step agent-work python3 -B dev/test_agent_work.py
 run_step mutations python3 -B dev/mutate-host.py --self-test
 run_step format cargo +1.100.1 fmt --check
 run_step lint cargo +1.100.1 clippy --locked --all-targets -- -D warnings
