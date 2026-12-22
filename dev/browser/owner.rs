@@ -15,7 +15,7 @@ unsafe extern "C" {
     fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
 }
 
-fn helpers() -> io::Result<Vec<[i32; 2]>> {
+fn helpers(before_preview: bool) -> io::Result<Vec<[i32; 2]>> {
     let mut reaped: Vec<[i32; 2]> = Vec::new();
     loop {
         let mut raw = 0;
@@ -27,8 +27,10 @@ fn helpers() -> io::Result<Vec<[i32; 2]>> {
                 continue;
             }
             if err.raw_os_error() == Some(ECHILD) {
-                if reaped.is_empty() {
-                    return Err(io::Error::other("no adopted helpers"));
+                if reaped.is_empty() != before_preview {
+                    return Err(io::Error::other(
+                        "unexpected helper count for shutdown phase",
+                    ));
                 }
                 return Ok(reaped);
             }
@@ -107,8 +109,11 @@ fn main() -> io::Result<()> {
         thread::sleep(deadline.saturating_duration_since(Instant::now()));
         println!("overdue");
     }
-    let quit = match command()?.as_str() {
+    let shutdown = command()?;
+    let before_preview = shutdown == "stop-empty\n";
+    let quit = match shutdown.as_str() {
         "stop\n" => true,
+        "stop-empty\n" if workspace => true,
         "loss\n" => false,
         "deadline\n" => {
             let deadline = Instant::now() + Duration::from_millis(500);
@@ -131,7 +136,7 @@ fn main() -> io::Result<()> {
             writeln!(input, "quit")?;
         }
         let status = probe.wait()?;
-        let reaped = helpers()?;
+        let reaped = helpers(before_preview)?;
         copy.join().expect("probe output thread")?;
         if !status.success() {
             return Err(io::Error::other(format!("probe {status}")));

@@ -10,7 +10,7 @@ class OwnerTest(unittest.TestCase):
     def test_no_preview(self):
         for case, captures in (("author-idle", 1), ("author-inspect", 2)):
             record = dict(case=case, client=11, kwin=4, renderer=None, adopted=[],
-                          owner=dict(pid=10, reaped=[[14, 0]], exited=25),
+                          owner=dict(pid=10, reaped=[], exited=25),
                           display="koodu-test", network=[[1, "lo"]], engine=[2, 54, 3, True, False, False],
                           focus=[[[11, True]]] * (4 + 2 * captures), gtk_samples=[[11, 10, 3]] * captures,
                           web_samples=[], port_times=[], hits=[], control=12345, accepted=[12345],
@@ -24,6 +24,7 @@ class OwnerTest(unittest.TestCase):
                 dict(timeline=dict(close=1, stop=10, pending=2, disconnect=15)),
                 dict(owner=dict(record["owner"], exited=5_000_000_002)),
                 dict(owner=dict(record["owner"], reaped=[[14, 143]])),
+                dict(owner=dict(record["owner"], reaped=[[14, 0]])),
                 dict(owner=dict(record["owner"], parent=14, helper="bwrap")),
             ):
                 with self.subTest(change=change), self.assertRaises(ValueError):

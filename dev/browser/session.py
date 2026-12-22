@@ -346,7 +346,7 @@ else:
             if attempt:
                 write("again")
             elif mode != "suspend":
-                write("stop")
+                write("stop-empty" if before_preview else "stop")
         elif action == "interrupt":
             p.send_signal(signal.SIGINT)
         else:

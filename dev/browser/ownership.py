@@ -61,8 +61,8 @@ def check(case, record):
                 or {peer, helper} & (seen | {parent})):
             raise ValueError("ambiguous sibling")
         seen.add(peer)
-    if type(owner["reaped"]) is not list or not owner["reaped"]:
-        raise ValueError("missing helper exits")
+    if type(owner["reaped"]) is not list or (owner["reaped"] == []) != before_preview:
+        raise ValueError("unexpected helper count for shutdown phase")
     for child, status in owner["reaped"]:
         expected = 143 if case in ("bind-death", "author-death") and child == parent else 0
         if (type(child) is not int or child <= 1 or child in seen or type(status) is not int
