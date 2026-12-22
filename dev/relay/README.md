@@ -94,7 +94,17 @@ The supervisor verifies window ownership and focus before sending input.
   connections before approving a new one. Check the new grant has no
   profile. Require a new connection, one verified result, matching CLOSE,
   driver exit and delivery before the owner releases its final document.
-  This checks a clean restart. It does not cover recovery after a crash.
+- In a separate loss case, first retain a verified profile. After the peer
+  observes a second REQ, send SIGKILL through a PID file descriptor for
+  the disposable GTK child. Require that exact exit signal, no further
+  owner output, an interrupted WebSocket without a close handshake and
+  TCP EOF before either deadline. Keep the listener open. Repeat the same
+  empty restart, rejection, fresh approval, read and cleanup checks.
+
+The loss case observes process exit and socket teardown. The killed owner
+cannot report cancellation, send CLOSE or join its driver. The new owner
+must do its own cleanup. This does not test persistent stores, desktop
+session restoration or automatic relaunch.
 
 Immediate pool shutdown raced the queued NIP-01 CLOSE in the first trial.
 The SDK attempts CLOSE on drop without waiting for a flush. The supervisor
@@ -103,4 +113,4 @@ barrier belongs to the lab. Real relays need not acknowledge cancellation.
 
 This trusted test owner has no web input. It exercises a verification burst
 across expiry. It cannot date expiry inside one verification or establish
-production controls, physical input, OS sleep or crash recovery.
+production controls, physical input, OS sleep or system recovery.
