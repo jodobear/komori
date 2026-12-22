@@ -16,6 +16,16 @@ async fn choose(panel: &gtk::Box, names: &[&str]) -> usize {
         row.append(&button);
     }
     panel.append(&row);
+    // A tree walk during replacement can visit an already removed button.
+    // Let GTK finish one layout before the supervisor reads the new row.
+    let first = std::cell::Cell::new(true);
+    panel.add_tick_callback(move |_, _| {
+        if first.take() {
+            return glib::ControlFlow::Continue;
+        }
+        mark("ready");
+        glib::ControlFlow::Break
+    });
     let choice = rx.await.unwrap();
     panel.remove(&row);
     choice

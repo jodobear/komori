@@ -104,6 +104,7 @@ def run(app, peer, read, send, request, closed, author, addr):
     ask = "No grant. Allow a kind-0 read for up to 20 seconds?"
 
     def press(status, buttons, name):
+        int(read(app, "ready "))
         end = time.monotonic() + 3
         while True:
             nodes = tree(app)
