@@ -56,10 +56,12 @@ def request(peer):
     return accepted, at, frame[1]
 
 
-def closed(peer, req):
+def closed(peer, req, before_drain=None):
     at = int(read(peer, "wire "))
     frame = json.loads(read(peer, "peer observed "))
     require(frame == ["CLOSE", req[2]] and at >= req[1], frame)
+    if before_drain:
+        before_drain()
     send(app, "drain")
     require(read(peer, "peer observed TCP EOF") == "", "extra traffic")
     return at
@@ -77,7 +79,7 @@ def one(rows, key):
     return matches[0]
 
 
-def check(rows, first, last, replies):
+def check(rows, first, last, replies, signals=()):
     grants = [r.split() for r in rows if r.startswith("approved ")]
     expected = {"expiry": [b, a], "suspend": [a, a]}.get(case, [a])
     require([g[1] for g in grants] == expected, grants)
@@ -128,6 +130,19 @@ def check(rows, first, last, replies):
         reason = "close" if case == "suspend" else case
         i = cancels[-1]
         require(actions[i-1:i+3] == [reason, "cancel", "disconnect-a", "stopped"], reason)
+    if case == "interrupt":
+        clients = [row for row in rows if row.startswith("client ")]
+        require(clients == [f"client Cancel source=ws://{a}/ accepted/drop/invalid=(0, 0, 0) revision=0->0"],
+                "wrong cancelled read")
+        sent, again, acknowledged, exited_at = signals
+        require(actions == ["begin", "interrupt", "cancel", "disconnect-a", "stopped",
+                            "repeat", "stopped", "discarded", "draining", "joined", "empty"], "repeat stop order")
+        require(first[0] <= sent <= one(times, "interrupt") <= cancel and
+                first[1] <= again <= one(times, "repeat") <= one(times, "discarded")
+                <= acknowledged <= one(times, "draining") <= one(times, "joined")
+                <= one(times, "empty") <= exited_at,
+                "repeat outside drain")
+        require(exited_at < min(sent + 4_000_000, starts[0] + 5_000_000), "extended shutdown")
     require(one(times, "disconnect-a") >= int(times[cancels[-1]][1]), "early disconnect")
 
 
@@ -176,6 +191,20 @@ app = start("owner")
 present(app)
 rows = []
 suspended = threading.Event()
+discarded = threading.Event()
+interrupts = []
+
+
+def interrupt():
+    verify(app.pid)
+    interrupts.append(time.monotonic_ns() // 1000)
+    app.send_signal(signal.SIGINT)
+
+
+def repeat_stop():
+    interrupt()
+    require(discarded.wait(2), "missing repeat stop")
+    interrupts.append(time.monotonic_ns() // 1000)
 
 
 def collect():
@@ -184,6 +213,8 @@ def collect():
         rows.append(line.rstrip())
         if line.startswith("suspended "):
             suspended.set()
+        if line.startswith("discarded "):
+            discarded.set()
 
 
 reader = threading.Thread(target=collect)
@@ -208,12 +239,13 @@ if case == "suspend":
 elif case == "quit":
     send(app, "quit")
 elif case == "interrupt":
-    verify(app.pid)
-    app.send_signal(signal.SIGINT)
-last = req[1], closed(peer, req)
+    interrupt()
+last = req[1], closed(peer, req, repeat_stop if case == "interrupt" else None)
 reader.join(4)
 require(not reader.is_alive(), "owner did not exit")
 exited(app)
+if case == "interrupt":
+    interrupts.append(time.monotonic_ns() // 1000)
 if case == "suspend":
     previous = app.pid
     exited_at = time.monotonic_ns() // 1000
@@ -249,7 +281,24 @@ try:
 except ChildProcessError:
     pass
 print("KWin", owner, focus, "no children", flush=True)
-check(rows, first if case == "suspend" else last, last, replies)
+check(rows, first if case == "suspend" else last, last, replies, interrupts)
+if case == "interrupt":
+    sent, again, acknowledged, exited_at = interrupts
+    print("interrupt observations", *interrupts)
+    for changed, signals, expected in [
+        ([r for r in rows if not r.startswith("repeat ")], interrupts, "repeat stop order"),
+        ([r.replace("revision=0->0", "revision=0->1") for r in rows], interrupts, "wrong cancelled read"),
+        ([r for r in rows if not r.startswith("draining ")], interrupts, "repeat stop order"),
+        (rows, [sent, last[1] - 1, acknowledged, exited_at], "repeat outside drain"),
+        (rows, [sent, again, acknowledged, sent + 4_000_000], "extended shutdown"),
+    ]:
+        try:
+            check(changed, last, last, replies, signals)
+        except ValueError as error:
+            require(str(error) == expected, error)
+        else:
+            raise ValueError(("accepted bad stop", expected))
+    print("rejected missing, early and extended repeat stop")
 if case == "suspend":
     challenge(rows, first, last, replies)
 print("passed", case, int(disabled))
