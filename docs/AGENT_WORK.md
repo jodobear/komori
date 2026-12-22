@@ -17,7 +17,7 @@ dev/agent-work run check -- dev/check
 
 `run` creates a private Cargo target and scratch directory, runs the command,
 then removes both on success, failure, SIGINT, SIGTERM or SIGHUP. Command exit
-code survives. Command stdout and stderr go to a retained log. JSON on stdout
+code survives when teardown succeeds; cleanup errors remain failures. Command stdout and stderr go to a retained log. JSON on stdout
 names the retained evidence directory. Errors go to stderr; setup errors exit 2.
 The command's process group receives TERM then KILL at teardown. Do not launch
 detached services or run another writer in the same checkout.

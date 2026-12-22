@@ -199,6 +199,21 @@ class AgentWork(unittest.TestCase):
                         fn()
         self.assertEqual((run / "target/keep").read_text(), "fresh command output")
 
+    def test_check_evidence_survives_disposable_run(self):
+        check = self.repo / "dev/check"
+        shutil.copyfile(TOOL.with_name("check"), check)
+        fake_bin = self.root / "bin"
+        fake_bin.mkdir()
+        cargo = fake_bin / "cargo"
+        cargo.write_text("#!/bin/sh\nprintf 'test observed ... ok\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\\n'\n")
+        cargo.chmod(0o755)
+        self.env["PATH"] = str(fake_bin) + os.pathsep + self.env["PATH"]
+        result = self.call("run", "check", "--", "bash", str(check), "lib", "observed")
+        run = Path(json.loads(result.stdout)["evidence"]).parent
+        detail = next((run / "evidence").glob("check.*/focused.log"))
+        self.assertIn("1 passed", detail.read_text())
+        self.assertFalse((run / "tmp").exists())
+
     def test_seed_eviction_obeys_live_lock(self):
         run = self.new()
         base = run.parent.parent
