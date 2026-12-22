@@ -33,7 +33,7 @@ binary="$CARGO_TARGET_DIR/debug/koodu-relay-trial"
 sha256sum "$binary" Cargo.toml Cargo.lock src/*.rs check ../../Cargo.toml ../../Cargo.lock ../../src/*.rs ../admission/{valid.json,index.html} ../headless/signed-fixtures.json >"$tmp/inputs"
 git rev-parse HEAD >>"$tmp/inputs"
 if [[ ${1:-} == --gtk ]]; then
-    sha256sum desktop.py session.py ../browser/{kwin.py,isolated.py,dbus.conf} >>"$tmp/inputs"
+    sha256sum desktop.py session.py controls.py src/window/*.rs /usr/libexec/at-spi2-registryd ../browser/{kwin.py,isolated.py,dbus.conf} >>"$tmp/inputs"
     cp "$binary" "$tmp/grant-window"
     sha256sum "$tmp/grant-window" >>"$tmp/inputs"
     exec python3 -IB desktop.py "$tmp"
