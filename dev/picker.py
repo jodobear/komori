@@ -178,7 +178,36 @@ def check_bounds(window, rows, expected):
                 require(row_bottom <= rect[1], 'lines out of order')
 
 
+def check_history(stage, labels, history):
+    # Derive decisions from scripted actions, never from the displayed verdict.
+    if stage == 'fresh':
+        history.clear()
+    if stage in ('required', 'optional', 'required again', 'restored A', 'B manifest',
+                 'bad B', 'good B', 'pending quit', 'reloaded optional', 'before disconnect',
+                 'no-portal') or (stage == 'choose manifest' and history):
+        history.insert(0, 'Previous inspection cleared')
+    if stage in ('verified A', 'verified B', 'pair', 'optional', 'restored A', 'good B', 'reloaded optional'):
+        history.insert(0, 'Verified build')
+    elif stage in ('required', 'required again'):
+        history.insert(0, 'Missing required domains')
+    elif stage in ('cancelled', 'cancelled HTML', 'cancelled replacement', 'cancelled from host'):
+        history.insert(0, 'Open cancelled')
+    elif stage in ('invalid selection', 'local only'):
+        history.insert(0, 'Choose one local file')
+    elif stage in ('no-portal', 'lost-portal'):
+        history.insert(0, 'File chooser unavailable')
+    elif stage == 'bad B':
+        history.insert(0, 'Build refused')
+    elif stage == 'discarded':
+        history.insert(0, 'Inspection cancelled')
+    del history[6:]
+    marker = ['label', 'Recent decisions · newest first']
+    require(labels.count(marker) == 1 and labels[-2:] == [marker, ['label', '   ·   '.join(history)]],
+            (stage, 'wrong decision history'))
+
+
 def check_reports(lines, stages):
+    history = []
     reports = {'pair', 'verified A', 'required', 'optional', 'required again', 'restored A',
                'verified B', 'bad B', 'good B', 'reloaded optional'}
     waiting = None
@@ -187,8 +216,9 @@ def check_reports(lines, stages):
         if line.startswith(b'STATE '):
             require(waiting is None, 'missing report bounds')
             stage, record = line[6:].split(b' [', 1)
+            _, labels = json.loads(b'[' + record)
+            check_history(stage.decode(), labels, history)
             if stage.decode() in reports:
-                _, labels = json.loads(b'[' + record)
                 text = current_labels(labels)
                 start, = [i for i, label in enumerate(text)
                           if label in ('Verified build', 'Missing required domains', 'Build refused')]
