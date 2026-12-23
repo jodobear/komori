@@ -4,6 +4,7 @@ use crate::address;
 use crate::pair::Failure;
 pub use crate::pair::Pair;
 use komori::admission::{ManifestTarget, Refusal};
+use nostr::event::EventId;
 
 pub const UNVERIFIED_ADDRESS: &str = "Unverified address";
 
@@ -42,11 +43,13 @@ pub fn address_identity(input: &str) -> Result<String, address::DecodeError> {
 
 pub const POLICY: &str = "No grant · No bound document · No available domains\nExecution blocked until browser containment is verified.";
 
+#[derive(Clone)]
 pub struct Report {
     pub title: &'static str,
     pub identity: String,
     pub domains: String,
     pub verified: bool,
+    pub(crate) selected_event: Option<EventId>,
 }
 
 impl Pair {
@@ -67,18 +70,21 @@ impl Pair {
                     domains(build.optional())
                 ),
                 verified: true,
+                selected_event: EventId::from_hex(build.manifest_id()).ok(),
             },
             Err(Failure::Refused(Refusal::Required(names))) => Report {
                 title: "Missing required domains",
                 identity: "Launch refused. This build requires unavailable domains.".into(),
                 domains: format!("Required    {}", domains(&names)),
                 verified: false,
+                selected_event: None,
             },
             Err(Failure::Refused(reason)) => Report {
                 title: "Build refused",
                 identity: format!("{reason:?} · {reason}"),
                 domains: String::new(),
                 verified: false,
+                selected_event: None,
             },
         }
     }
@@ -93,6 +99,7 @@ impl Report {
             ),
             domains: String::new(),
             verified: false,
+            selected_event: None,
         }
     }
 }

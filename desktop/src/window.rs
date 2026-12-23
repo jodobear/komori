@@ -1,4 +1,5 @@
 //! GTK owns controls and text only. No renderer or message bridge.
+mod duplicate;
 mod keyboard;
 mod recording;
 mod session;
@@ -6,7 +7,9 @@ mod shell;
 use crate::choose;
 use crate::inspect::{POLICY, Pair, Report, UNVERIFIED_ADDRESS, address_identity};
 use bech32::Checksum as _;
+use duplicate::{Candidate, Choice as DuplicateChoice, Prompt, Transaction, View as SavedView};
 use gtk::{gio, prelude::*};
+use nostr::event::EventId;
 use recording::{Recording, Request};
 use relm4::prelude::*;
 use session::{InstanceId, Session};
@@ -32,6 +35,7 @@ struct Window {
     owner: Weak<Session>,
     id: InstanceId,
     inspection: Inspection,
+    transaction: Option<Transaction>,
     // Keep GTK running through model shutdown after the last root is removed.
     _hold: gio::ApplicationHoldGuard,
 }
@@ -42,6 +46,7 @@ impl Window {
     }
 }
 
+#[derive(Clone)]
 struct Inspection {
     pair: Option<Pair>,
     state: State,
@@ -186,7 +191,7 @@ enum ChoiceFocus {
     Recording,
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 enum Phase {
     Empty(&'static str),
     Address {
@@ -209,7 +214,7 @@ impl Phase {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 enum RecordingChoice {
     #[default]
     Idle,
@@ -217,7 +222,7 @@ enum RecordingChoice {
     Message(&'static str),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct State {
     recording: Recording,
     recording_choice: RecordingChoice,
@@ -227,6 +232,14 @@ struct State {
 }
 
 impl State {
+    fn selected_event(&self) -> Option<EventId> {
+        self.current.as_ref()?.selected_event
+    }
+
+    fn accepts_pair(&self, ticket: &gio::Cancellable) -> bool {
+        !ticket.is_cancelled() && matches!(&self.phase, Phase::Reading(active) if active == ticket)
+    }
+
     fn can_resolve(&self) -> bool {
         self.recording.directory.is_some()
             && !self.recording.busy()
@@ -464,6 +477,7 @@ enum Action {
     Cancel,
     NewWindow,
     CloseWindow,
+    DecideDuplicate(gio::Cancellable, DuplicateChoice),
 }
 
 const WINDOW_ACTIONS: &[(&str, Action, &[&str])] = &[
@@ -819,6 +833,7 @@ impl Component for Window {
             owner,
             id,
             inspection: Inspection { pair, state },
+            transaction: None,
             _hold: app.hold(),
         };
         model.inspection.sync_actions(&root);
@@ -861,8 +876,91 @@ impl Component for Window {
         let Some(owner) = self.live_owner() else {
             return;
         };
-        let inspection = &mut self.inspection;
         let entry = &widgets.address_entry;
+        if let Action::DecideDuplicate(ticket, choice) = message {
+            let Some(transaction) = &mut self.transaction else {
+                return;
+            };
+            let Some((candidate, prompt)) = &transaction.prompt else {
+                return;
+            };
+            if transaction.ticket != ticket || !candidate.accepts(&self.inspection.state, &ticket) {
+                return;
+            }
+            let target = match choice {
+                DuplicateChoice::Show(target) => {
+                    let event = candidate
+                        .event()
+                        .expect("duplicate candidate has a signed event");
+                    let matching = owner.matching(self.id, event);
+                    if !matching.contains(&target) {
+                        prompt.retire_missing(&matching);
+                        return;
+                    }
+                    Some((target, event))
+                }
+                _ => None,
+            };
+            let mut transaction = self
+                .transaction
+                .take()
+                .expect("active duplicate transaction");
+            let (candidate, prompt) = transaction.prompt.take().expect("active duplicate prompt");
+            // Request activation while the dialog still owns the input event.
+            if let Some((target, event)) = target {
+                owner.show_matching(self.id, target, event);
+            }
+            drop(prompt);
+            let restore = candidate
+                .apply_choice(&mut self.inspection, transaction.previous, ticket, choice)
+                .then_some(transaction.view);
+            if restore.is_some() {
+                entry.block_signal(&widgets.address_changed);
+                entry.set_text(self.inspection.state.phase.draft());
+                entry.unblock_signal(&widgets.address_changed);
+            }
+            owner.select(self.id, self.inspection.state.selected_event());
+            self.inspection.sync_actions(root);
+            self.update_view(widgets, sender);
+            if let Some(view) = restore {
+                view.restore(&widgets.address_entry, &widgets.report);
+            }
+            return;
+        }
+        if self
+            .transaction
+            .as_ref()
+            .is_some_and(|transaction| transaction.prompt.is_some())
+        {
+            match message {
+                Action::CloseWindow => owner.close(self.id),
+                Action::AddressEdited if self.inspection.state.can_edit_address() => {
+                    // A recording reply can reach Relm4 before an edit queued
+                    // by GTK. Retire that read and consume its held reply.
+                    let transaction = self
+                        .transaction
+                        .take()
+                        .expect("active duplicate transaction");
+                    let (candidate, prompt) = transaction.prompt.expect("active duplicate prompt");
+                    drop(prompt);
+                    self.inspection.edit_address(&entry.text());
+                    candidate.commit(&mut self.inspection.state, transaction.ticket);
+                    owner.select(self.id, self.inspection.state.selected_event());
+                    self.inspection.sync_actions(root);
+                    self.update_view(widgets, sender);
+                }
+                _ => {}
+            }
+            return;
+        }
+        let inspection = &mut self.inspection;
+        let snapshot = |ticket: &gio::Cancellable, previous, repeat| Transaction {
+            ticket: ticket.clone(),
+            previous,
+            view: SavedView::save(root, entry, &widgets.report),
+            repeat,
+            prompt: None,
+        };
         let message = match message {
             Action::Reload if inspection.state.can_resolve() => Action::Replay(Request::Refresh),
             other => other,
@@ -871,6 +969,7 @@ impl Component for Window {
         match message {
             Action::AddressEdited => {
                 if inspection.state.can_edit_address() {
+                    self.transaction = None;
                     inspection.edit_address(&entry.text());
                 } else if entry.text() != inspection.state.phase.draft() {
                     // Only suppress our own restoration. Pasting the same
@@ -888,9 +987,20 @@ impl Component for Window {
                 }
             }
             Action::Open => {
-                if let Some(request) = inspection.choose() {
+                if inspection.state.can_open() {
+                    let previous = inspection.clone();
+                    let request = inspection.choose().expect("open is available");
+                    self.transaction = Some(snapshot(&request, previous, false));
                     widgets.keys_button.popdown();
+                    // Let GtkText receive focus-out before the entry becomes insensitive.
+                    if gtk::prelude::GtkWindowExt::focus(root)
+                        .is_some_and(|focus| focus == *entry || focus.is_ancestor(entry))
+                    {
+                        gtk::prelude::GtkWindowExt::set_focus(root, gtk::Widget::NONE);
+                    }
+                    entry.block_signal(&widgets.address_changed);
                     entry.set_text("");
+                    entry.unblock_signal(&widgets.address_changed);
                     let input = sender.input_sender().clone();
                     let window = owner.chooser_owner(self.id);
                     gtk::glib::spawn_future_local(async move {
@@ -899,11 +1009,22 @@ impl Component for Window {
                     });
                 }
             }
-            Action::Chosen(request, result) => {
-                if let Some((pair, ticket)) = inspection.selected(&request, result) {
+            Action::Chosen(request, result) => match inspection.selected(&request, result) {
+                Some((pair, ticket)) => {
+                    if let Some(transaction) = &mut self.transaction {
+                        transaction.ticket = ticket.clone();
+                    }
                     load(pair, ticket, &sender);
                 }
-            }
+                None if self
+                    .transaction
+                    .as_ref()
+                    .is_some_and(|open| open.ticket == request) =>
+                {
+                    self.transaction = None;
+                }
+                None => {}
+            },
             Action::ChooseRecording => {
                 if let Some(request) = inspection.choose_recording() {
                     widgets.keys_button.popdown();
@@ -919,12 +1040,16 @@ impl Component for Window {
                 choice_focus = inspection.recording_selected(&request, result);
             }
             Action::Replay(request) => {
-                if inspection.state.can_resolve()
-                    && let Some(read) = inspection
+                if inspection.state.can_resolve() {
+                    let previous = inspection.clone();
+                    let Some(read) = inspection
                         .state
                         .recording
                         .begin(inspection.state.phase.draft(), request)
-                {
+                    else {
+                        return;
+                    };
+                    self.transaction = Some(snapshot(&read.cancel, previous, true));
                     inspection.state.current = None;
                     inspection.state.recording_choice = RecordingChoice::Idle;
                     sender.spawn_oneshot_command(move || {
@@ -937,13 +1062,16 @@ impl Component for Window {
             }
             Action::ToggleRecordingDetails => inspection.state.toggle_recording_details(),
             Action::Reload => {
-                if let Some(pair) = &inspection.pair
-                    && let Some(ticket) = inspection.state.begin()
-                {
-                    load(pair.clone(), ticket, &sender);
+                if let Some(pair) = inspection.pair.clone() {
+                    let previous = inspection.clone();
+                    if let Some(ticket) = inspection.state.begin() {
+                        self.transaction = Some(snapshot(&ticket, previous, true));
+                        load(pair, ticket, &sender);
+                    }
                 }
             }
             Action::Cancel => {
+                self.transaction = None;
                 if inspection.state.cancel_recording_choice() {
                     choice_focus = Some(ChoiceFocus::Recording);
                 } else if inspection.state.can_edit_address() && inspection.pair.is_none() {
@@ -956,7 +1084,9 @@ impl Component for Window {
             }
             Action::NewWindow => return owner.open(&relm4::main_application(), Start::Blank),
             Action::CloseWindow => return owner.close(self.id),
+            Action::DecideDuplicate(..) => unreachable!("duplicate decision already handled"),
         }
+        owner.select(self.id, inspection.state.selected_event());
         inspection.sync_actions(root);
         self.update_view(widgets, sender);
         match choice_focus {
@@ -967,6 +1097,7 @@ impl Component for Window {
     }
 
     fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<Self::Output>) {
+        self.transaction = None;
         self.inspection.state.cancel();
     }
 
@@ -977,13 +1108,34 @@ impl Component for Window {
         sender: ComponentSender<Self>,
         root: &Self::Root,
     ) {
-        if self.live_owner().is_none() {
+        let Some(owner) = self.live_owner() else {
             return;
+        };
+        let (ticket, candidate) = match reply {
+            Reply::Replayed(ticket, outcome) => (ticket, Candidate::Recording(outcome)),
+            Reply::Inspected(ticket, report) => (ticket, Candidate::Pair(report)),
+        };
+        if let Some(transaction) = &mut self.transaction
+            && transaction.ticket == ticket
+        {
+            if transaction.prompt.is_some() {
+                return;
+            }
+            if candidate.accepts(&self.inspection.state, &ticket)
+                && let Some(event) = candidate.event()
+                && !transaction.is_repeat(event)
+            {
+                let matching = owner.matching(self.id, event);
+                if !matching.is_empty() {
+                    let prompt = Prompt::new(root, matching, &ticket, &sender);
+                    transaction.prompt = Some((candidate, prompt));
+                    return;
+                }
+            }
+            self.transaction = None;
         }
-        match reply {
-            Reply::Replayed(ticket, outcome) => self.inspection.state.replayed(ticket, *outcome),
-            Reply::Inspected(ticket, report) => self.inspection.state.finish(&ticket, report),
-        }
+        candidate.commit(&mut self.inspection.state, ticket);
+        owner.select(self.id, self.inspection.state.selected_event());
         self.inspection.sync_actions(root);
         self.update_view(widgets, sender);
     }
@@ -997,6 +1149,127 @@ mod fixture;
 mod tests {
     use super::*;
     use crate::pointers::{EVENT_ID, PUBLISHER, encode, exact, named, tlv};
+
+    #[test]
+    fn duplicate_identity_is_the_full_verified_event_across_sources() {
+        let record = fixture::Recording::new("duplicate-event");
+        let pair = |name| {
+            Pair::new(
+                record.0.join("events").join(name),
+                record.0.join(fixture::HASH),
+            )
+            .inspect()
+        };
+        record.add("optional");
+        let original = EventId::from_hex(EVENT_ID).unwrap();
+        assert_eq!(pair("valid").selected_event, Some(original));
+        assert_eq!(
+            pair("optional").selected_event,
+            Some(EventId::from_hex(fixture::OTHER).unwrap())
+        );
+
+        std::fs::remove_file(record.0.join(fixture::HASH)).unwrap();
+        assert_eq!(pair("valid").selected_event, None);
+        let draft = encode("nevent", &exact(EVENT_ID));
+        let refused = crate::replay::resolve(&draft, &record.0, || false);
+        assert_eq!(refused.report().0.title, "Artifact refused");
+        assert_eq!(refused.selected_event(), Some(original));
+        std::fs::remove_file(record.0.join("events/valid")).unwrap();
+        let absent = crate::replay::resolve(&draft, &record.0, || false);
+        assert_eq!(absent.report().0.title, "No matching manifest");
+        assert_eq!(absent.selected_event(), None);
+    }
+
+    #[test]
+    fn cancelling_a_duplicate_pair_restores_the_pinned_recording() {
+        let record = fixture::Recording::new("duplicate-pair-cancel");
+        let draft = encode("naddr", &named(PUBLISHER, b"koodu-test")).to_ascii_uppercase();
+        let mut window = Inspection {
+            pair: None,
+            state: State {
+                recording: Recording::new(Some(record.0.clone())),
+                ..State::default()
+            },
+        };
+        window.edit_address(&draft);
+        for request in [Request::Resolve, Request::Pin] {
+            let read = window.state.recording.begin(&draft, request).unwrap();
+            let outcome = crate::replay::resolve(&read.input, &read.directory, || false);
+            window.state.replayed(read.cancel, outcome);
+        }
+        window.state.toggle_recording_details();
+        let saved = window.clone();
+        let summary = window.state.recording.summary.clone();
+        let history = window.state.timeline();
+        let identity = window.state.identity().to_owned();
+
+        let request = window.choose().unwrap();
+        let pair = Pair::new(record.0.join("events/valid"), record.0.join(fixture::HASH));
+        let (pair, ticket) = window.selected(&request, Ok(pair)).unwrap();
+        let candidate = Candidate::Pair(pair.inspect());
+        assert!(candidate.accepts(&window.state, &ticket));
+        assert_eq!(candidate.event(), saved.state.selected_event());
+        assert!(candidate.apply_choice(
+            &mut window,
+            saved,
+            ticket.clone(),
+            DuplicateChoice::Cancel
+        ));
+        assert!(!Candidate::Pair(pair.inspect()).accepts(&window.state, &ticket));
+        assert!(window.pair.is_none());
+        assert_eq!(window.state.recording.directory.as_ref(), Some(&record.0));
+        assert_eq!(window.state.phase.draft(), draft);
+        assert_eq!(window.state.recording.summary, summary);
+        assert_eq!(window.state.timeline(), history);
+        assert_eq!(window.state.identity(), identity);
+        assert!(window.state.recording.details_expanded);
+        let read = window
+            .state
+            .recording
+            .begin(&draft, Request::Resolve)
+            .unwrap();
+        assert_eq!(read.input, encode("nevent", &exact(EVENT_ID)));
+    }
+
+    #[test]
+    fn keeping_a_duplicate_recording_commits_the_artifact_refusal_and_pin_candidate() {
+        let record = fixture::Recording::new("duplicate-recording-keep");
+        std::fs::remove_file(record.0.join(fixture::HASH)).unwrap();
+        let draft = encode("naddr", &named(PUBLISHER, b"koodu-test"));
+        let mut window = Inspection {
+            pair: None,
+            state: State {
+                recording: Recording::new(Some(record.0.clone())),
+                ..State::default()
+            },
+        };
+        window.edit_address(&draft);
+        let saved = window.clone();
+        let read = window
+            .state
+            .recording
+            .begin(&draft, Request::Resolve)
+            .unwrap();
+        let resolve = || crate::replay::resolve(&read.input, &read.directory, || false);
+        let candidate = Candidate::Recording(Box::new(resolve()));
+        assert!(candidate.accepts(&window.state, &read.cancel));
+        assert!(!candidate.apply_choice(
+            &mut window,
+            saved,
+            read.cancel.clone(),
+            DuplicateChoice::Keep
+        ));
+        assert_eq!(window.state.title(), "Artifact refused");
+        assert_eq!(window.state.phase.draft(), draft);
+        assert!(window.state.recording.can_pin());
+        assert_eq!(
+            window.state.selected_event(),
+            Some(EventId::from_hex(EVENT_ID).unwrap())
+        );
+        let history = window.state.timeline();
+        Candidate::Recording(Box::new(resolve())).commit(&mut window.state, read.cancel);
+        assert_eq!(window.state.timeline(), history);
+    }
 
     #[test]
     fn recording_choice_keeps_the_pin_on_refusal_and_retires_it_on_same_folder_commit() {

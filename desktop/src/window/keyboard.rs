@@ -148,7 +148,7 @@ pub(super) fn attach(
     }
 }
 
-fn restore_focus(target: &gtk::Widget) -> bool {
+pub(super) fn restore_focus(target: &gtk::Widget) -> bool {
     if !target.is_mapped() || !target.is_sensitive() {
         return false;
     }

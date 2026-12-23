@@ -20,6 +20,18 @@ and recent decisions. The number in the title distinguishes windows even
 when they show the same signed event. File and folder prompts carry the
 same window number. Numbers last for one session.
 
+When the same signed event is already open in another window, Komori asks
+before replacing your inspection. **Show Komori #N** asks the desktop to
+focus that window. **Cancel** or Escape keeps your current inspection.
+**Keep separate in this window** replaces your inspection and leaves the
+other copy alone. The dialog starts on Cancel.
+
+Komori compares the full verified event ID. Matching names, addresses or
+HTML alone never trigger this choice. A recording can identify a signed
+event even when its artifact fails verification. Keeping that copy also
+keeps the refusal. A failed file pair has no verified selection. Checking
+the same event again in its own window skips the prompt.
+
 Ctrl+W and the window close button close only that window. Closing the
 active window asks the desktop to focus the next numbered window or,
 if there is none, the previous one. The last close ends the session.
@@ -117,8 +129,9 @@ recording anew. If a local artifact read returns after the five-second
 deadline, the inspector discards its bytes and reports the timeout. A read
 still blocked in the filesystem keeps Resolve disabled.
 
-Editing the address or opening a local build clears the previous selection,
-pin and artifact comparison.
+Editing the address clears the previous selection, pin and artifact comparison.
+Opening a local build clears them from view. Choosing Show or Cancel in
+the duplicate prompt restores them.
 A cancelled read must finish before another replay starts. Its result cannot
 replace the new selection or add a decision. Closing the window forgets the
 recording, pin and history.
@@ -226,9 +239,15 @@ identify a build. Local freshness remains unknown.
 ## Inspect a local build
 
 Run `komori` to open the GTK window. Select **Open** or press Ctrl+O, choose
-the signed JSON manifest, then its HTML file. Opening a new pair clears the
-old identity and paths immediately. Neither input goes to the reader until
-both choices succeed. Cancelling either step leaves Reload disabled.
+the signed JSON manifest, then its HTML file. The old identity disappears
+and Reload becomes unavailable. Neither input goes to the reader until
+both choices succeed. Cancelling either file choice discards the previous
+inspection and leaves Reload disabled.
+
+During replacement, the window holds a private copy of the previous
+inspection, including its paths. Only Show or Cancel at the **Already open**
+prompt restores that copy. Restoration does not read the files again.
+Use Reload to check whether the bytes have changed.
 
 File selection needs a session bus and the XDG FileChooser portal with
 request handle tokens. The host requests a modal dialog without a platform
@@ -268,6 +287,22 @@ It observes input opens, ownership and focus, then compositor close and
 SIGINT, process exit and no remaining children. It records startup through
 focus, RSS and one second of idle CPU ticks. Those measurements omit actual
 paint, keyboard interaction and renderer cost. Never substitute a live session.
+
+### Duplicate choice
+
+In window 1, open the signed pair from `dev/admission/valid.json` and
+`dev/admission/index.html`. Press Ctrl+N. In window 2, open
+`dev/admission/independent.json` and `dev/admission/independent.html`.
+Now open the first pair in window 2.
+
+1. Check that Cancel has focus. Press Escape. Window 2 should retain its
+   original event and history.
+2. Repeat and choose **Show Komori #1**. Check that window 1 gains focus
+   and that window 2 still shows its own event.
+3. Repeat in window 2 and choose **Keep separate in this window**. Both
+   windows should show the same signed event. Press F5 in window 2.
+   The unchanged event should reload without another prompt.
+4. Close window 2. The first window should still show the first event.
 
 ### Three-window trial
 

@@ -2,6 +2,7 @@
 use super::{Init, WINDOW_ACTIONS, Window, shell};
 use crate::inspect::Pair;
 use gtk::{gio, glib, prelude::*};
+use nostr::event::EventId;
 use relm4::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -83,11 +84,11 @@ pub(crate) fn run(start: Start) -> ExitCode {
     result.into()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct InstanceId(u64);
 
 impl InstanceId {
-    fn title(self) -> String {
+    pub(super) fn title(self) -> String {
         format!("Komori #{}", self.0)
     }
 }
@@ -98,11 +99,51 @@ pub(super) struct Session {
     stopping: Cell<bool>,
     live: RefCell<BTreeMap<InstanceId, Controller<Window>>>,
     active_close: Cell<Option<InstanceId>>,
+    selected: RefCell<BTreeMap<InstanceId, EventId>>,
 }
 
 impl Session {
     pub(super) fn is_live(&self, id: InstanceId) -> bool {
         !self.stopping.get() && self.live.borrow().contains_key(&id)
+    }
+
+    pub(super) fn select(&self, id: InstanceId, event: Option<EventId>) {
+        let mut selected = self.selected.borrow_mut();
+        if self.is_live(id)
+            && let Some(event) = event
+        {
+            selected.insert(id, event);
+        } else {
+            selected.remove(&id);
+        }
+    }
+
+    pub(super) fn matching(&self, origin: InstanceId, event: EventId) -> Vec<InstanceId> {
+        self.selected
+            .borrow()
+            .iter()
+            .filter_map(|(&id, &current)| {
+                (id != origin && current == event && self.is_live(id)).then_some(id)
+            })
+            .collect()
+    }
+
+    pub(super) fn show_matching(&self, origin: InstanceId, target: InstanceId, event: EventId) {
+        if origin == target
+            || !self.is_live(origin)
+            || !self.is_live(target)
+            || self.selected.borrow().get(&target) != Some(&event)
+        {
+            return;
+        }
+        let root = self
+            .live
+            .borrow()
+            .get(&target)
+            .map(|controller| controller.widget().clone());
+        if let Some(root) = root {
+            root.present();
+        }
     }
 
     // Relm4 shutdown is queued. Recheck ownership even between the two file prompts.
@@ -180,6 +221,7 @@ impl Session {
             (id, live.remove(&id).expect("found live inspector"))
         };
         let (id, controller) = removed;
+        self.selected.borrow_mut().remove(&id);
         // GTK on Wayland can keep the exported action group after window removal.
         // Retire its commands and their senders while we still own the window.
         for (name, _, _) in WINDOW_ACTIONS {
