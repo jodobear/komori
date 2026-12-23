@@ -9,8 +9,8 @@ from test_replacement import recovery_trace
 
 NONCE = "0123456789abcdef" * 2
 CASE = "author-replacement"
-RECORD = {"storage_pid": 2, "storage_shortcuts": [14_000, 24_000, 34_000, 80_000],
-          "timeline": {"close": 41_500, "shortcut": 80_000}}
+RECORD = {"storage_pid": 2, "storage_shortcuts": [150_014_000, 150_024_000, 150_034_000, 150_080_000],
+          "timeline": {"close": 150_041_500, "shortcut": 150_080_000}}
 DENIALS = [
     ["cookie", "denied-sync", "denied-sync", "denied-sync"],
     ["local", "denied-sync", "denied-sync", "denied-sync"],
@@ -28,13 +28,16 @@ def trace():
         assert log[insert + 1] == f"KSESSION key {key}"
         attempt = f"{NONCE}-1-{generation}"
         identity = f"{attempt} 2 7 {generation + 10} {generation}"
-        start = generation * 10
+        start = 150_000 + generation * 10
         log[insert:insert] = [
             f"KSTORE begin {identity} {start} about:srcdoc null",
             f"KSTORE result {identity} {start + 1} " + json.dumps(DENIALS),
         ]
         log.insert(insert + 2, f"KPAINT /tmp/demo-{generation}.png Saved start_us=1 end_us=3")
         log.insert(insert + 4, f"KSTORE edge {generation} {start + 2}")
+    for i, line in reversed(list(enumerate(log))):
+        if line.startswith("KFILES ") and not line.split()[1].isdigit():
+            log.insert(i, f"KPAINT /tmp/{line.split()[1]}.png Saved start_us=1 end_us=1")
     return log
 
 
@@ -77,8 +80,8 @@ class StorageReceipt(unittest.TestCase):
     def test_rejects_stale_or_untimely_results(self):
         log = trace()
         index = next(i for i, line in enumerate(log) if line.startswith("KSTORE result "))
-        for time in (5, 9, 12, 80):
-            wrong = log[index].replace(" 1 11 ", f" 1 {time} ", 1)
+        for time in (5, 150009, 150012, 150080):
+            wrong = log[index].replace(" 1 150011 ", f" 1 {time} ", 1)
             with self.subTest(time=time), self.assertRaisesRegex(ValueError, "outside supervisor interval"):
                 self.check(log[:index] + [wrong] + log[index + 1:])
         late = log.copy()
@@ -88,19 +91,19 @@ class StorageReceipt(unittest.TestCase):
             self.check(late)
         nonmonotonic = log.copy()
         next_result = next(i for i in range(index + 1, len(log)) if log[i].startswith("KSTORE result "))
-        nonmonotonic[next_result] = nonmonotonic[next_result].replace(" 2 21 ", " 2 11 ", 1)
+        nonmonotonic[next_result] = nonmonotonic[next_result].replace(" 2 150021 ", " 2 150011 ", 1)
         with self.assertRaisesRegex(ValueError, "outside supervisor interval"):
             self.check(nonmonotonic)
 
     def test_requires_each_shortcut_and_synchronous_dom_access(self):
-        for times in ([], [14_000], [11_000, 24_000, 34_000, 80_000],
-                      [14_000, 34_000, 24_000, 80_000], [14_000, 24_000, 34_000, 79_000]):
+        for times in ([], [150_014_000], [150_011_000, 150_024_000, 150_034_000, 150_080_000],
+                      [150_014_000, 150_034_000, 150_024_000, 150_080_000], [150_014_000, 150_024_000, 150_034_000, 150_079_000]):
             with self.subTest(times=times), self.assertRaises(ValueError):
                 self.check(trace(), dict(RECORD, storage_shortcuts=times))
-        for close in (13_999, 33_999, 34_000, 34_001, 39_999, 43_000, 79_999):
+        for close in (150_013_999, 150_033_999, 150_034_000, 150_034_001, 150_039_999, 150_043_000, 150_079_999):
             with self.subTest(close=close), self.assertRaisesRegex(ValueError, "Close"):
                 self.check(trace(), dict(RECORD, timeline=dict(RECORD["timeline"], close=close)))
-        self.check(trace(), dict(RECORD, timeline=dict(RECORD["timeline"], close=42_999)))
+        self.check(trace(), dict(RECORD, timeline=dict(RECORD["timeline"], close=150_042_999)))
         for generation in range(1, 5):
             log = trace()
             edge = next(i for i, line in enumerate(log) if line.startswith(f"KSTORE edge {generation} "))
@@ -118,12 +121,23 @@ class StorageReceipt(unittest.TestCase):
                     bound_storage.check_stores(f"{NONCE}-1-1", rows)
 
     def test_store_clocks_allow_time_for_all_completed_captures(self):
-        for prior, at in (("idle", 0), ("repaired", 1)):
-            log = trace()
-            inserted = 0 if not at else log.index("KFRAME release 7 11 0") + 1
-            log.insert(inserted, f"KPAINT /tmp/{prior}.png Saved start_us=1 end_us=7")
+        for prior in ("idle", "candidate", "repaired"):
+            log = [line.replace("end_us=1", "end_us=7") if f"/{prior}.png" in line else line
+                   for line in trace()]
             with self.subTest(prior=prior), self.assertRaisesRegex(ValueError, "interval"):
                 self.check(log)
+
+        log = trace()
+        inspect = next(line for line in log if "/inspect.png" in line)
+        log.remove(inspect)
+        log.insert(log.index("KSESSION open 1") + 1, inspect)
+        with self.assertRaisesRegex(ValueError, "capture"):
+            self.check(log)
+
+        # The first probe must wait for the 150 ms native prompt to expire.
+        early = [line.replace(" 1 150010 ", " 1 140010 ") for line in trace()]
+        with self.assertRaisesRegex(ValueError, "interval"):
+            self.check(early)
 
         log = trace()
         start = log.index("KREPLACE prompt live 4")
@@ -137,7 +151,7 @@ class StorageReceipt(unittest.TestCase):
                 self.check(moved)
 
         # A result logged before the saved image cannot postdate Close.
-        early_close = dict(RECORD, timeline=dict(RECORD["timeline"], close=40_500))
+        early_close = dict(RECORD, timeline=dict(RECORD["timeline"], close=150_040_500))
         with self.assertRaisesRegex(ValueError, "Close"):
             self.check(log, early_close)
         # An asynchronous result can still arrive after capture, before the edge.

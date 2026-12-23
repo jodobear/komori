@@ -149,6 +149,7 @@ def validate(name, log):
             return
     expected = {
         "native": [
+                   (1, r"test tests::prompt_and_newline_share_one_write \.\.\. ok"),
                    (1, r"Passed [1-9]\d*, ignored 0"), (1, r"rust matched [1-9]\d* histories, [1-9]\d* steps"),
                    (2, r"PASS e5-runtime: .+"), (2, r"PASS conflicting-ranks: .+"),
                    (2, r"PASS offline E5 correlation and binding.+"),
