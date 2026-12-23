@@ -20,12 +20,11 @@ DENIALS = [
 
 
 def trace():
-    log = [row for row in recovery_trace() if not row.startswith("KPAINT ")]
+    log = recovery_trace()
     keys = ("open", "reload", "reload", "retire")
     for generation, key in enumerate(keys, 1):
         index = log.index(f"KSESSION open {generation}")
-        insert = log.index(f"KFILES {generation} [(1, 1), (1, 16), (4, 1), (4, 16), (2, 1), (2, 16)]", index)
-        assert log[insert + 1] == f"KSESSION key {key}"
+        insert = log.index(f"KPAINT /tmp/demo-{generation}.png Saved start_us=1 end_us=3", index)
         attempt = f"{NONCE}-1-{generation}"
         identity = f"{attempt} 2 7 {generation + 10} {generation}"
         start = 150_000 + generation * 10
@@ -33,11 +32,8 @@ def trace():
             f"KSTORE begin {identity} {start} about:srcdoc null",
             f"KSTORE result {identity} {start + 1} " + json.dumps(DENIALS),
         ]
-        log.insert(insert + 2, f"KPAINT /tmp/demo-{generation}.png Saved start_us=1 end_us=3")
-        log.insert(insert + 4, f"KSTORE edge {generation} {start + 2}")
-    for i, line in reversed(list(enumerate(log))):
-        if line.startswith("KFILES ") and not line.split()[1].isdigit():
-            log.insert(i, f"KPAINT /tmp/{line.split()[1]}.png Saved start_us=1 end_us=1")
+        edge = log.index(f"KSESSION key {key}", insert)
+        log.insert(edge, f"KSTORE edge {generation} {start + 2}")
     return log
 
 

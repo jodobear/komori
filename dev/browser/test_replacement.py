@@ -22,8 +22,15 @@ REFUSAL = [
 
 def step(stage, key, code, files):
     inputs = [(path, event) for path in files for event in (1, 16)]
+    path = f"/tmp/{'demo-' if stage.isdigit() else ''}{stage}.png"
+    digest = "Verified fixture   ·   SHA-256  13fc55bcceac…4163"
+    publisher = f"Publisher   {A.split()[1]}    ·    No grant"
+    if stage == "idle" or stage.startswith("refused-"):
+        digest = "" if stage == "idle" else "No prepared preview for this event."
+        publisher = "No bound document    ·    No grant"
     return [
-        f"KPAINT /tmp/{'demo-' if stage.isdigit() else ''}{stage}.png Saved start_us=1 end_us=3",
+        f"KPAINT {path} Saved start_us=1 end_us={3 if stage.isdigit() else 1}",
+        f'KIDENTITY {path} "{digest}" "{publisher}"',
         *(["KBLANK " + stage] if stage in ("idle", "inspect") else []),
         f"KFILES {stage} {inputs}",
         f"KSESSION key {key}",
@@ -141,7 +148,19 @@ class ReplacementReplay(unittest.TestCase):
         )
         text = text.replace("Host history ", "Host history Preview admitted ", 1)
         replacement.check_labels(text, "candidate")
+        split = text.replace("8318e4ce0dd", "831 8e4ceddd")
+        for reading in ("13fc5Sbcceac", "13fcS5bcceac"):
+            replacement.check_labels(split.replace("13fc55bcceac", reading), "candidate")
+        rows = trace()
+        index = next(i for i, line in enumerate(rows) if line.startswith("KIDENTITY /tmp/candidate.png"))
+        label = rows[index]
+        for bad in ("", label.replace("0dd", "ddd"), label.replace("8318", "831 8"),
+                    label.replace("13fc55", "13fcS5"), label.replace("candidate", "inspect")):
+            with self.subTest(label=bad), self.assertRaises(ValueError):
+                replacement.check(CASE, rows[:index] + [bad] + rows[index + 1:])
         for wrong in (text.replace("Frame1bound", "Frame2bound"),
+                      split.replace("8e4ceddd", "8e4cedde"),
+                      text.replace("13fc55", "13fc56"),
                       text.replace("No prepared build", "Open refused"),
                       text.replace("No domains", "Domains enabled"),
                       text.replace("Host history", "Untrusted title marker Host history"),
