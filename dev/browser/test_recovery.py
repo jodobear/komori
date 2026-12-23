@@ -100,15 +100,26 @@ class PreviewRecoveryControls(unittest.TestCase):
     def test_blank_refusal_keeps_native_reason_and_expanded_history(self):
         body = ("Retry refused Open Preview Retry Close Preview deadline expired HTML differs from the signed hash "
                 "No bound document No grant Ctrl+R verifies the pinned event and signed HTML again.")
-        text = body + " Host history Generation 1 closed"
+        closed = ("Generation 1 open Test prompt pending Test prompt expired "
+                  "Test prompt pending Navigation denied Generation 1 closed")
+        before = "Event selected Preview admitted " + closed
+        after = closed + " Event selected Reload refused"
+        text = body + " Host history " + after
         recovery.labels("author-recover-delay", "recovery-refused", text)
-        paused = text.replace("Retry refused", "Preview paused").replace(recovery.BYTES + " ", "")
+        paused = body.replace("Retry refused", "Preview paused").replace(recovery.BYTES + " ", "")
+        paused += " Host history " + before
         recovery.labels("author-recover-delay", "recovery-details", paused)
         fresh = ("napplet-web Open Preview Reload Close Frame 2 bound Host test prompt pending "
                  "Verified fixture Publisher No grant Conformant napplet fixture "
                  "Host navigation blocked. Only the local preview is allowed. "
-                 "Host history Reload refused Generation 2 open")
+                 "Host history Event selected Reload refused Event selected Reload admitted "
+                 "Generation 2 open Test prompt pending Stale prompt rejected Navigation denied")
         recovery.labels("author-recover-delay", "demo-2", fresh)
+        for stage, wrong in (("recovery-details", paused.replace(before, after)),
+                             ("recovery-refused", text.replace(after, before)),
+                             ("demo-2", fresh.replace("Stale prompt rejected", "Reload refused"))):
+            with self.subTest(history=stage), self.assertRaises(ValueError):
+                recovery.labels("author-recover-delay", stage, wrong)
         for stage, sample in (("recovery-details", paused), ("demo-2", fresh)):
             for wrong in (sample.replace(sample.split(" Open ")[0], "Retry refused"),
                           sample.replace("No grant", "No grant Reload refused"),

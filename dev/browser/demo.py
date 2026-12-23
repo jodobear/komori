@@ -103,6 +103,17 @@ def check_paint(lines, expected):
         raise ValueError("missing successful capture")
 
 
+def check_retry_capture(log):
+    # The standalone retry has no keyboard trace. The frame release
+    # can race the save. binding.sessions checks it before acknowledgement.
+    rejection = "KSESSION rejected bytes"
+    receipt = "KSESSION refusal captured"
+    events = [line.split()[1] if line.startswith("KPAINT ") else line for line in log
+              if line in (rejection, receipt) or line.startswith("KPAINT /tmp/refusal.png Saved ")]
+    if events != [rejection, "/tmp/refusal.png", receipt]:
+        raise ValueError("misplaced refusal image")
+
+
 def verify(keep, case, output, log):
     if case in binding.RECOVERIES:
         return recovery.verify_images(keep, case, output, log, check_paint)
@@ -132,6 +143,8 @@ def verify(keep, case, output, log):
         else:
             paints.append((n or "refusal", False))
     check_paint(log, paints)
+    if case == "author-retry":
+        check_retry_capture(log)
     if case in binding.WORKSPACE and case not in binding.REPLACEMENTS:
         check_title_probe(log, case not in binding.NO_PREVIEW)
     if len(frames) != 2 * len(expected_frames):

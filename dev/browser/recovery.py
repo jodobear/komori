@@ -18,6 +18,20 @@ BYTES = "HTML differs from the signed hash"
 REFUSAL = f"KRECOVER refused {BYTES}. Select the exact build."
 EDITED_HASH = "edd2bdb8fb80bbf186e47e50489c8c710d8df2f14fa638c1bc8c71ea4ede0835"
 
+# GTK retains eight events. A refused retry evicts the first selection
+# and admission. The next successful retry keeps the refusal in history.
+CLOSED = (
+    "Generation 1 open", "Test prompt pending", "Test prompt expired",
+    "Test prompt pending", "Navigation denied", "Generation 1 closed",
+)
+REFUSED = ("Event selected", "Reload refused")
+HISTORIES = {
+    "recovery-details": ("Event selected", "Preview admitted", *CLOSED),
+    "recovery-refused": (*CLOSED, *REFUSED),
+    "demo-2": (*REFUSED, "Event selected", "Reload admitted", "Generation 2 open",
+               "Test prompt pending", "Stale prompt rejected", "Navigation denied"),
+}
+
 
 def split(output, log):
     ends = [index + 1 for index, row in enumerate(output) if row.startswith("RESULT ")]
@@ -55,7 +69,7 @@ def labels(case, stage, text):
     # History may say Reload refused after a successful retry. Current
     # recovery titles, reasons and byte refusals belong only in the panel.
     markers = rf"Preview (?:paused|deadline expired|process exited)|Retry refused|{BYTES}"
-    if re.findall(markers, body) != expected_states or re.search(markers, details) or "Reload refused" in body:
+    if re.findall(markers, body) != expected_states or "Reload refused" in body:
         raise ValueError(f"missing or conflicting recovery state for {stage}: {text!r}")
     frames = re.findall(r"\bFrame *(\d+) *bound\b", body)
     if frames != ([stage[-1]] if stage.startswith("demo-") else []):
@@ -75,14 +89,8 @@ def labels(case, stage, text):
             raise ValueError(f"stale preview during {stage}: {text!r}")
     if any(label not in body for label in expected):
         raise ValueError(f"wrong recovery labels for {stage}: {text!r}")
-    if stage in ("recovery-details", "recovery-refused"):
-        if "Generation 1 closed" not in details:
-            raise ValueError(f"missing expanded retirement history for {stage}: {text!r}")
-    elif stage == "demo-2":
-        if "Generation 2 open" not in details:
-            raise ValueError(f"missing expanded binding history for {stage}: {text!r}")
-    elif details.strip():
-        raise ValueError(f"history should be collapsed for {stage}: {text!r}")
+    if details.strip() != " ".join(HISTORIES.get(stage, ())):
+        raise ValueError(f"wrong host history for {stage}: {text!r}")
 
 
 def verify_images(keep, case, output, log, check_paint):

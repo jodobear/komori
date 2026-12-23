@@ -629,6 +629,14 @@ class BindingTest(unittest.TestCase):
         refusal = "KPAINT /tmp/refusal.png Saved start_us=200000 end_us=210000"
         expected = [("demo-1", True), ("refusal", False)]
         demo.check_paint([blank, saved, stale, refusal], expected)
+        rejected = "KSESSION rejected bytes"
+        captured = "KSESSION refusal captured"
+        demo.check_retry_capture([rejected, *RELEASE, stale, refusal, captured])
+        demo.check_retry_capture([rejected, refusal, *RELEASE, captured])
+        for bad in ([refusal, rejected, captured], [rejected, captured, refusal],
+                    [rejected, stale, captured], [rejected, refusal, refusal, captured]):
+            with self.assertRaises(ValueError):
+                demo.check_retry_capture(bad)
         for bad in (
             [], [blank, refusal], [saved], [saved, saved, refusal], [refusal, saved],
             [saved, refusal, stale], [saved, stale.replace("Retained", "Missing"), refusal],
