@@ -39,6 +39,11 @@ def labels(case, stage, text):
     body, heading, details = " ".join(text.split()).partition("Host history")
     if not heading or body.count("No grant") != 1:
         raise ValueError(f"missing host authority label for {stage}: {text!r}")
+    reason = "Preview deadline expired" if case.endswith("delay") else "Preview process exited"
+    expected_reasons = [reason] if stage.startswith("recovery") else []
+    if (re.findall(r"Preview (?:deadline expired|process exited)", " ".join(text.split())) != expected_reasons
+            or (expected_reasons and reason not in body)):
+        raise ValueError(f"missing or conflicting preview reason for {stage}: {text!r}")
     if stage == "idle":
         expected = ["Open staged build", "Workspace", "No bound document"]
     elif stage == "inspect":
@@ -51,10 +56,7 @@ def labels(case, stage, text):
             "Conformant napplet fixture", "Host navigation blocked", "Only the local preview is allowed",
         ]
     else:
-        expected = [
-            "Preview deadline expired" if case.endswith("delay") else "Preview process exited",
-            "Retry", "No bound document", "Ctrl+R", "pinned event", "signed HTML",
-        ]
+        expected = ["Retry", "No bound document", "Ctrl+R", "pinned event", "signed HTML"]
         if stage == "recovery-refused":
             expected += [BYTES, "Retry refused"]
         elif BYTES in body:

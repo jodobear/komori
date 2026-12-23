@@ -102,7 +102,9 @@ class PreviewRecoveryControls(unittest.TestCase):
                 "No bound document No grant Ctrl+R verifies the pinned event and signed HTML again.")
         text = body + " Host history Generation 1 closed"
         recovery.labels("author-recover-delay", "recovery-refused", text)
-        for altered in (text.replace("deadline expired", "process exited"),
+        for altered in ("Preview process exited " + text, "Preview deadline expired " + text,
+                        text + " Preview process exited",
+                        text.replace("deadline expired", "process exited"),
                         text.replace("No grant", "Grant issued"),
                         text.replace("Generation 1 closed", ""),
                         text.replace("Retry refused", "Conformant napplet fixture"),

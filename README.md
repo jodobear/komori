@@ -30,7 +30,9 @@ To check a local build in the [GTK4 and Relm4 inspector](desktop/), choose **Ope
 
 With no desktop portal, run `komori MANIFEST HTML`. Use `komori --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
 
-**The inspector cannot execute napplets.** The [isolated author window](dev/browser/README.md#integrated-author-window) inspects and previews one staged signed build. It refuses changed bytes before launch and on reload, then retries the restored original in the same window. The parser trial connects the verified build to Rust sessions. It observes the module reading the empty namespace before DOMContentLoaded. [C8](docs/CONTAINMENT.md#c8-decision) delays that read until after load.
+**The inspector cannot execute napplets.** The [isolated author window](dev/browser/README.md#integrated-author-window) previews one prepared build from a signed recording. It checks the pinned event, publisher and exact HTML again before each launch. A different event with identical HTML still needs its own prepared build. After [renderer loss or a deadline](dev/browser/README.md#retry-an-interrupted-workspace-preview), the window shows the reason and lets the author retry the pin.
+
+The parser trial connects the verified build to Rust sessions. It observes the module reading the empty namespace before DOMContentLoaded. [C8](docs/CONTAINMENT.md#c8-decision) delays that read until after load.
 
 The [isolated WebKitGTK lab](dev/browser/README.md#guarded-fixtures) pairs Kehto preparation with native observation. Guards refused five named child cases. Each unlocked control produced an extra window. [Coverage and cleanup gaps](docs/CONTAINMENT.md) still block arbitrary builds. [Applecider SDK tests](docs/VERIFICATION.md) use a separate loopback network. No web domain is available.
 

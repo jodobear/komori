@@ -278,13 +278,17 @@ class BindingTest(unittest.TestCase):
                 ("inspect", "preview", 28, [3, *pair], ["KSELECT 1 missing", "KSESSION identity refused"]),
                 ("swapped", "preview", 28, [spare], [f"KSELECT {total} Exact", "KSESSION preview refused"]),
                 ("blocked", "preview", 28, pair, [f"KSELECT {total} Exact", "KBUILD preview " + fixture,
-                    "KSESSION admitted 1", "KBUILD bind-1 " + fixture]),
+                    "KSESSION admitted 1", "KBUILD bind-1 " + fixture,
+                    "KSESSION open 1", "KSESSION expired"]),
                 ("1", "reload", 19, pair, ["KSESSION disconnect 1", *reload]),
                 ("refusal", "retry", 19, [4] if total == 2 else pair, [f"KSELECT {total} Exact",
-                    "KBUILD reload " + fixture, "KSESSION admitted 2", "KBUILD bind-2 " + fixture]),
+                    "KBUILD reload " + fixture, "KSESSION admitted 2", "KBUILD bind-2 " + fixture,
+                    "KSESSION open 2", "KSESSION stale rejected"]),
                 ("2", "retire", 16, pair, ["KSESSION disconnect 2"]),
             ]:
                 observed = [(file, event) for file in files for event in (1, 16)]
+                image = f"demo-{number}" if number.isdigit() else number
+                trace.append(f"KPAINT /tmp/{image}.png Saved start_us=1 end_us=3")
                 if not number.isdigit() and number != "refusal":
                     trace.append(f"KBLANK {number}")
                 trace.append(f"KFILES {number} {observed}")
@@ -294,6 +298,12 @@ class BindingTest(unittest.TestCase):
                 trace.extend(events)
             log = "\n".join(trace)
             demo.check_keyboard(log, case)
+            for i, row in enumerate(trace):
+                if row.startswith("KPAINT ") and i:
+                    early = trace.copy()
+                    early.insert(i - 1, early.pop(i))
+                    with self.subTest(early=row), self.assertRaises(ValueError):
+                        demo.check_keyboard("\n".join(early), case)
             for bad in [log + "\norg_kde_kwin_fake_input", log.replace(", (2, 16)", "", 1),
                         log.replace("(1, 16)", "(1, 16), (1, 1), (1, 16)", 1),
                         log.replace("(2, 16)", "(2, 16), (2, 1), (2, 16)", 1),

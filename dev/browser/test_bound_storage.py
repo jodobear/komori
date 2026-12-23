@@ -20,7 +20,7 @@ DENIALS = [
 
 
 def trace():
-    log = recovery_trace()
+    log = [row for row in recovery_trace() if not row.startswith("KPAINT ")]
     keys = ("open", "reload", "reload", "retire")
     for generation, key in enumerate(keys, 1):
         index = log.index(f"KSESSION open {generation}")

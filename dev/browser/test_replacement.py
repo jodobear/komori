@@ -23,6 +23,7 @@ REFUSAL = [
 def step(stage, key, code, files):
     inputs = [(path, event) for path in files for event in (1, 16)]
     return [
+        f"KPAINT /tmp/{'demo-' if stage.isdigit() else ''}{stage}.png Saved start_us=1 end_us=3",
         *(["KBLANK " + stage] if stage in ("idle", "inspect") else []),
         f"KFILES {stage} {inputs}",
         f"KSESSION key {key}",
@@ -76,7 +77,7 @@ def trace():
 
 def recovery_trace():
     initial = trace()
-    repaired = next(index for index, row in enumerate(initial) if row.startswith("KFILES refused-3 "))
+    repaired = next(index for index, row in enumerate(initial) if row.startswith("KPAINT /tmp/refused-3.png "))
     rows = initial[:repaired] + step("refused-3", "open", 24, [1, 4]) + [
         "KSELECT 2 OnlyMatch", f"KBUILD inspect {BUILD}", f"KPIN candidate {A}",
         *step("repaired", "preview", 28, [3, 4, 1, 2]),
@@ -194,6 +195,12 @@ class ReplacementReplay(unittest.TestCase):
         good = recovery_trace()
         case = "author-replacement"
         replacement.check(case, good)
+        for i, row in enumerate(good):
+            if row.startswith("KPAINT ") and i:
+                early = good.copy()
+                early.insert(i - 1, early.pop(i))
+                with self.subTest(early=row), self.assertRaises(ValueError):
+                    replacement.check(case, early)
         index = next(i for i, row in enumerate(good) if '"late-discard-1"' in row)
         report = good[index]
         for wrong in (report.replace('"late-discard-1",', ""),

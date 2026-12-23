@@ -112,6 +112,8 @@ def check(case, lines):
             keys.append((code, state))
             if state and code != 29:
                 actual.append(code)
+        elif line.startswith("KPAINT ") and " Saved " in line:
+            actual.append(line.split()[1])
         elif line.startswith("KFRAME window "):
             actual.append("main" if line.endswith(" 1") else "window")
         elif line.startswith("KFRAME release ") and line.endswith(" 0"):
@@ -127,6 +129,7 @@ def check(case, lines):
 
     expected_keys = []
     for stage, key, events in effects(case):
+        take(actual, f"/tmp/{capture(stage)[0]}.png")
         if stage in ("idle", "inspect"):
             take(actual, f"KBLANK {stage}")
         verify_reads(stage, actual.pop(0) if actual else "")

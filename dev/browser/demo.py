@@ -303,7 +303,8 @@ def check_keyboard(log, case="author-workspace"):
     no_match = ["KSELECT 1 missing"]
     pinned = [f"KSELECT {count} Exact"]
     inspected = [f"KSELECT {count} OnlyMatch", "KBUILD inspect " + identity, "KSESSION inspected"]
-    preview = pinned + ["KBUILD preview " + identity, "KSESSION admitted 1", "KBUILD bind-1 " + identity]
+    preview = pinned + ["KBUILD preview " + identity, "KSESSION admitted 1", "KBUILD bind-1 " + identity,
+                        "KSESSION open 1", "KSESSION expired"]
     opening = ("idle", "open", 24, [], inspected)
     steps = [
         ("idle", "open", 24, [], no_match + ["KSESSION address refused"]),
@@ -317,7 +318,8 @@ def check_keyboard(log, case="author-workspace"):
             else pinned + ["KSESSION rejected bytes"]
         )),
         ("refusal", "retry", 19, [4] if multiple else reads,
-         pinned + ["KBUILD reload " + identity, "KSESSION admitted 2", "KBUILD bind-2 " + identity]),
+         pinned + ["KBUILD reload " + identity, "KSESSION admitted 2", "KBUILD bind-2 " + identity,
+                   "KSESSION open 2", "KSESSION stale rejected"]),
         ("2", "retire", 16, reads, ["KSESSION disconnect 2"]),
     ]
     if case == "author-idle":
@@ -333,6 +335,8 @@ def check_keyboard(log, case="author-workspace"):
     alternate_order = {}
     effects = {effect for _, _, _, _, effects in steps for effect in effects}
     for stage, action, key, files, events in steps:
+        image = f"demo-{stage}" if stage.isdigit() else stage
+        expected.append(f"/tmp/{image}.png")
         if stage in ("idle", "miss", "unqualified", "inspect", "swapped", "blocked"):
             expected.append(f"KBLANK {stage}")
         observed = [(i, event) for i in files for event in (1, 16)]
@@ -353,6 +357,8 @@ def check_keyboard(log, case="author-workspace"):
         edges.extend([(29, 1), (16, 1), (16, 0), (29, 0)] * count)
     actual, events = [], []
     for line in log.splitlines():
+        if line.startswith("KPAINT ") and " Saved " in line:
+            actual.append(line.split()[1])
         if any(marker in line for marker in ("KFILES", "KBLANK", "KSELECT", "KBUILD", "KSESSION key")) or line in effects:
             actual.append(alternate_order.get(line, line))
         match = re.search(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)$", line)
