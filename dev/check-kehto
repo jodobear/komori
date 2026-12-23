@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from readiness import check as check_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMESPACE = {
@@ -39,6 +40,7 @@ def main():
     source = Path(sys.argv[1]).resolve(strict=True)
     target = Path(os.environ["CARGO_TARGET_DIR"]).resolve()
     os.chdir(ROOT)
+    check_environment("kehto")
     subprocess.run(["sha256sum", "--check", "--strict", "SHA256SUMS"],
                    cwd="dev/admission", check=True)
     report = replay("--test-reporter=tap", "dev/kehto/reference.mjs", source)

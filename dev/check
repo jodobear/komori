@@ -38,6 +38,8 @@ if (( $# )); then
 fi
 run_step diff git diff --check HEAD
 run_step agent-work python3 -B dev/test_agent_work.py
+run_step readiness python3 -B dev/test_readiness.py
+run_step ci-source python3 -B dev/test_ci_source.py
 run_step mutations python3 -B dev/mutate-host.py --self-test
 run_step format cargo +1.100.1 fmt --check
 run_step lint cargo +1.100.1 clippy --locked --all-targets -- -D warnings

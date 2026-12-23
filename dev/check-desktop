@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_NET_OFFLINE=true CARGO_TERM_COLOR=never CARGO_TERM_VERBOSE=false CARGO_TERM_QUIET=false
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+python3 -B dev/readiness.py desktop
 log=$(mktemp -d "${TMPDIR:-/tmp}/komori-desktop.XXXXXXXX")
 echo "Logs $log"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$log/target}"
