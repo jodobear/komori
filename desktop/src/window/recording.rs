@@ -315,6 +315,28 @@ mod tests {
     }
 
     #[test]
+    fn comparison_distinguishes_publisher_and_html_changes() {
+        let record = fixture::Recording::new("different-build");
+        record.add("independent");
+        let original = replay::resolve(&address(), &record.0, || false);
+        let previous = original.selected().unwrap();
+        let before = Observation {
+            manifest: previous.manifest.clone(),
+            eligibility: previous.eligibility().unwrap(),
+        };
+        let other = encode(
+            "nevent",
+            &exact("871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20"),
+        );
+        let next = replay::resolve(&other, &record.0, || false);
+        let mut text = String::new();
+        Comparison::between(&before, next.selected().unwrap()).append_to(&mut text);
+        assert!(text.contains("Different signed event · different HTML hash"));
+        assert!(text.contains("Different signed publisher"));
+        assert!(text.contains("Unchecked for this read"));
+    }
+
+    #[test]
     fn failed_refresh_keeps_checked_baseline_without_pinning_stale_selection() {
         let record = fixture::Recording::new("refresh-failure");
         let mut source = source(&record);
