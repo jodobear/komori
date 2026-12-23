@@ -3,7 +3,7 @@ import json
 import unittest
 from chooser import check_cancel_trace, verify
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
-from picker import POLICY, check_read_sample, check_read_states, check_restart
+from picker import POLICY, check_address_sockets, check_read_sample, check_read_states, check_restart
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
 INTERVALS = [(10**9, 2 * 10**9, [7, 8]), (3 * 10**9, 4 * 10**9, [7, 9])]
@@ -27,6 +27,16 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_address_sockets(self):
+        local = '7 connect(3, {sa_family=AF_UNIX}, 20) = 0\n'
+        exit_row = '7 +++ exited with 0 +++\n'
+        check_address_sockets(local + exit_row, 7)
+        for trace in [local, exit_row, local.replace('7 ', '8 ') + exit_row,
+                      local + '7 socket(AF_INET, SOCK_STREAM, 0) = -1\n' + exit_row,
+                      local + '8 connect(3, {sa_family=AF_INET6}, 28) = -1\n' + exit_row]:
+            with self.subTest(trace=trace), self.assertRaises(RuntimeError):
+                check_address_sockets(trace, 7)
+
     def test_restart(self):
         out = dict(pid=20, kwin=5, case='restart-close')
         first = dict(pid=10, status=0, focus=[[[10, True]]], exit_seconds=0.1)
@@ -162,6 +172,8 @@ class ChooserTest(unittest.TestCase):
             tall = [(0, [1, 22, 8, 10]), (1, [9, 22, 8, 8]), (3, [1, 31, 8, 8])]
             check_bounds(window, [('AB\nC', box, tall)], ['AB\nC'])
         check_bounds(window, [title, ('ID  abc', box, ends)], expected)
+        with self.assertRaisesRegex(RuntimeError, 'outside viewport'):
+            check_bounds(window, [title, ('ID  abc', box, ends)], expected, [0, 0, 760, 39])
         for label, samples in [
             ([1, 22, 760, 18], ends), ([1, 22, 100, 619], ends),
             ([1, 21, 100, 19], ends), ([1, 22, 0, 18], ends),
@@ -249,6 +261,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 10 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 11 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

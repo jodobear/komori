@@ -39,8 +39,10 @@ inspect_offline_without_a_renderer
 no_paths_selects_the_window_and_incomplete_inspection_is_usage_error
 refuse_non_regular_files_without_disclosing_their_paths
 window::tests::cancel_discards_the_pending_report
+window::tests::local_operations_exclude_address_edits_and_retire_after_replacement
 window::tests::reload_drops_the_old_identity_even_on_failure
 window::tests::replacing_a_build_discards_paths_identity_and_late_choices
+window::tests::replacing_and_refusing_an_address_clears_the_previous_identity
 """.split()
 FAULTS = """
 late-disconnect-cancel

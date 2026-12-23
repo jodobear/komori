@@ -19,7 +19,8 @@ DECLARATIONS = ('required.json', 'optional.json')
 CHOOSER = 'org.freedesktop.portal.FileChooser'
 DESKTOP = '/org/freedesktop/portal/desktop'
 SERVICE = 'org.freedesktop.portal.Desktop'
-KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12')
+ADDRESS_CASES = ('address', 'address-2x')
+KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12', *ADDRESS_CASES)
 POLICY = ('No grant · No bound document · No available domains\n'
           'Execution blocked until browser containment is verified.')
 READ_STATES = {
@@ -60,6 +61,8 @@ def keyboard(owner, clock=time.monotonic_ns):
         return words(len(buf)) + buf + bytes(-len(buf) % 4)
     def send(obj, op, args):
         peer.sendall(words(obj, (8 + len(args)) << 16 | op) + args)
+        if obj == 4 and op == 10 and os.environ['CASE'] in ADDRESS_CASES:
+            print('KEYEVENT', *struct.unpack('=II', args), flush=True)
     def events():
         send(1, 0, words(3))  # wl_display.sync
         while True:
@@ -89,7 +92,21 @@ def keyboard(owner, clock=time.monotonic_ns):
                 send(4, 10, words(code, 0))
                 time.sleep(.03)
             return submit
-        keys = {'open': (29, 24), 'preview': (29, 28), 'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,)}[name]
+        if name.startswith('type:'):
+            codes = dict(zip('1234567890qwertyuiopasdfghjklzxcvbnm',
+                             [*range(2, 12), *range(16, 26), *range(30, 39), *range(44, 51)], strict=True))
+            for char in name[5:]:
+                code = codes[char]
+                send(4, 10, words(code, 1))
+                send(4, 10, words(code, 0))
+                time.sleep(.005)
+            print('KEY typed fixture', flush=True)
+            return clock()
+        keys = {
+            'focus': (29, 38), 'select': (29, 30), 'copy': (29, 46), 'paste': (29, 47),
+            'backspace': (14,), 'f5': (63,), 'enter': (28,), 'open': (29, 24), 'preview': (29, 28),
+            'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,),
+        }[name]
         started = clock()
         for code in keys:
             send(4, 10, words(code, 1))
@@ -152,7 +169,7 @@ def sample_offsets(text):
     return sorted(set(offsets))
 
 
-def check_bounds(window, rows, expected):
+def check_bounds(window, rows, expected, viewport=None):
     def fits(box, outer):
         x, y, w, h = box
         left, top, width, height = outer
@@ -160,10 +177,14 @@ def check_bounds(window, rows, expected):
                 and x + w <= left + width and y + h <= top + height)
 
     require(window == [0, 0, 760, 640], 'unexpected inspector bounds')
+    if viewport is not None:
+        require(fits(viewport, window), 'report viewport outside window')
     require([text for text, _, _ in rows] == expected, 'wrong current report')
     bottom = 0
     for text, box, samples in rows:
         require(fits(box, window), 'report label outside window')
+        if viewport is not None:
+            require(fits(box, viewport), 'report label outside viewport')
         require(box[1] >= bottom, 'overlapping report labels')
         bottom = box[1] + box[3]
         require(all(type(i) is int for i, _ in samples)
@@ -253,7 +274,9 @@ def report_bounds(stage, nodes, expected):
                    for i in sample_offsets(text)]
         rows.append((text, bounds(node), samples))
     size = bounds(window)
-    check_bounds(size, rows, expected)
+    viewport, = [bounds(node) for _, name, node in nodes if name == 'Inspection report']
+    check_bounds(size, rows, expected, viewport)
+    print('VIEWPORT', stage, json.dumps(viewport), flush=True)
     print('BOUNDS', json.dumps([stage, size, rows]), flush=True)
 
 
@@ -394,6 +417,8 @@ def observe():
 
     prefix = []
     held = None
+    if mode in ADDRESS_CASES:
+        prefix = ['./strace', '-D', '-f', '-q', '-s', '128', '-e', 'trace=socket,connect', '-o', '/tmp/network.trace']
     if installed:
         import chooser
         servers, prefix = chooser.start(bus, pid_for, wait_for, paths)
@@ -586,8 +611,9 @@ def observe():
             check(mode, verdict='File chooser unavailable')
         send('quit')
     else:
-        check('idle', verdict='Inspect a local napplet')
-        begin = exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for)
+        check('idle', verdict='Inspect an address')
+        begin = exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for,
+                         address_input=(press, tree) if mode in ADDRESS_CASES else None)
         if delayed:
             intervals, held = chooser.cancel_read(app.pid, begin, send, check, events, paths)
 
@@ -609,11 +635,27 @@ def observe():
         app, guard, clients, client, actions = start_client()
         require(app.pid != first['pid'] and retired[0] not in clients, 'reused inspector')
         quit_at = None
-        check('fresh', verdict='Inspect a local napplet')
+        check('fresh', verdict='Inspect an address')
         send('reload', expect_disabled=True)
         exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for, retired)
         status, elapsed = wait_exit()
         require(not pending and closed == [retired], 'unexpected chooser after restart')
+    if mode in ADDRESS_CASES:
+        deadline = time.monotonic() + 3
+        while True:
+            try:
+                pid, tracer_status = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if pid:
+                require(pid != registry.pid and tracer_status == 0, ('tracer failed', pid, tracer_status))
+                break
+            elif time.monotonic() > deadline:
+                raise TimeoutError('network tracer')
+            else:
+                time.sleep(.05)
+        trace = Path('/tmp/network.trace').read_text()
+        print('SOCKETS', json.dumps(trace), flush=True)
     registry.terminate()
     registry.wait(3)
     if installed or delayed:
@@ -662,7 +704,7 @@ while time.monotonic() < deadline:
 
 
 def exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for,
-             retired=None):
+             retired=None, address_input=None):
     import dbus.service
 
     def request(stage):
@@ -673,6 +715,12 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         check_prompt(stage, title)
         print('REQUEST', stage, title, path, flush=True)
         check(stage, verdict='Choosing files…')
+        if address_input:
+            nodes = address_input[1]()
+            value, state = address_entry(nodes)
+            require(not value and not state & (1 << 8), 'address still active during selection')
+            require(not any(name.startswith('Requested ') for _, name, _ in nodes), 'stale address')
+            print('CLEARED', stage, flush=True)
         return sender, path
 
     def respond(target, choices):
@@ -708,6 +756,8 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         print('DISCONNECTED', final[0], started, close_times[already], gone[0][2], flush=True)
 
     mode = os.environ['CASE']
+    if address_input:
+        return address_trial(*address_input, send, events, check, reply)
     if mode == 'cancel-read':
         send('open')
         reply('choose manifest', 0)
@@ -813,6 +863,114 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
     stop_with_pending(final, 'quit')
 
 
+def check_address_sockets(trace, pid):
+    own = [line.split(None, 1)[1] for line in trace.splitlines() if line.split()[:1] == [str(pid)]]
+    require(any(line.startswith('connect(') and 'AF_UNIX' in line for line in own)
+            and own[-1] == '+++ exited with 0 +++', 'missing inspector connection or exit')
+    require('AF_INET' not in trace, 'IP socket or connection attempted')
+
+
+def address_entry(nodes):
+    import dbus
+    entry, = [node for role, name, node in nodes if role == 'text box' and name == 'Napplet address']
+    text = dbus.Interface(entry, 'org.a11y.atspi.Text')
+    count = int(dbus.Interface(entry, dbus.PROPERTIES_IFACE).Get('org.a11y.atspi.Text', 'CharacterCount'))
+    state = dbus.Interface(entry, 'org.a11y.atspi.Accessible').GetState(timeout=2)
+    return str(text.GetText(0, count, timeout=2)), state[0]
+
+
+def address_trial(press, tree, send, events, check, reply):
+    import dbus
+    a = 'naddr1qq9xkmm0v36j6ar9wd6qygxlcy27a4t0clnweksqywgmeh37hdrurtw8ejygk6sqwr9ftzp3hypsgqqq3yuszythwden5te0dahx2tn90psk6urvv5q3zamnwvaz7tm5wahjuetcv9khqmr929zypd'
+    b = 'nevent1qqsw72tan2zk2re36r24l68u7wy0f5hlcajc6258z02wpcxfy23vmngn3v7mh'
+    bad = a[:-1] + 'q'
+
+    event_a = json.loads(Path('valid.json').read_bytes())
+    event_b = json.loads(Path('optional.json').read_bytes())
+
+    def capture(value, title, *, replaced_build=False):
+        def matches():
+            nodes = tree()
+            actual, state = address_entry(nodes)
+            labels = [name for role, name, _ in nodes if role == 'label']
+            if actual != value or title not in labels:
+                return False
+            require(state & (1 << 12), 'address entry lacks focus')
+            wanted = None
+            if value == a:
+                wanted = (f"Requested identifier    koodu-test\nRequested publisher     {event_a['pubkey']}\n"
+                          'Requested event ID      Absent\nRequested kind          35129\nRelay hints             2')
+            elif value == b:
+                wanted = (f"Requested identifier    Absent\nRequested publisher     Absent\nRequested event ID      {event_b['id']}\n"
+                          'Requested kind          Absent\nRelay hints             0')
+            identities = [x for x in labels if x.startswith('Requested identifier')]
+            if identities != ([wanted] if wanted else []):
+                return False
+            require(labels.count(POLICY) == 1, 'missing authority state')
+            require(not any(s.startswith(('Identifier    ', 'Manifest ID', 'SHA-256', 'Required    '))
+                            or 'wss://' in s for s in labels), 'stale build or disclosed hint')
+            buttons = {name: node for role, name, node in nodes if role == 'button'}
+            require({'Resolve', 'Open', 'Reload', 'Quit'} <= buttons.keys(), 'missing controls')
+            require(('Clear address' in buttons) == bool(value), 'wrong clear action')
+            state = dbus.Interface(buttons['Resolve'], 'org.a11y.atspi.Accessible').GetState(timeout=2)
+            require(not state[0] & (1 << 8), 'Resolve unexpectedly enabled')
+            if wanted:
+                require('No resolver configured.' in labels, 'missing resolver status')
+                report_bounds('address', nodes, [title, 'No resolver configured.', POLICY, wanted])
+            if value == bad:
+                reason = 'Invalid Bech32 encoding or checksum. Press Ctrl+L to replace the address.'
+                require(reason in labels, 'wrong address refusal')
+                report_bounds('address', nodes, [title, reason, POLICY])
+            for role, _, item in nodes:
+                if role not in ('text box', 'button'):
+                    continue
+                component = dbus.Interface(item, 'org.a11y.atspi.Component')
+                x, y, w, h = map(int, component.GetExtents(dbus.UInt32(1), timeout=2))
+                require(w > 0 and h > 0 and x >= 0 and y >= 0 and x + w <= 760 and y + h <= 640,
+                        'address control outside window')
+            history = labels[labels.index('Recent decisions · newest first') + 1:]
+            expected = 'Previous inspection cleared   ·   Verified build' if replaced_build else ''
+            require(history == [expected], 'unexpected address history')
+            print('ADDRESS', title, flush=True)
+            return True
+        wait_for(matches, title)
+        require(not events(), 'unexpected local file read')
+
+    capture('', 'Inspect an address')
+    press('type:' + a)
+    capture(a, 'Unverified address')
+    press('select')
+    press('copy')
+    press('backspace')
+    capture('', 'Inspect an address')
+    press('paste')
+    capture(a, 'Unverified address')
+    press('focus')
+    press('type:' + b[:6])
+    capture(b[:6], 'Address refused')
+    press('type:' + b[6:])
+    capture(b, 'Unverified address')
+    press('focus')
+    press('type:' + bad)
+    capture(bad, 'Address refused')
+    press('cancel')
+    capture('', 'Inspect an address')
+    press('type:' + a)
+    capture(a, 'Unverified address')
+    send('open')
+    reply('choose manifest', 0)
+    reply('pending HTML', 1)
+    check('verified A', FILES[0], [1, 2])
+    press('focus')
+    press('type:' + b)
+    capture(b, 'Unverified address', replaced_build=True)
+    send('reload', expect_disabled=True)
+    press('f5')
+    press('enter')
+    capture(b, 'Unverified address', replaced_build=True)
+    send('close')
+
+
 def verify_keyboard(trace, scale, installed=False, f12=False):
     import re
     # Compare actual events at the GTK client with the fixed picker workflow.
@@ -829,6 +987,11 @@ def verify_keyboard(trace, scale, installed=False, f12=False):
             expected.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
     keys = re.findall(r'wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)', trace)
     require([(int(code), int(state)) for code, state in keys] == expected, 'wrong GTK key sequence')
+    verify_display(trace, scale)
+
+
+def verify_display(trace, scale):
+    import re
     require('org_kde_kwin_fake_input' not in trace, 'input protocol visible to inspector')
     require(re.findall(r'wl_output#\d+\.scale\((\d+)\)', trace) == [str(scale)], 'wrong output scale')
     require(re.findall(r'wp_fractional_scale_v1#\d+\.preferred_scale\((\d+)\)', trace)
@@ -874,7 +1037,7 @@ def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ('keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
+    for name in (*ADDRESS_CASES, 'keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
                  'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12', 'cancel-read',
                  'restart-quit', 'restart-close', 'restart-interrupt'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
@@ -900,7 +1063,7 @@ def launch():
     keep('session.py', Path(__file__).read_bytes())
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
              *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
-    if args.kde_chooser or mode == 'cancel-read':
+    if args.kde_chooser or mode in ('cancel-read', *ADDRESS_CASES):
         import shutil
         import chooser
         tracer = shutil.which('strace')
@@ -908,7 +1071,7 @@ def launch():
         paths.extend([dev / 'chooser.py', Path(tracer).absolute()])
     cmd = command(dest, keep, paths, mode)
     if mode in KEYBOARD_CASES:
-        scale = 2 if mode == 'keyboard-2x' else 1
+        scale = 2 if mode in ('keyboard-2x', 'address-2x') else 1
         keyboard_display(cmd, paths, dest, keep, scale, kde_chooser=args.kde_chooser, cpu_load=args.cpu_load)
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
@@ -951,14 +1114,34 @@ def launch():
                     'fresh', 'new B manifest', 'new B HTML', 'late A reply', 'verified B']
     elif mode.startswith('pending-'):
         expected = ['idle', 'choose manifest', 'pending HTML']
-    require(stages == expected, ('incomplete run', stages))
-    check_reports(result.stdout.splitlines(), expected)
+    if mode in ADDRESS_CASES:
+        titles = [line[8:].decode() for line in result.stdout.splitlines() if line.startswith(b'ADDRESS ')]
+        sockets, = [json.loads(line[8:]) for line in result.stdout.splitlines() if line.startswith(b'SOCKETS ')]
+        check_address_sockets(sockets, out['pid'])
+        cleared = [line[8:].decode() for line in result.stdout.splitlines() if line.startswith(b'CLEARED ')]
+        require(cleared == ['choose manifest', 'pending HTML'], 'missing address retirement')
+        require(stages == ['idle', 'choose manifest', 'pending HTML', 'verified A'], 'wrong import sequence')
+        check_reports([line for line in result.stdout.splitlines()
+                       if not line.startswith(b'BOUNDS ["address",')], stages)
+        require(titles == ['Inspect an address', 'Unverified address'] * 2 +
+                ['Address refused', 'Unverified address', 'Address refused', 'Inspect an address', 'Unverified address',
+                 'Unverified address', 'Unverified address'], 'incomplete address observations')
+    else:
+        require(stages == expected, ('incomplete run', stages))
+        check_reports(result.stdout.splitlines(), expected)
     if mode == 'cancel-read':
         check_read_states(result.stdout.splitlines(), json.loads((dev / 'admission/optional.json').read_bytes()))
         sizes = {name: (dev / 'admission' / name).stat().st_size
                  for name in ('valid.json', 'optional.json', 'index.html')}
         chooser.check_cancel_trace(result.stdout.decode().splitlines(), out['pid'], sizes)
-    if mode in KEYBOARD_CASES:
+    if mode in ADDRESS_CASES:
+        import re
+        expected_keys = [tuple(map(int, line.split()[1:])) for line in result.stdout.splitlines() if line.startswith(b'KEYEVENT ')]
+        trace = result.stderr.decode()
+        actual_keys = [tuple(map(int, match)) for match in re.findall(r'wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)', trace)]
+        require(expected_keys and actual_keys == expected_keys, 'wrong GTK key sequence')
+        verify_display(trace, scale)
+    elif mode in KEYBOARD_CASES:
         verify_keyboard(result.stderr.decode(), scale, args.kde_chooser, mode == 'pending-f12')
     if args.cpu_load:
         for label in (b'LOAD ', b'CANCEL '):

@@ -14,11 +14,14 @@ Kakko is the Rust counterpart of the [Kehto](https://github.com/kehto/web) runti
 
 There is no separate `kakko` release yet. See the [rename plan](docs/RENAME.md).
 
-Use `komori --inspect-address ADDRESS` to check a bare `naddr` or `nevent` offline.
+Run `komori` and paste a bare `naddr` or `nevent` in the address field.
+Press Ctrl+L to replace it or Escape to clear it. Resolve stays disabled
+until a resolver is available. Use `komori --inspect-address ADDRESS`
+without a display.
 The report shows the requested identity and relay hint count. It contacts
 no relays. A decoded address leaves the publisher and build unverified.
 
-Start the [GTK4 and Relm4 inspector](desktop/) with `komori`. Choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
+To check a local build in the [GTK4 and Relm4 inspector](desktop/), choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
 
 With no desktop portal, run `komori MANIFEST HTML`. Use `komori --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
 

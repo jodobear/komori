@@ -3,9 +3,7 @@ use bech32::{Bech32m, Fe32, Hrp, primitives::iter::Fe32IterExt};
 use komori::admission::{Refusal, VerifiedManifest};
 use nostr::nips::nip19::{FromBech32, Nip19Coordinate, Nip19Event};
 
-#[path = "pointers.rs"]
-mod pointers;
-use pointers::*;
+use crate::pointers::{self, *};
 
 #[test]
 fn decode_matches_upstream_identity_and_keeps_opaque_hints_in_wire_order() {
