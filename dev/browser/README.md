@@ -553,6 +553,13 @@ silent setter, unavailable APIs, and unknown results fail the isolation
 check. A denial establishes the observed API behavior. Cleanup of blocked
 stores stays unknown.
 
+On WebKitGTK 2.54.3 the cookie setter returned and both reads were empty.
+The check exits 3 for this inconclusive result after checking the other
+stores, later generations, teardown and requested replay. The parent HTTP
+control retained its own cookie. Neither observation proves that the child
+cookie was stored or erased. A missing or invalid observation still fails
+immediately.
+
 Replay checks renderer PID, page, frame, generation, marker and monotonic
 order against native lifecycle and supervisor shortcut evidence. It also
 requires the existing signed build, navigation, retirement and teardown

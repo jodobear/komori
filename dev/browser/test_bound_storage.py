@@ -123,6 +123,22 @@ class StorageReceipt(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "swapped"):
             bound_storage.check_stores(attempt, [rows[1], rows[0], *rows[2:]])
 
+    def test_silent_cookie_cannot_hide_later_errors(self):
+        log = trace()
+        original = json.dumps(DENIALS)
+        rows = [["cookie", "empty", "done", "empty"], *DENIALS[1:]]
+        with self.assertRaises(bound_storage.SilentCookie):
+            bound_storage.check_stores(f"{NONCE}-1-1", rows)
+        silent = [line.replace(original, json.dumps(rows)) for line in log]
+        observations, gaps = bound_storage.check(CASE, 1, NONCE, RECORD, silent, 5)
+        self.assertEqual(observations, [rows] * 4)
+        self.assertEqual(gaps, [(1, n) for n in range(1, 5)])
+        last = max(i for i, line in enumerate(silent) if line.startswith("KSTORE result "))
+        rows[-1][1] = "foreign"
+        silent[last] = silent[last].split("[", 1)[0] + json.dumps(rows)
+        with self.assertRaisesRegex(ValueError, "unproven cache"):
+            self.check(silent)
+
     def test_restart_requires_both_phases_after_owner_and_peer_exit(self):
         output = ["STATE []", "RESULT {}", "STATE []", "RESULT {}"]
         log = ["KSTORE phase 1 10", "first", "KSTORE phase 2 40", "restart"]
@@ -147,6 +163,6 @@ class StorageReceipt(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 7 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete bound storage controls")
     print("Bound storage receipt controls passed")

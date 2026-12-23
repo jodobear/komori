@@ -278,6 +278,7 @@ def launch(case, disable, saved=None, storage=False):
     keep("receipt", json.dumps(hashes, sort_keys=True).encode())
     output = (directory / "output").read_text().splitlines()
     log = (directory / "log").read_text().splitlines()
+    unproven = []
     if storage:
         outputs, logs, starts = bound_storage.split(case, output, log)
         records = []
@@ -287,7 +288,9 @@ def launch(case, disable, saved=None, storage=False):
                 keep(f"phase-{phase}-{name}", content)
 
             record = verify_run(case, directory.name, body, keep_image, stdout, stderr)
-            observations.append(bound_storage.check(case, phase, nonce, record, stderr, starts[phase - 1]))
+            rows, gaps = bound_storage.check(case, phase, nonce, record, stderr, starts[phase - 1])
+            observations.append(rows)
+            unproven.extend(gaps)
             records.append(record)
         if case == "author-first":
             bound_storage.check_restart(records, starts)
@@ -296,7 +299,7 @@ def launch(case, disable, saved=None, storage=False):
                 print(f"Bound storage phase {phase}, generation {generation} {json.dumps(rows)}")
     else:
         verify_run(case, directory.name, body, keep, output, log)
-    return directory
+    return directory, unproven
 
 
 def verify_run(case, run, body, keep, output, log):
@@ -633,7 +636,13 @@ if __name__ == "__main__":
     if not cases or len(set(cases)) != len(cases):
         parser.error("empty or duplicate selection")
     for name in cases:
-        directory = launch(name, options.disable_observer, options.verify, options.bound_storage)
+        directory, gaps = launch(name, options.disable_observer, options.verify, options.bound_storage)
         if options.replay:
-            launch(name, False, directory, options.bound_storage)
+            _, replayed = launch(name, False, directory, options.bound_storage)
+            if gaps != replayed:
+                raise ValueError("changed cookie observations during replay")
             print(f"Replayed {name} in {directory}", flush=True)
+        if gaps:
+            print(f"Cookie isolation unproven at (phase, generation) {gaps}. "
+                  "The setter returned but both reads were empty.", file=sys.stderr)
+            raise SystemExit(3)

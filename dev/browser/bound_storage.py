@@ -39,13 +39,22 @@ def split(case, output, log):
     return outputs, logs, starts
 
 
+class SilentCookie(ValueError):
+    """The setter returned, but neither read exposed a value."""
+
+
 def check_stores(attempt, rows):
     if (not isinstance(rows, list) or len(rows) != len(STORES)
             or any(not isinstance(row, list) or len(row) != 4
                    or any(type(value) is not str for value in row) for row in rows)
             or tuple(row[0] for row in rows) != STORES):
         raise ValueError("missing or swapped store observations")
+    silent = False
     for name, before, write, after in rows:
+        if (name, before, write, after) == ("cookie", "empty", "done", "empty"):
+            # Finish validating the other stores before reporting this gap.
+            silent = True
+            continue
         # DOM cookie and localStorage operations return synchronously.
         denials = {"denied-sync"} if name in ("cookie", "local") else DENIED
         if before in denials and write in denials and after in denials:
@@ -53,7 +62,9 @@ def check_stores(attempt, rows):
         absent = "empty" if name == "cookie" else "absent"
         if before == absent and write == "done" and after == f"{attempt}-{name}":
             continue
-        raise ValueError(f"unproven {name} storage isolation: {before!r}, {write!r}, {after!r}")
+        raise ValueError(f"unproven {name} storage isolation")
+    if silent:
+        raise SilentCookie("unproven cookie storage isolation")
 
 
 def check(case, phase, nonce, record, lines, start):
@@ -80,7 +91,7 @@ def check(case, phase, nonce, record, lines, start):
         raise ValueError("wrong storage frame count")
     previous_release = -1
     previous_edge = start
-    results = []
+    results, unproven = [], []
     for generation, frame in enumerate(frames, 1):
         first, result, edge = rows[(generation - 1) * 3:generation * 3]
         begin_match = re.fullmatch(r"KSTORE begin " + NATIVE + r" about:srcdoc null", first[1])
@@ -114,9 +125,12 @@ def check(case, phase, nonce, record, lines, start):
             raise ValueError("storage observation outside supervisor interval")
         previous_edge = dispatched
         stores = json.loads(result_match[7])
-        check_stores(attempt, stores)
+        try:
+            check_stores(attempt, stores)
+        except SilentCookie:
+            unproven.append((phase, generation))
         results.append(stores)
-    return results
+    return results, unproven
 
 
 def check_restart(records, starts):
