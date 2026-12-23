@@ -18,8 +18,8 @@ Run `komori` and paste an address into the focused entry. Each edit
 replaces the report. Ctrl+L selects the address for replacement. Escape
 or **Clear address** clears it. Invalid input clears the requested identity
 and shows the reason.
-Resolve stays disabled because no resolver is configured. The entry contains
-the original address, including hints. The report shows only the hint count.
+Resolve stays disabled unless you supply a local recording at startup.
+The entry contains the original address, including hints. The report shows only the hint count.
 
 Choosing **Open** clears the address. During file selection and verification
 the entry is disabled. Editing it after a local inspection clears the old
@@ -43,6 +43,29 @@ and publisher. For an `nevent`, compare the full event ID and any supplied
 publisher. The Rust API checks these constraints and kind 35129 with
 `VerifiedManifest::verify`.
 
+## Debug a recording in GTK
+
+Run `komori --recording DIRECTORY` with the [recording layout](#replay-an-address)
+below. Paste an address. Editing the field decodes the pointer without
+reading the recording. Use these actions to check versions.
+
+| Action | Shortcut | Result |
+|---|---|---|
+| Resolve | Ctrl+Enter | Read the recording using the current address or active pin. |
+| Pin | Ctrl+P | Reread the selected event by its exact ID. Keep the original address in the entry. |
+| Refresh | Ctrl+R or F5 | Drop the pin and reread the original address. A pasted `nevent` still requests its exact event. |
+| Clear address | Escape | Cancel pending work and clear the address, report and pin. |
+
+The report distinguishes a changed event from a changed HTML hash. A
+missing pin stays pinned. Use Refresh to look for a replacement. A verified
+manifest remains available to pin after an artifact refusal. Restore its
+original bytes and resolve again. Every read verifies the recording anew.
+
+Editing the address or opening a local build clears the previous selection.
+A cancelled read must finish before another replay starts. Its result cannot
+replace the new selection. Closing the window forgets the recording and pin.
+No action fetches remote content or runs HTML.
+
 ## Replay an address
 
 Run `komori --replay ADDRESS DIRECTORY` to debug a signed recording offline.
@@ -64,8 +87,11 @@ address=naddr1qq9xkmm0v36j6ar9wd6qygxlcy27a4t0clnweksqywgmeh37hdrurtw8ejygk6sqwr
 komori --replay "$address" "$recording"
 ```
 
-Save the printed pin. Move `valid.json` out of `events`. Replaying the pin
-should report no match. Replaying the named address should now show a
+Copy the `nevent` printed beside **Pin**. Run
+`komori --replay "$pin" "$recording"` after assigning it to `pin`.
+For the window, run `komori --recording "$recording"`, paste the value of
+`address`, then choose Resolve and Pin.
+Move `valid.json` out of `events`. Replaying the pin should report no match. Replaying the named address should now show a
 different event ID and optional `shell` request with the same HTML hash.
 Changing the HTML should retain the selected identity and refuse the
 artifact. Restore the original bytes before retrying.
@@ -196,6 +222,13 @@ control bounds, checksum refusal, Escape and retry. Open a local build, then
 replace it with the pin. Check both chooser prompts clear the entry. Close
 the window with the pin active. Require disabled Reload and no IPv4 or IPv6
 socket or connect calls in the inspector trace.
+
+Run `python3 -B dev/picker.py "$binary" --recording` and repeat with
+`--recording-2x`. Check Resolve before and after pasting, select the signed
+event, pin it, remove it and retry. Refresh should select the other event
+with the same HTML hash and a different optional request. File watches
+require no recording files to open on paste and no artifact to open on a
+pin miss. They cannot identify the reader.
 
 For delayed file reads, run `python3 -B dev/picker.py "$binary" --cancel-read`.
 The scripted portal returns both paths. The tracer delays the worker

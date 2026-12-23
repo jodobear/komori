@@ -1,10 +1,13 @@
 //! GTK owns controls and text only. No renderer or message bridge.
+mod recording;
 use crate::choose;
 use crate::inspect::{POLICY, Pair, Report, UNVERIFIED_ADDRESS, address_identity};
 use bech32::Checksum as _;
 use gtk::{gio, prelude::*};
+use recording::{Recording, Request};
 use relm4::prelude::*;
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
 const HISTORY_LIMIT: usize = 6;
 const ADDRESS_PROMPT: &str = "Inspect an address";
@@ -13,14 +16,14 @@ const NO_RESOLVER: &str = "No resolver configured.";
 // so clipping an oversized paste cannot leave an address the decoder accepts.
 const ENTRY_LIMIT: i32 = (bech32::Bech32::CODE_LENGTH + 1) as i32;
 
-pub fn run(pair: Option<Pair>) -> std::process::ExitCode {
+pub fn run(pair: Option<Pair>, directory: Option<PathBuf>) -> std::process::ExitCode {
     if gtk::init().is_err() {
         eprintln!("GTK could not open the display. Use --inspect for offline verification.");
         return std::process::ExitCode::FAILURE;
     }
     let app = RelmApp::new("org.komori.Inspector").with_args(vec!["komori".into()]);
     app.allow_multiple_instances(true);
-    app.run::<Window>(pair);
+    app.run::<Window>((pair, directory));
     std::process::ExitCode::SUCCESS
 }
 
@@ -34,9 +37,16 @@ impl Window {
         let app = relm4::main_application();
         for (name, enabled) in [
             ("open", self.state.can_open()),
+            ("resolve", self.state.can_resolve()),
+            (
+                "pin",
+                self.state.can_resolve() && self.state.recording.can_pin(),
+            ),
+            ("refresh", self.state.can_resolve()),
             (
                 "reload",
-                self.state.phase == Phase::Idle && self.pair.is_some(),
+                (self.state.phase == Phase::Idle && self.pair.is_some())
+                    || self.state.can_resolve(),
             ),
         ] {
             app.lookup_action(name)
@@ -55,6 +65,7 @@ impl Window {
             return;
         }
         self.clear_build();
+        self.state.recording.reset();
         self.state.phase = Phase::Address(
             address_identity(input)
                 .map_err(|error| format!("{error} Press Ctrl+L to replace the address.")),
@@ -63,6 +74,8 @@ impl Window {
 
     fn clear_address(&mut self) {
         if matches!(self.state.phase, Phase::Address(_)) {
+            self.state.recording.reset();
+            self.state.current = None;
             self.state.phase = Phase::Empty(ADDRESS_PROMPT);
         }
     }
@@ -84,6 +97,7 @@ impl Window {
             return None;
         }
         self.clear_build();
+        self.state.recording.reset();
         let request = gio::Cancellable::new();
         self.state.phase = Phase::Choosing(request.clone());
         Some(request)
@@ -122,12 +136,19 @@ enum Phase {
 
 #[derive(Default)]
 struct State {
+    recording: Recording,
     current: Option<Report>,
     phase: Phase,
     history: VecDeque<&'static str>,
 }
 
 impl State {
+    fn can_resolve(&self) -> bool {
+        self.recording.directory.is_some()
+            && !self.recording.busy()
+            && matches!(self.phase, Phase::Address(Ok(_)))
+    }
+
     fn can_open(&self) -> bool {
         matches!(
             self.phase,
@@ -135,10 +156,22 @@ impl State {
         )
     }
 
+    fn replayed(&mut self, cancel: gio::Cancellable, outcome: crate::replay::Outcome) {
+        if let Some(report) = self.recording.finish(cancel, outcome) {
+            self.note(report.title);
+            self.current = Some(report);
+        }
+    }
+
     fn title(&self) -> &'static str {
         match self.phase {
             Phase::Empty(title) => title,
-            Phase::Address(Ok(_)) => UNVERIFIED_ADDRESS,
+            Phase::Address(Ok(_)) if self.recording.cancelling() => "Cancelling previous read…",
+            Phase::Address(Ok(_)) if self.recording.busy() => "Reading recording…",
+            Phase::Address(Ok(_)) => self
+                .current
+                .as_ref()
+                .map_or(UNVERIFIED_ADDRESS, |report| report.title),
             Phase::Address(Err(_)) => "Address refused",
             Phase::Choosing(_) => "Choosing files…",
             Phase::Reading => "Verifying build…",
@@ -152,8 +185,17 @@ impl State {
 
     fn detail(&self) -> &str {
         match &self.phase {
+            Phase::Address(Ok(_)) if self.recording.pinned() => {
+                "Pinned event · Resolve retries this pin. Refresh checks the original address."
+            }
+            Phase::Address(Ok(_)) if self.recording.directory.is_some() => {
+                "Local recording · Resolve reads the selected folder. Freshness unknown."
+            }
             Phase::Address(Ok(_)) => NO_RESOLVER,
             Phase::Address(Err(reason)) => reason,
+            Phase::Empty(ADDRESS_PROMPT) if self.recording.directory.is_some() => {
+                "Paste an naddr or nevent. Press Ctrl+Enter to check the local recording."
+            }
             Phase::Empty(ADDRESS_PROMPT) => {
                 "Paste a bare naddr or nevent address, or choose Open to inspect a local build."
             }
@@ -168,7 +210,9 @@ impl State {
     }
 
     fn identity(&self) -> &str {
-        if let Phase::Address(Ok(identity)) = &self.phase {
+        if self.current.is_none()
+            && let Phase::Address(Ok(identity)) = &self.phase
+        {
             return identity;
         }
         self.current
@@ -204,6 +248,7 @@ impl State {
     // A running filesystem read cannot be interrupted reliably. Discard its
     // result and wait for completion before allowing a second read.
     fn cancel(&mut self) {
+        self.recording.reset();
         match &self.phase {
             Phase::Choosing(request) => {
                 let request = request.clone();
@@ -228,6 +273,7 @@ impl State {
 #[derive(Clone, Debug)]
 enum Action {
     AddressEdited,
+    Replay(Request),
     FocusAddress,
     Open,
     Chosen(gio::Cancellable, choose::Selection),
@@ -236,10 +282,20 @@ enum Action {
     Quit,
 }
 
-#[derive(Debug)]
 enum Reply {
     Inspected(Report),
+    Replayed(gio::Cancellable, Box<crate::replay::Outcome>),
     Interrupt,
+}
+
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Inspected(_) => "Inspected",
+            Self::Replayed(..) => "Replayed",
+            Self::Interrupt => "Interrupt",
+        })
+    }
 }
 
 fn load(pair: Pair, sender: &ComponentSender<Window>) {
@@ -248,7 +304,7 @@ fn load(pair: Pair, sender: &ComponentSender<Window>) {
 
 #[relm4::component]
 impl Component for Window {
-    type Init = Option<Pair>;
+    type Init = (Option<Pair>, Option<PathBuf>);
     type Input = Action;
     type CommandOutput = Reply;
     type Output = ();
@@ -286,8 +342,21 @@ impl Component for Window {
 
                     gtk::Button {
                         set_label: "Resolve",
-                        set_tooltip_text: Some(NO_RESOLVER),
-                        set_sensitive: false,
+                        set_action_name: Some("app.resolve"),
+                        set_tooltip_text: Some(if model.state.recording.directory.is_some() { "Replay from the selected recording (Ctrl+Enter)" } else { NO_RESOLVER }),
+                    },
+                    gtk::Button {
+                        set_visible: model.state.recording.directory.is_some(),
+                        set_label: "Pin",
+                        set_action_name: Some("app.pin"),
+                        set_tooltip_text: Some("Replay the exact selected event (Ctrl+P)"),
+                    },
+                    gtk::Button {
+                        #[watch]
+                        set_visible: model.state.recording.directory.is_some() && matches!(model.state.phase,Phase::Address(_)),
+                        set_label: "Refresh",
+                        set_action_name: Some("app.refresh"),
+                        set_tooltip_text: Some("Check the original address again (Ctrl+R)"),
                     },
                 },
 
@@ -308,6 +377,8 @@ impl Component for Window {
                         set_action_name: Some("app.open"),
                     },
                     gtk::Button {
+                        #[watch]
+                        set_visible: !(model.state.recording.directory.is_some() && matches!(model.state.phase,Phase::Address(_))),
                         set_label: "Reload",
                         set_tooltip_text: Some("Check both files again (Ctrl+R)"),
                         set_action_name: Some("app.reload"),
@@ -407,13 +478,20 @@ impl Component for Window {
     }
 
     fn init(
-        pair: Option<Pair>,
+        (pair, directory): Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
         let app = relm4::main_application();
         for (name, message, keys) in [
             ("focus-address", Action::FocusAddress, &["<Primary>l"][..]),
+            (
+                "resolve",
+                Action::Replay(Request::Resolve),
+                &["<Primary>Return"][..],
+            ),
+            ("pin", Action::Replay(Request::Pin), &["<Primary>p"][..]),
+            ("refresh", Action::Replay(Request::Refresh), &[][..]),
             ("open", Action::Open, &["<Primary>o"][..]),
             ("reload", Action::Reload, &["<Primary>r", "F5"][..]),
             ("cancel", Action::Cancel, &["Escape"][..]),
@@ -432,6 +510,7 @@ impl Component for Window {
             Reply::Interrupt
         });
         let mut state = State::default();
+        state.recording.directory = directory;
         if let Some(pair) = &pair {
             load(pair.clone(), &sender);
         } else {
@@ -454,6 +533,10 @@ impl Component for Window {
         _: &Self::Root,
     ) {
         let entry = &widgets.address_entry;
+        let message = match message {
+            Action::Reload if self.state.can_resolve() => Action::Replay(Request::Refresh),
+            other => other,
+        };
         match message {
             Action::AddressEdited => {
                 if self.state.can_open() {
@@ -481,6 +564,19 @@ impl Component for Window {
             Action::Chosen(request, result) => {
                 if let Some(pair) = self.selected(&request, result) {
                     load(pair, &sender);
+                }
+            }
+            Action::Replay(request) => {
+                if self.state.can_resolve()
+                    && let Some(read) = self.state.recording.begin(&entry.text(), request)
+                {
+                    self.state.current = None;
+                    sender.spawn_oneshot_command(move || {
+                        let outcome = crate::replay::resolve(&read.input, &read.directory, || {
+                            read.cancel.is_cancelled()
+                        });
+                        Reply::Replayed(read.cancel, Box::new(outcome))
+                    });
                 }
             }
             Action::Reload => {
@@ -511,6 +607,7 @@ impl Component for Window {
 
     fn update_cmd(&mut self, reply: Reply, _: ComponentSender<Self>, _: &Self::Root) {
         match reply {
+            Reply::Replayed(cancel, outcome) => self.state.replayed(cancel, *outcome),
             Reply::Inspected(report) => self.state.finish(report),
             Reply::Interrupt => return self.quit(),
         }
