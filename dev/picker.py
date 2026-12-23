@@ -589,7 +589,9 @@ def observe():
         require(actual == list(opened), (stage, actual, opened))
         text = [title for role, title in labels if role == 'label']
         joined = ' '.join(text)
-        require(text.count(POLICY) == 1, 'missing blocked policy')
+        expected_policy = RECORDING_POLICY if recording is not None else POLICY
+        require([value for value in text if value in (POLICY, RECORDING_POLICY)] == [expected_policy],
+                (stage, 'wrong inspection policy'))
         if stage == 'fresh':
             require(text[len(current) + 1:] == [''], 'old history after restart')
         if not pair and stage == 'idle':

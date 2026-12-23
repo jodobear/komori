@@ -147,7 +147,8 @@ def check_title_probe(lines, bound):
 
 def check_current_status(text, expected):
     # History can mention earlier states. The current panel cannot.
-    states = {"Open refused", "Preview refused", "Reload refused", "Open staged build",
+    states = {"Starting preview", "Reloading fixture", "Waiting for supervisor",
+              "Open refused", "Preview refused", "Reload refused", "Open staged build",
               "Ready to preview", "No code ran", "No prepared preview for this event",
               "Manifest does not match", BYTES_REFUSAL, "Generation 1 closed",
               "Restore the signed HTML", "Restore the signed manifest", "Retry",
@@ -156,15 +157,16 @@ def check_current_status(text, expected):
     if {label for label in states if label in text} != expected_states:
         raise ValueError(f"wrong workspace status: {text!r}")
 
-    # Remove each expected phrase once. This separates the Reload button
-    # from a Reload refusal and the host test prompt from prior decisions.
-    rest = text
-    for label in expected_states:
+    action = "Retry" if "Retry" in expected_states else "Reload"
+    toolbar = f"Open Preview {action} Close"
+    if text.count(toolbar) != 1 or text.count("No grant") != 1:
+        raise ValueError(f"wrong workspace actions or authority: {text!r}")
+    rest = text.replace(toolbar, "", 1).replace("No grant", "", 1)
+    if "Preview refused" in expected_states:
+        rest = rest.replace("then retry Preview", "", 1)
+    for label in expected_states - {"Retry"}:
         rest = rest.replace(label, "", 1)
-    buttons = re.findall(r"\b(?:Reload|Retry)\b", rest)
-    if buttons != ([] if "Retry" in expected_states else ["Reload"]):
-        raise ValueError(f"wrong reload action: {text!r}")
-    if re.search(r"\b(?:granted|permissions?|(?:frame|generation) \d+|(?:stale |test )?prompt|"
+    if re.search(r"\b(?:grants?|granted|permissions?|reload|retry|(?:frame|generation) \d+|prompt|"
                  r"event selected|build inspected|navigation denied|(?:preview|reload) admitted)\b",
                  rest, re.IGNORECASE):
         raise ValueError(f"unexpected current decision: {text!r}")

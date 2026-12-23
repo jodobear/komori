@@ -318,7 +318,7 @@ class BindingTest(unittest.TestCase):
                             log.replace("(4, 1), (4, 16), ", "", 1)):
                     with self.assertRaises(ValueError):
                         demo.check_keyboard(bad, case)
-        common = "Open Preview Reload No bound document No grant "
+        common = "Open Preview Reload Close No bound document No grant "
         ready = ("Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
                  "Required: none Optional: none Available: none")
         refusal = "Preview refused HTML differs from the signed hash No code ran Restore the signed HTML"
@@ -331,12 +331,16 @@ class BindingTest(unittest.TestCase):
             ("swapped", "Preview refused Manifest does not match No code ran Restore the signed manifest"),
         ]:
             demo.check_inspection(common + body, stage)
+            for button in ("Open", "Preview", "Reload", "Close"):
+                with self.subTest(stage=stage, button=button), self.assertRaises(ValueError):
+                    demo.check_inspection(common.replace(button, "") + body, stage)
             for extra in ("No prepared preview for this event", "Manifest does not match",
                           "HTML differs from the signed hash", "Open refused", "Preview refused",
                           "Ready to preview", "Open staged build", "No code ran", "Reload refused",
                           "Generation 1 closed", "Generation 2 open", "Permissions granted", "Retry",
                           "Frame 3 bound", "Test prompt expired", "Stale prompt rejected",
-                          "Restore the signed HTML", "Restore the signed manifest"):
+                          "Restore the signed HTML", "Restore the signed manifest", "Starting preview",
+                          "Reloading fixture", "Waiting for supervisor"):
                 if extra not in body:
                     with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
                         demo.check_inspection(common + body + " " + extra, stage)
@@ -347,21 +351,21 @@ class BindingTest(unittest.TestCase):
 
     def test_workspace_history_and_title_probe(self):
         nav = "Host navigation blocked. Only the local preview is allowed."
-        fixture = ("napplet-web Verified fixture SHA-256 4163 No domains Publisher Close No grant "
+        fixture = ("napplet-web Verified fixture SHA-256 4163 No domains Publisher Open Preview Reload Close No grant "
                    "Conformant napplet fixture Host test prompt pending")
         first = ("Preview refused Event selected Preview admitted\n"
                  "Generation 1 open Test prompt pending Test prompt expired\n"
                  "Test prompt pending Navigation denied")
-        first_body = f"{fixture} Frame 1 bound Reload {nav}"
+        first_body = f"{fixture} Frame 1 bound {nav}"
         second = ("Generation 1 closed Event selected Reload refused\n"
                   "Event selected Reload admitted Generation 2 open\n"
                   "Test prompt pending Stale prompt rejected")
-        second_body = f"{fixture} Frame 2 bound Reload {nav}"
+        second_body = f"{fixture} Frame 2 bound {nav}"
         refused = ("Generation 1 open Test prompt pending Test prompt expired\n"
                    "Test prompt pending Navigation denied Generation 1 closed\n"
                    "Event selected Reload refused")
         refused_body = (f"Reload refused HTML differs from the signed hash No bound document No grant "
-                        f"Generation 1 closed Retry Close {nav}")
+                        f"Generation 1 closed Open Preview Retry Close {nav}")
         for stage, body, history in [
             (1, first_body, first),
             (2, second_body, second),
@@ -384,6 +388,7 @@ class BindingTest(unittest.TestCase):
                                                 "author-workspace", stage)
             for extra in ("Frame 3 bound", "Frame3bound", "Frame 4 retired", "Test prompt expired",
                           "Stale prompt rejected", "Reload admitted", "Navigation denied",
+                          "Starting preview", "Reloading fixture", "Waiting for supervisor",
                           "Reload" if stage is None else "Retry"):
                 with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
                     demo.check_workspace_labels(f"{extra} {text}", "author-workspace", stage)
@@ -395,6 +400,10 @@ class BindingTest(unittest.TestCase):
                 text.replace(history, history.split(maxsplit=2)[2]),
                 text.replace(history, " ".join(reversed(history.splitlines()))),
                 text.replace("No grant", "Granted"),
+                text.replace("No grant", "No grant Grant pending"),
+                text.replace("No grant", "No grant Grant active"),
+                text.replace("No grant", "No grant Grant refused"),
+                text.replace("No grant", "No grant No grant"),
                 text.replace("Test prompt pending", "Permission request pending"),
             ):
                 with self.subTest(stage=stage, text=wrong), self.assertRaises(ValueError):
@@ -409,9 +418,9 @@ class BindingTest(unittest.TestCase):
              "Preview admitted Generation 1 open Test prompt pending\n"
              "Test prompt expired Test prompt pending Navigation denied\n"
              "Generation 1 closed Reload refused"),
-            ("author-idle", "idle", "Open Preview Reload Open staged build No bound document No grant",
+            ("author-idle", "idle", "Open Preview Reload Close Open staged build No bound document No grant",
              "No host events"),
-            ("author-inspect", "inspect", "Open Preview Reload No bound document No grant "
+            ("author-inspect", "inspect", "Open Preview Reload Close No bound document No grant "
              "Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
              "Required: none Optional: none Available: none", "Event selected Build inspected"),
         ]:
