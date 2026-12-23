@@ -339,6 +339,8 @@ def check_keyboard(log, case="author-workspace"):
         expected.append(f"/tmp/{image}.png")
         if stage in ("idle", "miss", "unqualified", "inspect", "swapped", "blocked"):
             expected.append(f"KBLANK {stage}")
+        elif stage == "refusal":
+            expected.append("KSESSION refusal captured")
         observed = [(i, event) for i in files for event in (1, 16)]
         row = f"KFILES {stage} {observed}"
         if 1 in files and 4 in files:
@@ -359,7 +361,9 @@ def check_keyboard(log, case="author-workspace"):
     for line in log.splitlines():
         if line.startswith("KPAINT ") and " Saved " in line:
             actual.append(line.split()[1])
-        if any(marker in line for marker in ("KFILES", "KBLANK", "KSELECT", "KBUILD", "KSESSION key")) or line in effects:
+        if line in effects or any(marker in line for marker in (
+            "KFILES", "KBLANK", "KSELECT", "KBUILD", "KSESSION key", "KSESSION refusal captured",
+        )):
             actual.append(alternate_order.get(line, line))
         match = re.search(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)$", line)
         if match:

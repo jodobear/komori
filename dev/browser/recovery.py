@@ -36,32 +36,42 @@ def split(output, log):
 
 
 def labels(case, stage, text):
-    body, heading, details = " ".join(text.split()).partition("Host history")
-    if not heading or body.count("No grant") != 1:
-        raise ValueError(f"missing host authority label for {stage}: {text!r}")
+    panel = " ".join(text.split())
+    body, heading, details = panel.partition("Host history")
+    paused = stage.startswith("recovery")
+    refused = stage == "recovery-refused"
+    if paused:
+        title = "Retry refused" if refused else "Preview paused"
+    else:
+        title = "Workspace" if stage == "idle" else "napplet-web"
+    action = "Retry" if paused else "Reload"
+    toolbar = f"{title} Open Preview {action} Close "
+    if not heading or body.count("No grant") != 1 or not body.startswith(toolbar):
+        raise ValueError(f"wrong recovery title, actions or authority for {stage}: {text!r}")
     reason = "Preview deadline expired" if case.endswith("delay") else "Preview process exited"
-    expected_reasons = [reason] if stage.startswith("recovery") else []
-    if (re.findall(r"Preview (?:deadline expired|process exited)", " ".join(text.split())) != expected_reasons
-            or (expected_reasons and reason not in body)):
-        raise ValueError(f"missing or conflicting preview reason for {stage}: {text!r}")
+    expected_states = [title, reason] if paused else []
+    if refused:
+        expected_states.append(BYTES)
+    # History may say Reload refused after a successful retry. Current
+    # recovery titles, reasons and byte refusals belong only in the panel.
+    markers = rf"Preview (?:paused|deadline expired|process exited)|Retry refused|{BYTES}"
+    if re.findall(markers, body) != expected_states or re.search(markers, details) or "Reload refused" in body:
+        raise ValueError(f"missing or conflicting recovery state for {stage}: {text!r}")
+    frames = re.findall(r"\bFrame *(\d+) *bound\b", body)
+    if frames != ([stage[-1]] if stage.startswith("demo-") else []):
+        raise ValueError(f"wrong recovery frame for {stage}: {text!r}")
     if stage == "idle":
         expected = ["Open staged build", "Workspace", "No bound document"]
     elif stage == "inspect":
         expected = ["Ready to preview", "Verified fixture", "Publisher", "No bound document"]
     elif stage in ("demo-1", "demo-2"):
-        frame = stage[-1]
-        body = re.sub(r"\bFrame *(\d+) *bound\b", r"Frame \1 bound", body)
         expected = [
-            f"Frame {frame} bound", "Host test prompt pending", "Publisher", "Verified fixture",
+            "Host test prompt pending", "Publisher", "Verified fixture",
             "Conformant napplet fixture", "Host navigation blocked", "Only the local preview is allowed",
         ]
     else:
-        expected = ["Retry", "No bound document", "Ctrl+R", "pinned event", "signed HTML"]
-        if stage == "recovery-refused":
-            expected += [BYTES, "Retry refused"]
-        elif BYTES in body:
-            raise ValueError(f"premature byte refusal for {stage}: {text!r}")
-        if re.search(r"Conformant napplet fixture|Verified fixture|Publisher|Frame [12] bound|Host test prompt pending", body):
+        expected = ["No bound document", "Ctrl+R verifies the pinned event and signed HTML again."]
+        if re.search(r"Conformant napplet fixture|Verified fixture|Publisher|Host test prompt pending", body):
             raise ValueError(f"stale preview during {stage}: {text!r}")
     if any(label not in body for label in expected):
         raise ValueError(f"wrong recovery labels for {stage}: {text!r}")

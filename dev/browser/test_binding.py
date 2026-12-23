@@ -289,7 +289,9 @@ class BindingTest(unittest.TestCase):
                 observed = [(file, event) for file in files for event in (1, 16)]
                 image = f"demo-{number}" if number.isdigit() else number
                 trace.append(f"KPAINT /tmp/{image}.png Saved start_us=1 end_us=3")
-                if not number.isdigit() and number != "refusal":
+                if number == "refusal":
+                    trace.append("KSESSION refusal captured")
+                elif not number.isdigit():
                     trace.append(f"KBLANK {number}")
                 trace.append(f"KFILES {number} {observed}")
                 trace.append("KSESSION key " + key)
@@ -298,6 +300,12 @@ class BindingTest(unittest.TestCase):
                 trace.extend(events)
             log = "\n".join(trace)
             demo.check_keyboard(log, case)
+            captured = trace.index("KSESSION refusal captured")
+            for neighbor in (captured - 1, captured + 1):
+                moved = trace.copy()
+                moved[neighbor], moved[captured] = moved[captured], moved[neighbor]
+                with self.subTest(case=case, neighbor=neighbor), self.assertRaises(ValueError):
+                    demo.check_keyboard("\n".join(moved), case)
             for i, row in enumerate(trace):
                 if row.startswith("KPAINT ") and i:
                     early = trace.copy()

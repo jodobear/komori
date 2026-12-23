@@ -98,11 +98,27 @@ class PreviewRecoveryControls(unittest.TestCase):
                     recovery.check_frame_order(changed, view, windows, release)
 
     def test_blank_refusal_keeps_native_reason_and_expanded_history(self):
-        body = ("Retry refused Preview deadline expired HTML differs from the signed hash "
+        body = ("Retry refused Open Preview Retry Close Preview deadline expired HTML differs from the signed hash "
                 "No bound document No grant Ctrl+R verifies the pinned event and signed HTML again.")
         text = body + " Host history Generation 1 closed"
         recovery.labels("author-recover-delay", "recovery-refused", text)
+        paused = text.replace("Retry refused", "Preview paused").replace(recovery.BYTES + " ", "")
+        recovery.labels("author-recover-delay", "recovery-details", paused)
+        fresh = ("napplet-web Open Preview Reload Close Frame 2 bound Host test prompt pending "
+                 "Verified fixture Publisher No grant Conformant napplet fixture "
+                 "Host navigation blocked. Only the local preview is allowed. "
+                 "Host history Reload refused Generation 2 open")
+        recovery.labels("author-recover-delay", "demo-2", fresh)
+        for stage, sample in (("recovery-details", paused), ("demo-2", fresh)):
+            for wrong in (sample.replace(sample.split(" Open ")[0], "Retry refused"),
+                          sample.replace("No grant", "No grant Reload refused"),
+                          sample.replace("No grant", "Frame1bound No grant"),
+                          sample.replace("No grant", "No grant " + recovery.BYTES),
+                          sample.replace("No grant", "No grant Retry refused")):
+                with self.subTest(stage=stage, wrong=wrong), self.assertRaises(ValueError):
+                    recovery.labels("author-recover-delay", stage, wrong)
         for altered in ("Preview process exited " + text, "Preview deadline expired " + text,
+                        text.replace("Retry Close", "Reload Close"), text + " " + recovery.BYTES,
                         text + " Preview process exited",
                         text.replace("deadline expired", "process exited"),
                         text.replace("No grant", "Grant issued"),
