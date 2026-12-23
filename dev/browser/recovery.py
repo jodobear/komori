@@ -15,6 +15,7 @@ FRESH = ["policy", "open-1", "bind-1", "observed-1", "fresh-delivery", "already-
 RETIRED = ["invalidate-1", "close-1", "remove-1"]
 DRAINED = RETIRED + ["late-discard"]
 BYTES = "HTML differs from the signed hash"
+REFUSAL = f"KRECOVER refused {BYTES}. Select the exact build."
 EDITED_HASH = "edd2bdb8fb80bbf186e47e50489c8c710d8df2f14fa638c1bc8c71ea4ede0835"
 
 
@@ -230,7 +231,7 @@ def check(case, record, log):
         "KRECOVER bound view 1 local 1", report(1, FIRST), capture("demo-1"), "KRECOVER armed 1",
         *fault, "KRECOVER detached 1", "KRECOVER observer " + json.dumps(record["recovery"]),
         "KRECOVER old peer gone", capture("recovery"), capture("recovery-details", True),
-        f"KRECOVER edit {EDITED_HASH}", f"KRECOVER refused {BYTES}", capture("recovery-refused", True),
+        f"KRECOVER edit {EDITED_HASH}", REFUSAL, capture("recovery-refused", True),
         f"KRECOVER edit {binding.PREPARED_BUILD.split()[2]}",
         "KRECOVER bound view 2 local 1", report(2, FRESH), "KRECOVER stale completion 1",
         "KRECOVER delivered 2", "KRECOVER duplicate completion 2", capture("demo-2", True),
@@ -252,13 +253,13 @@ def check(case, record, log):
     if frames.records(log, "KNAV") != ["KNAV start", "KNAV srcdoc", "KNAV refused"] * 2:
         raise ValueError("unexpected navigation during recovery")
     for key, effect in (("history", capture("recovery-details", True)),
-                        ("retry", f"KRECOVER refused {BYTES}"),
+                        ("retry", REFUSAL),
                         ("retire", "KSESSION disconnect 2")):
         if log.index("KSESSION key " + key) >= log.index(effect):
             raise ValueError("action missing before its effect")
     retry = [i for i, line in enumerate(log) if line == "KSESSION key retry"]
     order = [log.index(capture("recovery-details", True)), retry[0],
-             log.index(f"KRECOVER refused {BYTES}"), retry[1], log.index("KSESSION admitted 2")]
+             log.index(REFUSAL), retry[1], log.index("KSESSION admitted 2")]
     if sorted(set(order)) != order:
         raise ValueError("changed bytes refusal or corrected retry outside keyboard order")
 
