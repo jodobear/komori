@@ -1225,8 +1225,9 @@ impl Demo {
                     .expect("parser trial")
                     .bind(number, view, sender);
                 if self.workspace.is_some() {
-                    self.status
-                        .set_label(&format!("Frame {number} bound\nHost test prompt pending"));
+                    self.status.set_label(&format!(
+                        "Frame {number} bound    ·    Host test prompt pending"
+                    ));
                 }
             }
             Action::Expire => self.sessions.as_mut().expect("parser trial").expire(view),
