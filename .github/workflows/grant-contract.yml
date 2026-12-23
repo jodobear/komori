@@ -39,7 +39,7 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: . -> ${{ runner.temp }}/native-target
+          workspaces: . -> ../native-target
           # PRs read the shared cache. Only master and manual runs write it.
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Release candidate controls
@@ -52,7 +52,7 @@ jobs:
         run: cargo +1.100.1 fetch --locked
       - name: Native checks, signed fixtures and scripted replay
         env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/native-target
+          CARGO_TARGET_DIR: ${{ github.workspace }}/../native-target
           TMPDIR: ${{ runner.temp }}
         shell: bash
         run: |
@@ -109,7 +109,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: desktop -> ${{ runner.temp }}/inspector-target
+          workspaces: desktop -> ../../inspector-target
           # PRs read the shared cache. Only master and manual runs write it.
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Fetch both locked graphs for offline build and source binding
@@ -118,7 +118,7 @@ jobs:
           cargo +1.100.1 fetch --locked --manifest-path desktop/Cargo.toml
       - name: Verify native inspector without a display
         env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/inspector-target
+          CARGO_TARGET_DIR: ${{ github.workspace }}/../inspector-target
         run: |
           dev/check-desktop
           dev/ci --check-source "$KOMORI_REVISION"

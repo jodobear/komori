@@ -70,6 +70,20 @@ class Gate(unittest.TestCase):
         self.assertEqual(workflow.count('dev/ci --check-source "$KOMORI_REVISION"'), 5)
         mutation_job = workflow.split("  mutations:\n", 1)[1].split("  offline-inspector:", 1)[0]
         self.assertIn("CARGO_TARGET_DIR: ${{ runner.temp }}/mutation-clean-target", mutation_job)
+        # The cache action joins targets to each Cargo workspace.
+        jobs = workflow.split("\njobs:\n")[1]
+        for job, root in (("hosted-slice", "."), ("offline-inspector", "desktop")):
+            steps = jobs.split(f"  {job}:\n")[1].split("\n\n  ", 1)[0]
+            mapping = steps.split("workspaces: ", 1)[1].splitlines()[0]
+            workspace, target = mapping.split(" -> ")
+            self.assertEqual(workspace, root)
+            self.assertFalse(Path(target).is_absolute())
+            self.assertNotIn("$", target)
+            checkout = Path("/work/repo")
+            cached = (checkout / workspace / target).resolve()
+            self.assertFalse(cached.is_relative_to(checkout))
+            cargo = steps.split("CARGO_TARGET_DIR: ", 1)[1].splitlines()[0]
+            self.assertEqual(cached, Path(cargo.replace("${{ github.workspace }}", str(checkout))).resolve())
         # Hosted CI names no mutation, so it runs every one, including FAULTS.
         self.assertEqual([line.strip() for line in workflow.splitlines() if "mutate-host.py" in line],
                          ['python3 -B dev/mutate-host.py --warm-deps 2>&1 | tee "$RUNNER_TEMP/mutations.log"'])
