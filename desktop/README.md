@@ -329,11 +329,16 @@ client fits the output, focused controls are visible and the new refusal
 and recovery text appear inside the report. This checks accessible bounds.
 Inspect the painted focus indicator separately.
 
-Repeat with `--guide`, `--guide-toggle` and `--guide-shortcut` in place of `--compact`.
-Open the guide with F6 and move between its buttons with Tab and Shift+Tab.
-Escape and a second F6 should restore the address. Ctrl+L from a guide opened over recording
-details should select the address. Check popup ownership, keyboard delivery,
-visible focus and the unchanged selection before editing the address.
+Repeat with a guide option in place of `--compact`. Each trial checks
+the popup parent, keyboard delivery, focus and unchanged selected event.
+
+| Option | Expected result |
+| --- | --- |
+| `--guide` | F6 opens the guide. Tab and Shift+Tab move between buttons. Escape returns to the address. |
+| `--guide-toggle` | A second F6 closes the guide and restores address focus. |
+| `--guide-details` | Escape returns to the recording details button. |
+| `--guide-shortcut` | Ctrl+L from the guide over recording details selects the address. |
+| `--guide-report` | Space on **Focus report** moves focus into the report. |
 
 Run the folder chooser trials from a plain launch.
 

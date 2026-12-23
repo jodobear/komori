@@ -27,7 +27,10 @@ TRACED_RECORDING_CASES = (*HELD_CASES, 'recording-timeout')
 RECORDING_CASES = ('recording', 'recording-2x', *TRACED_RECORDING_CASES)
 FOLDER_HELD = 'recording-folder-held'
 FOLDER_CASES = ('recording-folder', 'recording-folder-2x', 'recording-folder-no-portal', FOLDER_HELD)
-GUIDE_DISMISS = {'guide': 'cancel', 'guide-shortcut': 'focus', 'guide-toggle': 'guide'}
+GUIDE_DISMISS = {
+    'guide': 'cancel', 'guide-shortcut': 'focus', 'guide-toggle': 'guide',
+    'guide-details': 'cancel', 'guide-report': 'space',
+}
 GUIDE_CASES = tuple(GUIDE_DISMISS)
 COMPACT_CASES = ('compact', *GUIDE_CASES)
 ENTRY_CASES = (*COMPACT_CASES, *ADDRESS_CASES, *RECORDING_CASES, *FOLDER_CASES)
@@ -1438,7 +1441,7 @@ def compact_trial(press, tree, events, guard, mode):
             key('tab')
             focused(action)
 
-    shortcut = mode == 'guide-shortcut'
+    from_details = mode in ('guide-shortcut', 'guide-details')
     if mode in GUIDE_CASES:
         def guide_step(step, expected, *, popup):
             nodes, rect = focused(expected, popup=popup)
@@ -1452,24 +1455,27 @@ def compact_trial(press, tree, events, guard, mode):
             require(not events(), (step, 'unexpected read during keyboard guide'))
             print('GUIDE', json.dumps([step, guard(popup=popup), rect]), flush=True)
 
-        if shortcut:
+        if from_details:
             focused('Napplet address')
             tab_to_details()
-        guide_step('before', 'Show recording details' if shortcut else 'Napplet address', popup=False)
+        guide_step('before', 'Show recording details' if from_details else 'Napplet address', popup=False)
         key('guide')
         wait_for(lambda: guard(popup=True, waiting=True), 'guide popup did not map')
         guide_step('opened', 'Focus address', popup=True)
         key('tab', popup=True)
         guide_step('tab', 'Focus report', popup=True)
-        key('backtab', popup=True)
-        guide_step('backtab', 'Focus address', popup=True)
+        if mode != 'guide-report':
+            key('backtab', popup=True)
+            guide_step('backtab', 'Focus address', popup=True)
         key(GUIDE_DISMISS[mode], popup=True)
         wait_for(lambda: guard(waiting=True), 'guide popup did not close')
-        guide_step('dismissed', 'Napplet address', popup=False)
+        target = {'guide-details': 'Show recording details', 'guide-report': 'Inspection report'}
+        guide_step('dismissed', target.get(mode, 'Napplet address'), popup=False)
     else:
         focused('Napplet address')
-    if not shortcut:
+    if not from_details and mode != 'guide-report':
         tab_to_details()
+    if mode != 'guide-shortcut':
         key('focus')
         focused('Napplet address')
     key('type:q')
@@ -2166,30 +2172,45 @@ def verify_display(trace, scale, width=760, *, surfaces=1):
 def verify_guide(lines, trace, pid, mode):
     import re
 
-    shortcut = mode == 'guide-shortcut'
+    report = mode == 'guide-report'
+    from_details = mode in ('guide-details', 'guide-shortcut')
     samples = [json.loads(line[6:]) for line in lines if line.startswith(b'GUIDE ')]
-    require([step for step, _, _ in samples] == ['before', 'opened', 'tab', 'backtab', 'dismissed'],
-            'incomplete keyboard guide observations')
-    (_, [parent], address), (_, [_, child], first), (_, _, second), (_, _, back), (_, _, restored) = samples
+    steps = ['before', 'opened', 'tab'] + ([] if report else ['backtab']) + ['dismissed']
+    require([step for step, _, _ in samples] == steps, 'incomplete keyboard guide observations')
+    _, [parent], opener = samples[0]
+    _, [_, child], first = samples[1]
+    restored = samples[-1][2]
     require(parent[:3] == [pid, True, 'Komori'] and child[:3] == [pid, False, '']
             and parent[3] and child[3] and parent[3] != child[3], 'wrong guide window identities')
-    require([rows for _, rows, _ in samples] == [[parent], [parent, child], [parent, child],
-                                                [parent, child], [parent]],
+    require(samples[-1][1] == [parent] and all(rows == [parent, child] for _, rows, _ in samples[1:-1]),
             'guide window identity changed')
-    require((address != restored if shortcut else address == restored)
-            and first == back and first != second, 'wrong guide focus bounds')
+    changed = mode in ('guide-shortcut', 'guide-report')
+    require((opener != restored) == changed and first != samples[2][2]
+            and (report or samples[3][2] == first),
+            'wrong guide focus bounds')
     traversal = ['Keyboard guide', 'Resolve', 'Pin', 'Refresh', 'Open', 'Clear address', 'Quit',
                  'Show recording details']
     tabs = ['tab'] * len(traversal)
-    guide_keys = ['guide', 'tab', 'backtab', GUIDE_DISMISS[mode]]
-    route = tabs + guide_keys if shortcut else guide_keys + tabs + ['focus']
+    guide_keys = ['guide', 'tab'] + ([] if report else ['backtab']) + [GUIDE_DISMISS[mode]]
+    route = tabs + guide_keys if from_details else guide_keys + ([] if report else tabs)
+    if mode != 'guide-shortcut':
+        route.append('focus')
     keys = [line[4:].decode() for line in lines if line.startswith(b'KEY ')]
     require(keys == ['typed fixture', 'preview', *route, 'typed fixture', 'quit'], 'wrong guide action order')
     visible = [line[14:].decode() for line in lines if line.startswith(b'VISIBLE_FOCUS ')]
-    guide_focus = ['Focus address', 'Focus report', 'Focus address', 'Napplet address']
-    order = (traversal + [traversal[-1]] + guide_focus if shortcut else
-             guide_focus + traversal + ['Napplet address'])
-    require(visible == ['Napplet address', *order], 'wrong guide focus order')
+    order = ['Napplet address']
+    if from_details:
+        order.extend([*traversal, 'Show recording details'])
+    order.extend(['Focus address', 'Focus report'])
+    if not report:
+        order.append('Focus address')
+    if mode == 'guide-details':
+        order.append('Show recording details')
+    elif report:
+        order.append('Inspection report')
+    elif not from_details:
+        order.extend(['Napplet address', *traversal])
+    require(visible == [*order, 'Napplet address'], 'wrong guide focus order')
 
     def unique(pattern, description, source=trace):
         matches = list(re.finditer(pattern, source))
@@ -2238,13 +2259,18 @@ def verify_guide(lines, trace, pid, mode):
         'guide': [('1', '1'), ('1', '0')],
         'guide-shortcut': [('29', '1'), ('38', '1'), ('38', '0'), ('29', '0')],
         'guide-toggle': [('64', '1'), ('64', '0')],
+        'guide-details': [('1', '1'), ('1', '0')],
+        'guide-report': [('57', '1'), ('57', '0')],
     }[mode]
-    require(focus_keys == [('15', '1'), ('15', '0'), ('42', '1'), ('15', '1'), ('15', '0'),
-                           ('42', '0'), *dismiss], 'wrong popup keyboard delivery')
-    require(re.search(rf'wl_surface#{overlay}\.attach\(wl_buffer#\d+, 0, 0\)',
-                      trace[configured.end():entered_popup.start()]), 'guide popup lacked mapped buffer')
+    backtab = [] if report else [('42', '1'), ('15', '1'), ('15', '0'), ('42', '0')]
+    require(focus_keys == [('15', '1'), ('15', '0'), *backtab, *dismiss], 'wrong popup keyboard delivery')
+    mapping = trace[configured.end():entered_popup.start()]
+    operations = re.findall(rf'wl_surface#{overlay}\.(attach|commit)\(([^)]*)\)', mapping)
+    require(len(operations) >= 2 and operations[-2][0] == 'attach'
+            and re.fullmatch(r'wl_buffer#\d+, 0, 0', operations[-2][1]) and operations[-1] == ('commit', ''),
+            'guide popup lacked a committed buffer')
     left, top, width, height = map(int, configured.groups())
-    for x, y, w, h in (first, second, back):
+    for _, _, (x, y, w, h) in samples[1:-1]:
         require(w > 0 and h > 0 and left <= x and top <= y and x + w <= left + width
                 and y + h <= top + height, 'guide focus outside configured popup')
 
