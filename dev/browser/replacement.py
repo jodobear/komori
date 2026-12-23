@@ -202,21 +202,25 @@ def check_labels(text, stage):
     if body.count(toolbar) != 1:
         raise ValueError(f"incorrect replacement controls at {stage}: {text!r}")
     body = body.replace(toolbar, "", 1)
+    build = ["napplet-web", "Verified fixture", "SHA-256", "4163", "Publisher 68da9b00a6aaf3d5"]
     if generation is not None:
-        required = ["napplet-web", "Verified fixture", "4163", "68da9b00a6aaf3d5",
+        required = [*build,
                     "Conformant napplet fixture",
                     f"Frame {generation} bound", "Host test prompt pending"]
         if stage == "candidate":
-            required.extend(["Candidate unprepared", "146fbedb0360", "9dccc293d56c"])
+            active, _, candidate = body.partition("Candidate unprepared")
+            if build[-1] not in active or "Event 146fbedb0360" not in candidate:
+                raise ValueError("active and inspected identities do not match their panels")
+            required.extend(["Candidate unprepared", "Event 146fbedb0360", "Publisher 9dccc293d56c"])
     elif refused_stage:
         required = ["Replace refused", "Preview blank", "No bound document", UNPREPARED]
     elif stage == "idle":
         required = ["Open staged build", "No bound document"]
     else:
-        required = ["Ready to preview", READY, "Verified fixture", "871792cc4026", "68da9b00a6aa"]
+        required = [*build, "Ready to preview", READY, "Event 871792cc4026"]
     if any(body.count(word) != 1 for word in [*required, "No grant"]):
         raise ValueError(f"missing replacement labels at {stage}: {text!r}")
-    status = ("Replace refused", "Preview blank", "No bound document", "Ready to preview",
+    status = ("No code ran", "Replace refused", "Preview blank", "No bound document", "Ready to preview",
               "Candidate unprepared", "Candidate refused", READY, "Host test prompt pending", "Conformant napplet fixture",
               "Open staged build", "Starting preview", "Reloading fixture", "Open refused",
               "Preview refused", "Reload refused", UNPREPARED)
@@ -227,6 +231,9 @@ def check_labels(text, stage):
         raise ValueError(f"incorrect active generation at {stage}: {text!r}")
     for label in [*required, "No grant"]:
         body = body.replace(label, "", 1)
+    if any(word in body for word in ("napplet-web", "Verified fixture", "SHA-256", "Publisher", "Event ",
+                                     "146fbedb0360", "9dccc293d56c", "871792cc4026", "68da9b00a6aa")):
+        raise ValueError(f"unexpected build identity at {stage}")
     if (re.search(r"\b(?:grant\w*|permissions?|approv\w*|authoriz\w*|prompt|"
                   r"(?:frame|generation) *\d+\w*|admitted|navigation denied)\b", body, re.IGNORECASE)
             or re.search(r"\b(?:Open|Close|Preview|Replace|Reload|Retry)\b", body)):

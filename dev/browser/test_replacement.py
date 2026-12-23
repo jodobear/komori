@@ -131,14 +131,19 @@ class ReplacementReplay(unittest.TestCase):
 
     def test_candidate_labels_keep_native_active_identity(self):
         text = (
-            "napplet-web Open Replace Reload Close Verified fixture 4163 68da9b00a6aaf3d5 No grant "
+            "napplet-web Open Replace Reload Close Verified fixture SHA-256 4163 Publisher 68da9b00a6aaf3d5 No grant "
             "Conformant napplet fixture Frame1bound Host test prompt pending Candidate unprepared "
-            "146fbedb0360 9dccc293d56c Host history Generation 1 open Test prompt pending "
+            "Event 146fbedb0360 Publisher 9dccc293d56c Host history Generation 1 open Test prompt pending "
             "Test prompt expired Test prompt pending Navigation denied Event selected Open refused"
         )
         text = text.replace("Host history ", "Host history Preview admitted ", 1)
         replacement.check_labels(text, "candidate")
         for wrong in (text.replace("Frame1bound", "Frame2bound"),
+                      text.replace("68da9b00a6aaf3d5", "other", 1)
+                          .replace("9dccc293d56c", "68da9b00a6aaf3d5").replace("other", "9dccc293d56c"),
+                      text.replace("Event 146fbedb0360 Publisher 9dccc293d56c",
+                                   "Publisher 146fbedb0360 Event 9dccc293d56c"),
+                      text.replace("Host history", "No code ran Host history"),
                       text.replace("68da9b00a6aaf3d5", "9dccc293d56c8d53"),
                       text.replace("Candidate unprepared", "Candidate prepared"),
                       text.replace("Host history", "Preview blank Host history"),
@@ -149,6 +154,29 @@ class ReplacementReplay(unittest.TestCase):
                       text.replace("Replace Reload", "Replace Retry")):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 replacement.check_labels(wrong, "candidate")
+
+    def test_blank_refusal_has_no_verified_build(self):
+        text = (
+            "Replace refused Open Preview Retry Close Preview blank No prepared preview for this event. "
+            "No bound document No grant Host history Test prompt expired Test prompt pending "
+            "Navigation denied Event selected Open refused Generation 1 closed Event selected Replace refused"
+        )
+        replacement.check_labels(text, "refused-1")
+        for leaked in ("Verified fixture", "napplet-web", "SHA-256", "Publisher", "871792cc4026",
+                       "68da9b00a6aaf3d5", "146fbedb0360", "9dccc293d56c"):
+            with self.subTest(leaked=leaked), self.assertRaises(ValueError):
+                replacement.check_labels(leaked + " " + text, "refused-1")
+
+    def test_prepared_candidate_has_one_publisher(self):
+        text = (
+            "napplet-web Open Preview Reload Close Ready to preview Verified fixture SHA-256 4163 "
+            "Publisher 68da9b00a6aaf3d5 No grant Candidate prepared Event 871792cc4026 "
+            "Host history Event selected Build inspected"
+        )
+        replacement.check_labels(text, "inspect")
+        for bad in ("Publisher 68da9b00a6aa ", "Candidate unprepared ", "Frame2bound "):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                replacement.check_labels(bad + text, "inspect")
 
     def test_fresh_delivery_and_stale_rejection_after_repair(self):
         good = recovery_trace()
@@ -171,4 +199,7 @@ class ReplacementReplay(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    result = unittest.main(exit=False).result
+    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
+        raise SystemExit("incomplete replacement controls")
+    print("Replacement controls passed")

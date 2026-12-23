@@ -135,11 +135,12 @@ impl Flow {
         };
         if let Some(pin) = &controls.pin {
             eprintln!("KPIN candidate {} {}", pin.event_id, pin.publisher);
-            demo.decision.set_label(&format!(
-                "{description}    ·    Event {}    ·    Publisher {}",
-                &pin.event_id[..12],
-                &pin.publisher[..12],
-            ));
+            let mut label = format!("{description}    ·    Event {}", &pin.event_id[..12]);
+            // Before launch the main publisher already names this candidate.
+            if live || inspected.as_ref().is_ok_and(Option::is_none) {
+                label.push_str(&format!("    ·    Publisher {}", &pin.publisher[..12]));
+            }
+            demo.decision.set_label(&label);
         }
         demo.decision.set_visible(true);
         if !live {
@@ -450,13 +451,19 @@ impl Flow {
             Action::Retire => {
                 assert!(matches!(self.phase, Phase::Idle | Phase::Refused(_)));
                 let session = demo.sessions.as_mut().unwrap();
-                assert!(session.generation > 0 && session.host.is_empty());
+                assert!(session.host.is_empty() && session.live.is_none());
                 if let Some(held) = session.held.take() {
                     assert_eq!(session.host.reject(held), Err(komori::Error::Revoked));
                 }
                 eprintln!("KSESSION empty");
                 eprintln!("KREPLACE closed blank");
-                self.finish(demo, r#"["closed-blank"]"#);
+                if session.generation == 0 {
+                    // No WebKit host page exists before the initial Preview.
+                    self.phase = Phase::Closed;
+                    println!("retired");
+                } else {
+                    self.finish(demo, r#"["closed-blank"]"#);
+                }
             }
             Action::Stop(reason) => {
                 assert!(
