@@ -43,7 +43,11 @@ GUIDE_DISMISS = {
     'guide-details': 'cancel', 'guide-report': 'space',
 }
 GUIDE_CASES = tuple(GUIDE_DISMISS)
-COMPACT_CASES = ('compact', *GUIDE_CASES)
+POPUP_CASES = (*GUIDE_CASES, 'sessions')
+COMPACT_CASES = ('compact', *POPUP_CASES)
+SESSION_BUTTONS = ['New window', f'Show {INSPECTOR_TITLE}', f'Close {INSPECTOR_TITLE}']
+COMPACT_TRAVERSAL = ('Keyboard guide', 'Resolve', 'Pin', 'Refresh', 'Open', 'Clear address', 'Quit',
+                     'Show recording details')
 ENTRY_CASES = (*COMPACT_CASES, *ADDRESS_CASES, *RECORDING_CASES, *FOLDER_CASES)
 FOLDER_TRACE = Path('/tmp/folder.trace')
 FOLDER_BUTTON = 'Recording…'
@@ -76,6 +80,18 @@ READ_STATES = {
 def require(condition, reason):
     if not condition:
         raise RuntimeError(reason)
+
+
+def check_sessions_tree(labels, groups, popup):
+    drawers = [buttons for buttons in groups if any(name == 'New window' for name, _ in buttons)]
+    require(len(drawers) == int(popup), 'wrong number of accessible Sessions popovers')
+    buttons = drawers[0] if popup else []
+    names = [name for name, _ in buttons]
+    require(names == (SESSION_BUTTONS if popup else []), ('wrong Sessions actions', names))
+    toolbar = [node for role, name, node in labels if (role, name) == ('button', 'New window')
+               and (name, node) not in buttons]
+    require(len(toolbar) == 1, 'missing or duplicate toolbar New window')
+    return toolbar[0]
 
 
 def wait_for(predicate, label, timeout=6):
@@ -149,6 +165,7 @@ def keyboard(owner, clock=time.monotonic_ns):
             'focus': (29, 38), 'select': (29, 30), 'copy': (29, 46), 'paste': (29, 47),
             'backspace': (14,), 'tab': (15,), 'backtab': (42, 15), 'space': (57,), 'f5': (63,), 'enter': (28,),
             'guide': (64,), 'new-window': (29, 49), 'close-window': (29, 17),
+            'sessions': (29, 42, 31),
             'open': (29, 24), 'recording': (29, 42, 24), 'preview': (29, 28),
             'reload': (29, 19), 'pin': (29, 25), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,),
         }[name]
@@ -602,19 +619,19 @@ def observe():
             require(parent in rows, ('lost original inspector window', rows))
             others = [row for row in rows if row != parent]
             require(len(rows) == 1 + len(others), ('duplicate inspector window', rows))
-            if mode not in GUIDE_CASES:
+            if mode not in POPUP_CASES:
                 require(not others and not popup, ('extra window', rows))
-            require(len(others) <= 1, ('extra guide window', rows))
+            require(len(others) <= 1, ('extra popup window', rows))
             if others:
                 child, = others
                 require(child[:3] == [app.pid, False, ''] and child[3] and child[3] != parent[3],
-                        ('unexpected guide popup', child))
+                        ('unexpected popup', child))
                 if popup_window is None:
-                    require(popup, 'unexpected popup before opening guide')
+                    require(popup, 'unexpected popup before opening it')
                     popup_window = child
-                require(child == popup_window, 'guide popup changed identity')
+                require(child == popup_window, 'popup changed identity')
             if bool(others) != popup:
-                require(waiting, ('wrong guide window state', rows))
+                require(waiting, ('wrong popup window state', rows))
                 return False
             focus.append([parent[:2]])
             return [parent, *others]
@@ -655,8 +672,9 @@ def observe():
             require(sender == address and (frame_path is None or frame_path == frame), 'wrong AT-SPI frame')
             frame_path = frame
             labels = []
+            groups = []
 
-            def visit(path):
+            def visit(path, session_buttons=None):
                 require(len(labels) < 128, 'unbounded accessibility tree')
                 node = bus.get_object(address, path, introspect=False)
                 obj = dbus.Interface(node, accessible)
@@ -666,14 +684,25 @@ def observe():
                     require((role, name) == ('window', INSPECTOR_TITLE),
                             ('wrong AT-SPI inspector frame', role, name))
                 labels.append((role, name, node))
+                if mode == 'sessions' and name == 'Sessions':
+                    session_buttons = []
+                    groups.append(session_buttons)
+                if session_buttons is not None and role == 'button':
+                    session_buttons.append((name, node))
                 for sender, child in obj.GetChildren(timeout=2):
                     require(sender == address, 'different owner')
-                    visit(child)
+                    visit(child, session_buttons)
 
             visit(frame)
             guard(popup=popup)
-            require(sum(role == 'button' and name == 'New window' for role, name, _ in labels) == 1,
-                    'missing or duplicate New window')
+            if mode == 'sessions':
+                toolbar = check_sessions_tree(labels, groups, popup)
+                if popup:
+                    state = dbus.Interface(toolbar, accessible).GetState(timeout=2)
+                    require(not state[0] & FOCUSED, 'toolbar New window focused during Sessions')
+            else:
+                require(sum(role == 'button' and name == 'New window' for role, name, _ in labels) == 1,
+                        'missing or duplicate New window')
             return labels
 
         return app, guard, clients, action, tree
@@ -802,8 +831,8 @@ def observe():
         check('idle', verdict='Inspect an address')
         if mode in COMPACT_CASES:
             compact_trial(press, tree, events, guard, mode)
-            if mode in GUIDE_CASES:
-                guide_parent = guard()
+            if mode in POPUP_CASES:
+                popup_parent = guard()
             send('quit')
         else:
             recording_trial(press, tree, send, recording, pending, describe, events, mode, app.pid)
@@ -828,13 +857,13 @@ def observe():
         return status, elapsed
 
     status, elapsed = wait_exit()
-    if mode in GUIDE_CASES:
+    if mode in POPUP_CASES:
         def unmapped():
             rows = windows(identify=True)
-            require(not rows or rows == guide_parent, ('unexpected window after guide quit', rows))
+            require(not rows or rows == popup_parent, ('unexpected window after popup trial quit', rows))
             return not rows
-        wait_for(unmapped, 'guide parent still mapped')
-        require(not pending and not closed, 'unexpected file chooser during guide exit')
+        wait_for(unmapped, 'popup parent still mapped')
+        require(not pending and not closed, 'unexpected file chooser during popup trial exit')
     if mode.startswith('restart-'):
         retired, = closed
         require(retired[0] not in bus.list_names(), 'old client still connected')
@@ -1492,7 +1521,7 @@ def compact_trial(press, tree, events, guard, mode):
         def selected():
             nonlocal observed
             nodes = tree(popup=popup)
-            focus = [(name, bounds(node)) for role, name, node in nodes
+            focus = [(name, bounds(node), str(node.object_path)) for role, name, node in nodes
                      if role in FOCUS_ROLES and
                      dbus.Interface(node, 'org.a11y.atspi.Accessible').GetState(timeout=2)[0] & FOCUSED]
             if len(focus) != 1 or focus[0][0] != expected or not inside(focus[0][1], window):
@@ -1501,7 +1530,7 @@ def compact_trial(press, tree, events, guard, mode):
                 viewport, = [bounds(node) for _, name, node in nodes if name == 'Inspection report']
                 if not inside(viewport, window) or not inside(focus[0][1], viewport):
                     return False
-            observed = nodes, focus[0][1]
+            observed = nodes, focus[0][1], focus[0][2]
             return True
 
         wait_for(selected, f'missing visible focus on {expected}')
@@ -1509,15 +1538,40 @@ def compact_trial(press, tree, events, guard, mode):
         return observed
 
     def tab_to_details():
-        for action in ('Keyboard guide', 'Resolve', 'Pin', 'Refresh', 'Open', 'Clear address', 'Quit',
-                       'Show recording details'):
+        for action in COMPACT_TRAVERSAL:
             key('tab')
             focused(action)
 
     from_details = mode in ('guide-shortcut', 'guide-details')
-    if mode in GUIDE_CASES:
+    if mode == 'sessions':
+        def sessions_step(step, expected, *, popup):
+            nodes, rect, path = focused(expected, popup=popup)
+            require(address_entry(nodes)[0] == NAMED_ADDRESS
+                    and sum((role, name) == ('label', summary) for role, name, _ in nodes) == 1,
+                    (step, 'Sessions changed address or verified selection'))
+            require(not events(), (step, 'unexpected read during Sessions'))
+            area, = [bounds(node) for role, _, node in nodes if role == 'window']
+            viewport, = [bounds(node) for _, name, node in nodes if name == 'Inspection report']
+            print('SESSIONS', json.dumps([step, guard(popup=popup), rect, path, area, viewport]), flush=True)
+
+        sessions_step('before', 'Napplet address', popup=False)
+        key('sessions')
+        wait_for(lambda: guard(popup=True, waiting=True), 'Sessions popup did not map')
+        sessions_step('opened', 'New window', popup=True)
+        for direction, step, name in [
+            ('tab', 'show', SESSION_BUTTONS[1]),
+            ('tab', 'close', SESSION_BUTTONS[2]),
+            ('backtab', 'show-back', SESSION_BUTTONS[1]),
+            ('backtab', 'new-back', 'New window'),
+        ]:
+            key(direction, popup=True)
+            sessions_step(step, name, popup=True)
+        key('cancel', popup=True)
+        wait_for(lambda: guard(waiting=True), 'Sessions popup did not close')
+        sessions_step('dismissed', 'Napplet address', popup=False)
+    elif mode in GUIDE_CASES:
         def guide_step(step, expected, *, popup):
-            nodes, rect = focused(expected, popup=popup)
+            nodes, rect, _ = focused(expected, popup=popup)
             labels = [(role, name) for role, name, _ in nodes]
             buttons = [name for role, name in labels if role == 'button'
                        and name in ('Focus address', 'Focus report', 'Close guide')]
@@ -2361,6 +2415,88 @@ def verify_guide(lines, trace, pid, mode):
                 and y + h <= top + height, 'guide focus outside configured popup')
 
 
+def verify_sessions(lines, trace, pid, width):
+    import re
+
+    samples = [json.loads(line[9:]) for line in lines if line.startswith(b'SESSIONS ')]
+    steps = ['before', 'opened', 'show', 'close', 'show-back', 'new-back', 'dismissed']
+    require([sample[0] for sample in samples] == steps, 'incomplete Sessions observations')
+    _, [parent], opener, address, window, viewport = samples[0]
+    _, [_, child], *_ = samples[1]
+    require(parent[:3] == [pid, True, INSPECTOR_TITLE] and child[:3] == [pid, False, '']
+            and parent[3] and child[3] and parent[3] != child[3], 'wrong Sessions window identities')
+    require(samples[-1][1:4] == [[parent], opener, address] and address.startswith('/')
+            and all(rows == [parent, child] for _, rows, *_ in samples[1:-1]),
+            'Sessions did not restore the same address or preserve window identity')
+    require(window == [0, 0, width, 640] and viewport[2] > 0 and viewport[3] > 0
+            and all(sample[4:] == [window, viewport] for sample in samples),
+            'Sessions changed inspector geometry')
+    rects = [sample[2] for sample in samples[1:-1]]
+    paths = [sample[3] for sample in samples[1:-1]]
+    require(rects == rects[::-1] and len(set(map(tuple, rects))) == 3
+            and paths == paths[::-1] and len(set(paths)) == 3 and address not in paths,
+            'wrong Sessions focus bounds or control identity')
+    order = ['Napplet address', *SESSION_BUTTONS, *SESSION_BUTTONS[1::-1], 'Napplet address',
+             *COMPACT_TRAVERSAL, 'Napplet address']
+    visible = [line[14:].decode() for line in lines if line.startswith(b'VISIBLE_FOCUS ')]
+    require(visible == order, 'wrong Sessions focus order')
+    keys = [line[4:].decode() for line in lines if line.startswith(b'KEY ')]
+    require(keys == ['typed fixture', 'preview', 'sessions', 'tab', 'tab', 'backtab', 'backtab',
+                     'cancel', *(['tab'] * len(COMPACT_TRAVERSAL)), 'focus', 'typed fixture', 'quit'],
+            'wrong Sessions action order')
+
+    def unique(pattern):
+        matches = list(re.finditer(pattern, trace))
+        require(len(matches) == 1, ('missing or duplicate Sessions Wayland event', pattern))
+        return matches[0]
+
+    toplevel = unique(r'xdg_surface#(\d+)\.get_toplevel\(new id xdg_toplevel#\d+\)')
+    popup = unique(r'xdg_surface#(\d+)\.get_popup\(new id xdg_popup#(\d+), xdg_surface#(\d+),')
+    popup_xdg, widget, root_xdg = popup.groups()
+    xdg = re.findall(r'\.get_xdg_surface\(new id xdg_surface#(\d+), wl_surface#(\d+)\)', trace)
+    require([shell for shell, _ in xdg] == [toplevel[1], popup_xdg]
+            and root_xdg == toplevel[1] and root_xdg != popup_xdg, 'wrong Sessions popup parent')
+    (_, root), (_, overlay) = xdg
+    require(root != overlay, 'Sessions shares the parent surface')
+
+    keyboard = r'wl_keyboard#\d+'
+    focus = list(re.finditer(rf'{keyboard}\.(enter|leave)\(\d+, wl_surface#(\d+)', trace))
+    require([match.groups() for match in focus[:5]] ==
+            [('enter', root), ('leave', root), ('enter', overlay), ('leave', overlay), ('enter', root)],
+            'wrong Sessions Wayland focus route')
+    last_key = trace.rindex('.key(')
+    require(not focus[5:] or (len(focus) == 6 and focus[5].groups() == ('leave', root)
+                              and focus[5].start() > last_key), 'extra Sessions Wayland focus change')
+    entered, left, entered_popup, left_popup, returned = focus[:5]
+    events = rf'{keyboard}\.key\((\d+), \d+, (\d+), (\d+)\)'
+    opening = list(re.finditer(events, trace[entered.end():left.start()]))[-6:]
+    require([match.groups()[1:] for match in opening] ==
+            [('29', '1'), ('42', '1'), ('31', '1'), ('31', '0'), ('42', '0'), ('29', '0')],
+            'Sessions shortcut did not reach the parent')
+    grab = unique(rf'xdg_popup#{widget}\.grab\(wl_seat#\d+, (\d+)\)')
+    destroyed = unique(rf'xdg_popup#{widget}\.destroy\(\)')
+    # GDK can use the S press or a subsequent release it already received.
+    chord_serials = [match[1] for match in opening[2:] if entered.end() + match.start() < grab.start()]
+    require(entered.end() + opening[2].start() < popup.start() < grab.start()
+            < left.start() < entered_popup.start() < destroyed.start() < left_popup.start()
+            < returned.start() < last_key and grab[1] in chord_serials, 'wrong Sessions popup lifetime')
+    delivered = [match[1:] for match in re.findall(events, trace[entered_popup.end():destroyed.start()])]
+    tab = [('15', '1'), ('15', '0')]
+    navigation = tab * 2 + [('42', '1'), *tab, ('42', '0')] * 2 + [('1', '1')]
+    require(delivered in (navigation, [*navigation, ('1', '0')]), 'wrong Sessions popup keyboard delivery')
+
+    mapping = trace[grab.end():entered_popup.start()]
+    configs = re.findall(rf'xdg_popup#{widget}\.configure\((-?\d+), (-?\d+), (\d+), (\d+)\)', mapping)
+    operations = re.findall(rf'wl_surface#{overlay}\.(attach|commit)\(([^)]*)\)', mapping)
+    require(configs and len(operations) >= 2 and operations[-2][0] == 'attach'
+            and re.fullmatch(r'wl_buffer#\d+, 0, 0', operations[-2][1]) and operations[-1] == ('commit', ''),
+            'Sessions popup lacked a committed buffer')
+    left, top, popup_width, popup_height = map(int, configs[-1])
+    for x, y, w, h in rects:
+        require(w > 0 and h > 0 and left <= x and top <= y and x + w <= left + popup_width
+                and y + h <= top + popup_height, 'Sessions focus outside configured popup')
+
+
 def keyboard_display(cmd, paths, dest, keep, scale, *, kde_chooser=False, cpu_load=False):
     # Only the observer gets KWin's emulated input protocol. This entry,
     # menu and output configuration exist only inside the disposable bwrap.
@@ -2571,7 +2707,9 @@ def launch():
             require(0 < width <= 480 and lines.count(b'VISIBLE_REFUSAL') == 1, 'incomplete compact trial')
             if mode in GUIDE_CASES:
                 verify_guide(lines, trace, out['pid'], mode)
-            verify_display(trace, scale, width, surfaces=2 if mode in GUIDE_CASES else 1)
+            if mode == 'sessions':
+                verify_sessions(lines, trace, out['pid'], width)
+            verify_display(trace, scale, width, surfaces=2 if mode in POPUP_CASES else 1)
         else:
             verify_display(trace, scale)
     elif mode in KEYBOARD_CASES:

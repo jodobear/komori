@@ -165,14 +165,7 @@ impl Session {
         {
             return;
         }
-        let root = self
-            .live
-            .borrow()
-            .get(&target)
-            .map(|controller| controller.widget().clone());
-        if let Some(root) = root {
-            root.present();
-        }
+        self.show(target);
     }
 
     // Relm4 shutdown is queued. Recheck ownership even between the two file prompts.
@@ -237,12 +230,10 @@ impl Session {
         root.present();
     }
 
-    pub(super) fn show(&self, id: InstanceId) -> bool {
-        let Some(root) = self.live_root(id) else {
-            return false;
-        };
-        root.present();
-        true
+    pub(super) fn show(&self, id: InstanceId) {
+        if let Some(root) = self.live_root(id) {
+            root.present();
+        }
     }
 
     pub(super) fn close(&self, id: InstanceId) {

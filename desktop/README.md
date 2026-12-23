@@ -420,11 +420,12 @@ client fits the output, focused controls are visible and the new refusal
 and recovery text appear inside the report. This checks accessible bounds.
 Inspect the painted focus indicator separately.
 
-Repeat with a guide option in place of `--compact`. Each trial checks
+Repeat with a popup option in place of `--compact`. Each trial checks
 the popup parent, keyboard delivery, focus and unchanged selected event.
 
 | Option | Expected result |
 | --- | --- |
+| `--sessions` | Ctrl+Shift+S focuses **New window**. Tab reaches **Show Komori #1** and **Close Komori #1**. Escape restores the address. The report keeps its size. |
 | `--guide` | F6 opens the guide. Tab and Shift+Tab move between buttons. Escape returns to the address. |
 | `--guide-toggle` | A second F6 closes the guide and restores address focus. |
 | `--guide-details` | Escape returns to the recording details button. |

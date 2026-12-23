@@ -189,8 +189,18 @@ impl Drawer {
                 }
             }
             Action::Show(id) => {
-                if owner.show(id) {
-                    popover.popdown();
+                let Some(root) = self.root.upgrade().filter(|_| owner.is_live(id)) else {
+                    return;
+                };
+                popover.popdown();
+                if id == self.id {
+                    return;
+                }
+                // KWin declines activation while the popup owns keyboard input.
+                // Let focus return to the inspector before requesting the switch.
+                gtk::prelude::WidgetExt::display(&root).sync();
+                if root.is_active() && owner.is_live(self.id) {
+                    owner.show(id);
                 }
             }
             Action::Close(id) => owner.close(id),
