@@ -318,7 +318,7 @@ class BindingTest(unittest.TestCase):
                             log.replace("(4, 1), (4, 16), ", "", 1)):
                     with self.assertRaises(ValueError):
                         demo.check_keyboard(bad, case)
-        common = "Open Preview No bound document No grant "
+        common = "Open Preview Reload No bound document No grant "
         ready = ("Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
                  "Required: none Optional: none Available: none")
         refusal = "Preview refused HTML differs from the signed hash No code ran Restore the signed HTML"
@@ -335,6 +335,7 @@ class BindingTest(unittest.TestCase):
                           "HTML differs from the signed hash", "Open refused", "Preview refused",
                           "Ready to preview", "Open staged build", "No code ran", "Reload refused",
                           "Generation 1 closed", "Generation 2 open", "Permissions granted", "Retry",
+                          "Frame 3 bound", "Test prompt expired", "Stale prompt rejected",
                           "Restore the signed HTML", "Restore the signed manifest"):
                 if extra not in body:
                     with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
@@ -355,7 +356,7 @@ class BindingTest(unittest.TestCase):
         second = ("Generation 1 closed Event selected Reload refused\n"
                   "Event selected Reload admitted Generation 2 open\n"
                   "Test prompt pending Stale prompt rejected")
-        second_body = f"{fixture} Frame 2 bound {nav}"
+        second_body = f"{fixture} Frame 2 bound Reload {nav}"
         refused = ("Generation 1 open Test prompt pending Test prompt expired\n"
                    "Test prompt pending Navigation denied Generation 1 closed\n"
                    "Event selected Reload refused")
@@ -375,6 +376,11 @@ class BindingTest(unittest.TestCase):
                 if extra not in body:
                     with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
                         demo.check_workspace_labels(f"{extra} {text}", "author-workspace", stage)
+            for extra in ("Frame 3 bound", "Frame 4 retired", "Test prompt expired",
+                          "Stale prompt rejected", "Reload admitted", "Navigation denied",
+                          "Reload" if stage is None else "Retry"):
+                with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
+                    demo.check_workspace_labels(f"{extra} {text}", "author-workspace", stage)
             for wrong in (
                 text + " Untrusted title marker",
                 "Untrusted\n title marker " + text,
@@ -397,9 +403,9 @@ class BindingTest(unittest.TestCase):
              "Preview admitted Generation 1 open Test prompt pending\n"
              "Test prompt expired Test prompt pending Navigation denied\n"
              "Generation 1 closed Reload refused"),
-            ("author-idle", "idle", "Open Preview Open staged build No bound document No grant",
+            ("author-idle", "idle", "Open Preview Reload Open staged build No bound document No grant",
              "No host events"),
-            ("author-inspect", "inspect", "Open Preview No bound document No grant "
+            ("author-inspect", "inspect", "Open Preview Reload No bound document No grant "
              "Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
              "Required: none Optional: none Available: none", "Event selected Build inspected"),
         ]:

@@ -152,10 +152,22 @@ def check_current_status(text, expected):
               "Manifest does not match", BYTES_REFUSAL, "Generation 1 closed",
               "Restore the signed HTML", "Restore the signed manifest", "Retry",
               "Frame 1 bound", "Frame 2 bound", "Host test prompt pending", "No bound document"}
-    if ({label for label in states if label in text} != set(expected) & states
-            or re.search(r"\b(?:granted|permissions?|generation \d+ open|generation (?!1 )\d+ closed)\b",
-                         text, re.IGNORECASE)):
-        raise ValueError(f"contradictory workspace status: {text!r}")
+    expected_states = states.intersection(expected)
+    if {label for label in states if label in text} != expected_states:
+        raise ValueError(f"wrong workspace status: {text!r}")
+
+    # Remove each expected phrase once. This separates the Reload button
+    # from a Reload refusal and the host test prompt from prior decisions.
+    rest = text
+    for label in expected_states:
+        rest = rest.replace(label, "", 1)
+    buttons = re.findall(r"\b(?:Reload|Retry)\b", rest)
+    if buttons != ([] if "Retry" in expected_states else ["Reload"]):
+        raise ValueError(f"wrong reload action: {text!r}")
+    if re.search(r"\b(?:granted|permissions?|(?:frame|generation) \d+|(?:stale |test )?prompt|"
+                 r"event selected|build inspected|navigation denied|(?:preview|reload) admitted)\b",
+                 rest, re.IGNORECASE):
+        raise ValueError(f"unexpected current decision: {text!r}")
 
 
 def check_workspace_labels(text, case, stage):

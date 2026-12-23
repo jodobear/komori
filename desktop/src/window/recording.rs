@@ -421,7 +421,13 @@ mod tests {
 
         record.add("required");
         fs::remove_file(record.0.join(fixture::HASH)).unwrap();
-        let missing = read(&mut source, &address, Request::Refresh);
+        let refresh = source.begin(&address, Request::Refresh).unwrap();
+        let outcome = replay::resolve(&refresh.input, &refresh.directory, || false);
+        let (missing, decision) = source.finish(refresh.cancel, outcome).unwrap();
+        assert_eq!(
+            decision,
+            "Refresh: Verified manifest, artifact refused (Different event from last selection)"
+        );
         assert_eq!(missing.title, "Artifact refused");
         assert!(
             missing
