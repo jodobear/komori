@@ -616,9 +616,62 @@ impl Component for Window {
 }
 
 #[cfg(test)]
+#[path = "../tests/support/recording.rs"]
+mod fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::pointers::{EVENT_ID, PUBLISHER, encode, exact, named, tlv};
+
+    #[test]
+    fn replacement_discards_a_completed_replay_before_presenting_the_new_pin() {
+        let record = fixture::Recording::new("held");
+        record.add("optional");
+        let mut window = Window {
+            pair: None,
+            state: State {
+                phase: Phase::Empty(ADDRESS_PROMPT),
+                ..State::default()
+            },
+        };
+        window.state.recording.directory = Some(record.0.clone());
+        let address = encode("naddr", &named(PUBLISHER, b"koodu-test"));
+        window.edit_address(&address);
+        assert!(window.state.can_resolve());
+        let resolve = |window: &mut Window, input| {
+            let read = window
+                .state
+                .recording
+                .begin(input, Request::Resolve)
+                .unwrap();
+            let outcome =
+                crate::replay::resolve(&read.input, &read.directory, || read.cancel.is_cancelled());
+            assert!(outcome.report.verified);
+            (read.cancel, outcome)
+        };
+
+        let (old, held) = resolve(&mut window, &address);
+        assert!(held.report.identity.contains(EVENT_ID));
+        let replacement = encode("nevent", &exact(fixture::OTHER));
+        window.edit_address(&replacement);
+        assert!(old.is_cancelled());
+        assert!(!window.state.can_resolve());
+        window.state.replayed(old, held);
+        assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
+        assert!(window.state.timeline().is_empty());
+        assert!(window.state.identity().contains(fixture::OTHER));
+        assert!(!window.state.identity().contains(EVENT_ID));
+        assert!(!window.state.recording.can_pin());
+        assert!(window.state.can_resolve());
+
+        let (fresh, report) = resolve(&mut window, &replacement);
+        window.state.replayed(fresh, report);
+        assert_eq!(window.state.title(), "Verified build");
+        assert!(window.state.identity().contains(fixture::OTHER));
+        assert!(!window.state.identity().contains(EVENT_ID));
+        assert_eq!(window.state.timeline(), "Verified build");
+    }
 
     #[test]
     fn replacing_and_refusing_an_address_clears_the_previous_identity() {

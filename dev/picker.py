@@ -20,9 +20,10 @@ CHOOSER = 'org.freedesktop.portal.FileChooser'
 DESKTOP = '/org/freedesktop/portal/desktop'
 SERVICE = 'org.freedesktop.portal.Desktop'
 ADDRESS_CASES = ('address', 'address-2x')
-RECORDING_CASES = ('recording', 'recording-2x')
-SOCKET_CASES = (*ADDRESS_CASES, *RECORDING_CASES)
-KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12', *SOCKET_CASES)
+HELD_CASES = ('recording-cancel', 'recording-close-event', 'recording-close-html')
+RECORDING_CASES = ('recording', 'recording-2x', *HELD_CASES)
+ENTRY_CASES = (*ADDRESS_CASES, *RECORDING_CASES)
+KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12', *ENTRY_CASES)
 SENSITIVE = 1 << 24  # AT-SPI reports sensitivity for GTK controls.
 NAMED_ADDRESS = (
     'naddr1qq9xkmm0v36j6ar9wd6qygxlcy27a4t0clnweksqywgmeh37hdrurtw8ejygk6sqwr9ftzp3hypsgqqq3yus'
@@ -70,7 +71,7 @@ def keyboard(owner, clock=time.monotonic_ns):
         return words(len(buf)) + buf + bytes(-len(buf) % 4)
     def send(obj, op, args):
         peer.sendall(words(obj, (8 + len(args)) << 16 | op) + args)
-        if obj == 4 and op == 10 and os.environ['CASE'] in SOCKET_CASES:
+        if obj == 4 and op == 10 and os.environ['CASE'] in ENTRY_CASES:
             print('KEYEVENT', *struct.unpack('=II', args), flush=True)
     def events():
         send(1, 0, words(3))  # wl_display.sync
@@ -438,7 +439,13 @@ def observe():
 
     prefix = []
     held = None
-    if mode in SOCKET_CASES:
+    if mode in HELD_CASES:
+        import chooser
+        # One candidate makes the first open deterministic. Keep both inodes watched.
+        inputs[1].rename('/tmp/retired.json')
+        held_input = artifact if mode == 'recording-close-html' else inputs[0]
+        prefix = chooser.trace([held_input]) + ['-T', '-e', 'inject=read:delay_enter=4s:when=1']
+    elif mode in ENTRY_CASES:
         prefix = ['./strace', '-D', '-f', '-q', '-s', '128', '-e', 'trace=socket,connect', '-o', '/tmp/network.trace']
     if installed:
         import chooser
@@ -634,7 +641,7 @@ def observe():
         send('quit')
     elif recording is not None:
         check('idle', verdict='Inspect an address')
-        recording_trial(press, tree, send, recording, pending, actions, events)
+        recording_trial(press, tree, send, recording, pending, actions, events, mode, app.pid)
         require(not pending and not closed, 'unexpected file chooser')
     else:
         check('idle', verdict='Inspect an address')
@@ -666,7 +673,7 @@ def observe():
         exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for, retired)
         status, elapsed = wait_exit()
         require(not pending and closed == [retired], 'unexpected chooser after restart')
-    if mode in SOCKET_CASES:
+    if mode in ENTRY_CASES:
         deadline = time.monotonic() + 3
         while True:
             try:
@@ -677,11 +684,13 @@ def observe():
                 require(pid != registry.pid and tracer_status == 0, ('tracer failed', pid, tracer_status))
                 break
             elif time.monotonic() > deadline:
-                raise TimeoutError('network tracer')
+                raise TimeoutError('inspector tracer')
             else:
                 time.sleep(.05)
-        trace = Path('/tmp/network.trace').read_text()
-        print('SOCKETS', json.dumps(trace), flush=True)
+        if mode in HELD_CASES:
+            print('HELD_TRACE', json.dumps(chooser.TRACE.read_text()), flush=True)
+        else:
+            print('SOCKETS', json.dumps(Path('/tmp/network.trace').read_text()), flush=True)
     registry.terminate()
     registry.wait(3)
     if installed or delayed:
@@ -997,7 +1006,7 @@ def address_trial(press, tree, send, events, check, reply):
     send('close')
 
 
-def recording_trial(press, tree, send, recording, pending, actions, events):
+def recording_trial(press, tree, send, recording, pending, actions, events, mode, pid):
     import dbus
 
     first = json.loads(Path('valid.json').read_bytes())
@@ -1013,7 +1022,7 @@ def recording_trial(press, tree, send, recording, pending, actions, events):
     def replay_header(count):
         return ['Offline replay · one recording · freshness unknown', f'Recorded events    {count}']
 
-    def verified(event, pin, optional, count, rule, comparison=None):
+    def verified(event, pin, optional, count, rule, comparison=None, *, damaged=False):
         fields = dict(event['tags'])
         identity = [
             *replay_header(count),
@@ -1025,13 +1034,14 @@ def recording_trial(press, tree, send, recording, pending, actions, events):
             f"Created at     {event['created_at']}",
             f"SHA-256        {fields['x']}",
             f'Pin            {pin}',
-            'Verified artifact · 119 bytes',
+            ('HTML differs from the signed hash. Select the exact build.'
+             if damaged else 'Verified artifact · 119 bytes'),
         ]
         if comparison:
             identity.append(comparison)
         return '\n'.join(identity), f'Required       None\nOptional       {optional}'
 
-    def capture(stage, title, detail, report, *, address=NAMED_ADDRESS, enabled=None):
+    def capture(stage, title, detail, report, *, address=NAMED_ADDRESS, enabled=None, files=()):
         expected = [title, detail, POLICY, *report]
 
         def matches():
@@ -1055,9 +1065,7 @@ def recording_trial(press, tree, send, recording, pending, actions, events):
             require(not pending, (stage, 'unexpected file chooser'))
             opened = events()
             # Directory enumeration order varies. The artifact must open last.
-            expected_files = {'verified': [5, 6, 7], 'pinned': [5, 6, 7],
-                        'pinned miss': [6], 'alternate': [6, 7]}.get(stage, [])
-            require(sorted(opened) == expected_files and (7 not in opened or opened[-1] == 7),
+            require(sorted(opened) == list(files) and (7 not in opened or opened[-1] == 7),
                     (stage, 'unexpected recording reads', opened))
             print('REPLAY_FILES', stage, opened, flush=True)
             print('REPLAY', stage, flush=True)
@@ -1080,20 +1088,105 @@ def recording_trial(press, tree, send, recording, pending, actions, events):
     press('paste')
     capture('address', 'Unverified address', local, [requested, ''], enabled=True)
     press('preview')
-    capture('verified', 'Verified build', local, verified(first, FIRST_PIN, 'None', 2, named))
+    if mode in HELD_CASES:
+        opened = (5, 7) if mode == 'recording-close-html' else (5,)
+        capture('reading', 'Reading recording…', local, [requested, ''], enabled=False, files=opened)
+        tasks = [int(p.name) for p in Path(f'/proc/{pid}/task').iterdir()]
+        before = time.time_ns()
+        if mode == 'recording-cancel':
+            press('cancel')
+            capture('cancelled', 'Inspect an address', empty, [''], address='', enabled=False)
+            press('type:' + ALTERNATE_PIN)
+            replacement = ["Requested identifier    Absent\nRequested publisher     Absent\n"
+                           f"Requested event ID      {alternate['id']}\nRequested kind          Absent\n"
+                           "Relay hints             0", '']
+            capture('replaced', 'Cancelling previous read…', local, replacement,
+                    address=ALTERNATE_PIN, enabled=False)
+            print('HELD', before, time.time_ns(), *tasks, flush=True)
+            capture('drained', 'Unverified address', local, replacement, address=ALTERNATE_PIN, enabled=True)
+            Path('/tmp/retired.json').rename(recording / 'events' / 'optional.json')
+            press('preview')
+            capture('retried', 'Verified build', local, verified(alternate, ALTERNATE_PIN, 'shell', 2, exact),
+                    address=ALTERNATE_PIN, files=(5, 6, 7))
+            send('close')
+        else:
+            send('close')
+            print('HELD', before, time.time_ns(), *tasks, flush=True)
+        return
+    capture('verified', 'Verified build', local, verified(first, FIRST_PIN, 'None', 2, named), files=(5, 6, 7))
     press('pin')
     capture('pinned', 'Verified build', pinned,
-            verified(first, FIRST_PIN, 'None', 2, exact, 'Same signed event'))
+            verified(first, FIRST_PIN, 'None', 2, exact, 'Same signed event'), files=(5, 6, 7))
     # Keep the inode watched after removing it from the recording.
     (recording / 'events' / 'valid.json').rename('/tmp/retired.json')
     press('preview')
     miss = '\n'.join([*replay_header(1), f'Selection      {exact}',
                       'Check the recording or request a different address.'])
-    capture('pinned miss', 'No matching manifest', pinned, [miss, ''])
+    capture('pinned miss', 'No matching manifest', pinned, [miss, ''], files=(6,))
     press('reload')
     capture('alternate', 'Verified build', local,
-            verified(alternate, ALTERNATE_PIN, 'shell', 1, named, 'Different signed event · same HTML hash'))
+            verified(alternate, ALTERNATE_PIN, 'shell', 1, named, 'Different signed event · same HTML hash'),
+            files=(6, 7))
+    original = Path('index.html').read_bytes()
+    artifact = recording / tags['x']
+    for attempt in range(2):
+        artifact.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+        require(events() == [7], 'expected one supervisor edit')
+        press('pin' if not attempt else 'preview')
+        capture('damaged', 'Artifact refused', pinned,
+                verified(alternate, ALTERNATE_PIN, 'shell', 1, exact, 'Same signed event', damaged=True),
+                files=(6, 7))
+        artifact.write_bytes(original)
+        require(events() == [7], 'expected one supervisor repair')
+        press('preview')
+        capture('repaired', 'Verified build', pinned,
+                verified(alternate, ALTERNATE_PIN, 'shell', 1, exact, 'Same signed event'), files=(6, 7))
+    press('f5')
+    capture('refreshed', 'Verified build', local,
+            verified(alternate, ALTERNATE_PIN, 'shell', 1, named, 'Same signed event'), files=(6, 7))
     send('close')
+
+
+def check_recording_hold(mode, pid, held, trace):
+    """Require the inspector worker's real file read to span cancel or close."""
+    import re
+    before, after, *tasks = held
+    lines = trace.splitlines()
+    html = 'a714daf7e639bc250b95c83983bfe84d37692a3a170a36a29905a679cc94bcf8'
+    path = '/tmp/recording/' + (html if mode == 'recording-close-html' else 'events/valid.json')
+    reads = [line for line in lines if ' read(' in line]
+    require(reads, 'missing held read')
+    match = re.fullmatch(r'(\d+)\s+(\d+\.\d{6}) read\((\d+<' + re.escape(path) + r'>), (.*)', reads[0])
+    require(match and int(match[1]) != pid and int(match[1]) in tasks, 'wrong held read')
+    worker, stamp, fd, result = match.groups()
+
+    def ns(value):
+        seconds, micros = value.split('.')
+        require(len(micros) == 6, 'wrong strace precision')
+        return int(seconds) * 10**9 + int(micros) * 1000
+
+    start = ns(stamp)
+    require(start + 1000 < before < after < start + 4_000_000_000, 'action outside held read')
+
+    def exit_time(tid):
+        row, = [line for line in lines if line.split()[0] == str(tid) and '+++' in line]
+        require(row.endswith('+++ exited with 0 +++'), 'worker or inspector failed')
+        return ns(row.split()[1])
+
+    require(after < exit_time(worker) <= exit_time(pid), 'worker or inspector exit order')
+    if mode == 'recording-cancel':
+        timed = re.fullmatch(r'""\.\.\., \d+\) = [1-9]\d* \(DELAYED\) <(\d+\.\d{6})>', result)
+        require(timed and start + ns(timed[1]) > after, 'missing read delay')
+        # Retry opens the same event again and may reuse the worker and descriptor.
+        closes = [line for line in lines if ' close(' in line]
+        require(len(closes) == 2 and closes[0].split()[0] == worker and f'close({fd}) = 0' in closes[0]
+                and ns(closes[0].split()[1]) > after and ns(closes[0].split()[1]) < ns(reads[-1].split()[1])
+                < ns(closes[1].split()[1]), 'missing cancelled reader close or retry')
+    else:
+        require(len(reads) == 1 and result.strip() == '<unfinished ...>', 'close missed pending read')
+        resumed, = [line for line in lines if '<... read resumed>' in line]
+        require(resumed.split()[0] == worker and ns(resumed.split()[1]) > before
+                and resumed.endswith('= ?'), 'worker read not interrupted by close')
 
 
 def verify_keyboard(trace, scale, installed=False, f12=False):
@@ -1162,7 +1255,7 @@ def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in (*SOCKET_CASES, 'keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
+    for name in (*ENTRY_CASES, 'keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
                  'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12', 'cancel-read',
                  'restart-quit', 'restart-close', 'restart-interrupt'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
@@ -1188,7 +1281,7 @@ def launch():
     keep('session.py', Path(__file__).read_bytes())
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
              *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
-    if args.kde_chooser or mode in ('cancel-read', *SOCKET_CASES):
+    if args.kde_chooser or mode in ('cancel-read', *ENTRY_CASES):
         import shutil
         import chooser
         tracer = shutil.which('strace')
@@ -1241,7 +1334,11 @@ def launch():
         expected = ['idle', 'choose manifest', 'pending HTML']
     elif mode in RECORDING_CASES:
         expected = ['idle']
-    if mode in SOCKET_CASES:
+    if mode in HELD_CASES:
+        held, = [list(map(int, line.split()[1:])) for line in result.stdout.splitlines() if line.startswith(b'HELD ')]
+        trace, = [json.loads(line[11:]) for line in result.stdout.splitlines() if line.startswith(b'HELD_TRACE ')]
+        check_recording_hold(mode, out['pid'], held, trace)
+    elif mode in ENTRY_CASES:
         sockets, = [json.loads(line[8:]) for line in result.stdout.splitlines() if line.startswith(b'SOCKETS ')]
         check_address_sockets(sockets, out['pid'])
     if mode in ADDRESS_CASES:
@@ -1259,21 +1356,28 @@ def launch():
         check_reports(result.stdout.splitlines(), expected)
     if mode in RECORDING_CASES:
         lines = result.stdout.splitlines()
-        require([line[7:].decode() for line in lines if line.startswith(b'REPLAY ')] ==
-                ['empty', 'typed', 'cleared', 'address', 'verified', 'pinned', 'pinned miss', 'alternate'],
-                'incomplete recording observations')
-        require([line[8:].decode() for line in lines if line.startswith(b'RESOLVE ')] ==
-                ['empty 0 0', 'typed 1 1', 'cleared 0 0', 'address 1 1'],
-                'missing Resolve sensitivity controls')
-        require([line[4:].decode() for line in lines if line.startswith(b'KEY ')] ==
-                ['typed fixture', 'select', 'copy', 'backspace', 'paste', 'preview', 'pin', 'preview', 'reload'],
-                'incomplete recording shortcuts')
+        steps = ['empty', 'typed', 'cleared', 'address']
+        sensitivity = ['empty 0 0', 'typed 1 1', 'cleared 0 0', 'address 1 1']
+        keys = ['typed fixture', 'select', 'copy', 'backspace', 'paste', 'preview']
+        if mode in HELD_CASES:
+            steps.append('reading')
+            sensitivity.append('reading 0 0')
+            if mode == 'recording-cancel':
+                steps += ['cancelled', 'replaced', 'drained', 'retried']
+                sensitivity += ['cancelled 0 0', 'replaced 0 0', 'drained 1 1']
+                keys += ['cancel', 'typed fixture', 'preview']
+        else:
+            steps += ['verified', 'pinned', 'pinned miss', 'alternate'] + ['damaged', 'repaired'] * 2 + ['refreshed']
+            keys += ['pin', 'preview', 'reload', 'pin', 'preview', 'preview', 'preview', 'f5']
+        for tag, wanted in [('REPLAY ', steps), ('RESOLVE ', sensitivity), ('KEY ', keys)]:
+            require([line[len(tag):].decode() for line in lines if line.startswith(tag.encode())] == wanted,
+                    ('incomplete recording observations', tag))
     if mode == 'cancel-read':
         check_read_states(result.stdout.splitlines(), json.loads((dev / 'admission/optional.json').read_bytes()))
         sizes = {name: (dev / 'admission' / name).stat().st_size
                  for name in ('valid.json', 'optional.json', 'index.html')}
         chooser.check_cancel_trace(result.stdout.decode().splitlines(), out['pid'], sizes)
-    if mode in SOCKET_CASES:
+    if mode in ENTRY_CASES:
         import re
         expected_keys = [tuple(map(int, line.split()[1:])) for line in result.stdout.splitlines() if line.startswith(b'KEYEVENT ')]
         trace = result.stderr.decode()

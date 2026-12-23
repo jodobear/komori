@@ -41,7 +41,7 @@ Exit codes for --replay: 0 verified, 1 refused or missing, 2 usage error.
 
 --recording DIRECTORY opens GTK with a local replay source. Paste an
 address and press Ctrl+Enter to resolve. Ctrl+P pins the event. Ctrl+R
-refreshes the original address. No recording is read until you resolve.
+refreshes the original address. Resolve or Refresh starts the first read.
 
 Build inputs must be local regular files, not final symlinks or devices.
 Limits: manifest 64 KiB; HTML 4 MiB; UTF-8 HTML.
