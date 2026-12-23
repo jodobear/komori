@@ -661,18 +661,14 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
         }
     });
     let interrupt = sender.clone();
-    if workspace::pending_shutdown() {
-        glib::unix_signal_add_local(libc::SIGINT, move || {
+    glib::spawn_future_local(async move {
+        let mut interrupts =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+                .expect("listen for SIGINT");
+        while interrupts.recv().await.is_some() {
             interrupt.input(Action::Stop("interrupt"));
-            glib::ControlFlow::Continue
-        });
-    } else {
-        glib::spawn_future_local(async move {
-            if tokio::signal::ctrl_c().await.is_ok() {
-                interrupt.input(Action::Stop("interrupt"));
-            }
-        });
-    }
+        }
+    });
     if !workspace::active() {
         let click = sender.clone();
         reload.connect_clicked(move |_| click.input(Action::Reload));
