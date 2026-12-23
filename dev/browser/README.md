@@ -453,7 +453,9 @@ replacement trial has one live session at a time.
 
 Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
 toolchains and private setup. Start with a rejected reload and recovery in
-one window. The second command runs and replays all 23 cases.
+one window. The second command runs and replays the cases in
+[the author suite](binding.py). Run the sibling Close and bound storage
+trials separately.
 
 ```sh
 python3 -B dev/browser/trial.py author-retry --replay
@@ -613,6 +615,20 @@ and promise rejection have distinct records. Empty cookie reads with a
 silent setter, unavailable APIs, and unknown results fail the isolation
 check. A denial establishes the observed API behavior. Cleanup of blocked
 stores stays unknown.
+
+Read the outcome for each store separately. `denied` means all three
+operations refused access. `write-readback` means the initial read found
+no value and the final read returned this attempt's marker.
+`previous_marker` is `absent` only when the same store returned its own
+fresh marker in both adjacent observations and the later initial read
+found no value. This applies across a reload or restart. The first
+observation and any gap in positive readback leave that field
+`unproven`. The report makes no claim about deletion from disk.
+
+A silent cookie setter yields `inconclusive-silent-cookie`. If an API is
+`unavailable` or a store returns an `invalid` combination, the trial
+prints the rejected attempt and fails. Incomplete or unordered rows
+fail before classification.
 
 On WebKitGTK 2.54.3 the cookie setter returned and both reads were empty.
 The check exits 3 for this inconclusive result after checking the other

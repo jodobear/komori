@@ -46,28 +46,63 @@ class SilentCookie(ValueError):
     """The setter returned, but neither read exposed a value."""
 
 
-def check_stores(attempt, rows):
+class UnprovenStore(ValueError):
+    def __init__(self, name, attempt, outcomes):
+        super().__init__(f"unproven {name} storage isolation")
+        self.attempt = attempt
+        self.outcomes = outcomes
+
+
+def classify_stores(attempt, rows):
     if (not isinstance(rows, list) or len(rows) != len(STORES)
             or any(not isinstance(row, list) or len(row) != 4
                    or any(type(value) is not str for value in row) for row in rows)
             or tuple(row[0] for row in rows) != STORES):
         raise ValueError("missing or swapped store observations")
-    silent = False
+    outcomes = {}
     for name, before, write, after in rows:
-        if (name, before, write, after) == ("cookie", "empty", "done", "empty"):
-            # Finish validating the other stores before reporting this gap.
-            silent = True
-            continue
         # DOM cookie and localStorage operations return synchronously.
         denials = {"denied-sync"} if name in ("cookie", "local") else DENIED
-        if before in denials and write in denials and after in denials:
-            continue
         absent = "empty" if name == "cookie" else "absent"
-        if before == absent and write == "done" and after == f"{attempt}-{name}":
-            continue
-        raise ValueError(f"unproven {name} storage isolation")
-    if silent:
+        if before == write == after == "unavailable":
+            outcomes[name] = "unavailable"
+        elif before in denials and write in denials and after in denials:
+            outcomes[name] = "denied"
+        elif before == absent and write == "done" and after == f"{attempt}-{name}":
+            outcomes[name] = "write-readback"
+        elif (name, before, write, after) == ("cookie", "empty", "done", "empty"):
+            outcomes[name] = "inconclusive-silent-cookie"
+        else:
+            outcomes[name] = "invalid"
+    return outcomes
+
+
+def check_stores(attempt, rows):
+    outcomes = classify_stores(attempt, rows)
+    for name, observation in outcomes.items():
+        if observation in ("unavailable", "invalid"):
+            raise UnprovenStore(name, attempt, outcomes)
+    if outcomes["cookie"] == "inconclusive-silent-cookie":
         raise SilentCookie("unproven cookie storage isolation")
+
+
+def summarize(nonce, observations):
+    """Report adjacent store evidence after lifecycle and restart checks."""
+    previous = {}
+    for phase, results in enumerate(observations, 1):
+        for generation, rows in enumerate(results, 1):
+            current = classify_stores(f"{nonce}-{phase}-{generation}", rows)
+            # A fresh readback demonstrates that the later read could see a marker.
+            yield phase, generation, {
+                name: {
+                    "observation": observation,
+                    "previous_marker": (
+                        "absent" if previous.get(name) == observation == "write-readback" else "unproven"
+                    ),
+                }
+                for name, observation in current.items()
+            }
+            previous = current
 
 
 def check(case, phase, nonce, record, lines, start):
