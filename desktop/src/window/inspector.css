@@ -1,0 +1,111 @@
+window.komori-inspector,
+window.komori-inspector .report,
+window.komori-inspector .report > viewport {
+  background-color: #080a11;
+  color: #f3f6ff;
+}
+
+window.komori-inspector .host-controls {
+  background-color: #090c15;
+}
+
+window.komori-inspector:not(:backdrop) .host-controls {
+  box-shadow: inset 0 1px #64eadc;
+}
+
+window.komori-inspector button,
+window.komori-inspector entry {
+  background-image: none;
+  border: 1px solid #718096;
+  border-radius: 6px;
+  box-shadow: none;
+  color: #f3f6ff;
+  text-shadow: none;
+}
+
+window.komori-inspector button {
+  background-color: #171d2b;
+  padding: 4px 8px;
+}
+
+window.komori-inspector button.resolve {
+  background-color: #1a302f;
+  border-color: #7d9c99;
+}
+
+window.komori-inspector button:hover {
+  background-color: #253042;
+}
+
+window.komori-inspector button:active {
+  background-color: #304151;
+}
+
+window.komori-inspector button:disabled,
+window.komori-inspector entry:disabled {
+  background-color: #151923;
+  border-color: #424b5a;
+  color: #aab4c5;
+  opacity: 1;
+}
+
+window.komori-inspector entry {
+  background-color: #101622;
+  caret-color: #64eadc;
+  padding: 4px 8px;
+}
+
+window.komori-inspector entry placeholder,
+window.komori-inspector .secondary {
+  color: #98a4b9;
+}
+
+window.komori-inspector entry selection,
+window.komori-inspector label selection {
+  background-color: #64eadc;
+  color: #080a11;
+}
+
+window.komori-inspector button:focus-visible,
+window.komori-inspector entry:focus-within,
+window.komori-inspector label.monospace:focus-visible {
+  outline: 2px solid #64eadc;
+  outline-offset: 2px;
+}
+
+window.komori-inspector .report-title {
+  font-weight: 600;
+}
+
+window.komori-inspector .report-status,
+window.komori-inspector .recording-status {
+  background-color: #101622;
+  border: 1px solid #526078;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+window.komori-inspector .refusal {
+  background-color: #241829;
+  border-color: #f494ce;
+}
+
+window.komori-inspector .identity {
+  background-color: #101622;
+  border: 1px solid #526078;
+  border-radius: 6px;
+}
+
+window.komori-inspector separator {
+  background-color: #526078;
+  min-height: 1px;
+}
+
+window.komori-inspector .report scrollbar trough {
+  background-color: #101622;
+}
+
+window.komori-inspector .report scrollbar slider {
+  background-color: #718096;
+  border-color: #101622;
+}
