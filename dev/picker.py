@@ -1431,6 +1431,31 @@ def check_recording_hold(mode, pid, held, trace):
                 and resumed.endswith('= ?'), 'worker read not interrupted by close')
 
 
+def artifact_calls(lines):
+    """Join a split strace call only with its own reader and syscall."""
+    pending = None
+    for line in lines:
+        tid, stamp, call = line.split(maxsplit=2)
+        resumed = call.startswith(('<... read resumed>', '<... close resumed>'))
+        if not resumed and not call.startswith(('read(', 'close(')):
+            require(not pending or pending[0] != tid, 'reader left an incomplete call')
+            continue
+        if resumed:
+            require(pending and pending[0] == tid, 'unexpected resumed syscall')
+            _, started, prefix = pending
+            marker = '<... ' + prefix.partition('(')[0] + ' resumed>'
+            require(call.startswith(marker), 'wrong resumed syscall')
+            yield tid, started, prefix + call.removeprefix(marker), trace_ns(stamp)
+            pending = None
+        else:
+            require(not pending, 'overlapping artifact calls')
+            if call.endswith(' <unfinished ...>'):
+                pending = tid, stamp, call.removesuffix(' <unfinished ...>')
+            else:
+                yield tid, stamp, call, None
+    require(not pending, 'missing resumed syscall')
+
+
 def check_recording_timeout(pid, samples, trace, artifact):
     """Require a real delayed read, its close, then a complete read on retry."""
     import re
@@ -1440,15 +1465,14 @@ def check_recording_timeout(pid, samples, trace, artifact):
             'wrong timeout observation order')
     path = '/tmp/recording/' + hashlib.sha256(artifact).hexdigest()
     lines = trace.splitlines()
-    calls = [line.split(maxsplit=2) for line in lines
-             if ' read(' in line or ' close(' in line]
+    calls = list(artifact_calls(lines))
     expected = [('read', len(artifact), True), ('close', 0, False),
                 ('read', len(artifact), False), ('read', 0, False), ('close', 0, False)]
     require(len(calls) == len(expected), 'unexpected timeout or retry reads')
 
     intervals = []
     owners = []
-    for (tid, stamp, call), (op, count, delayed) in zip(calls, expected, strict=True):
+    for (tid, stamp, call, resumed), (op, count, delayed) in zip(calls, expected, strict=True):
         args = r', ""(?:\.\.\.)?, (?P<size>\d+)' if op == 'read' else ''
         delay = r' \(DELAYED\)' if delayed else ''
         match = re.fullmatch(rf'{op}\((\d+<{re.escape(path)}>){args}\) = {count}{delay} '
@@ -1458,7 +1482,11 @@ def check_recording_timeout(pid, samples, trace, artifact):
             # A zero-length request returns zero without establishing EOF.
             require(int(match['size']) >= max(count, 1), 'impossible artifact read size')
         when = trace_ns(stamp)
-        intervals.append((when, when + trace_ns(match['duration'])))
+        end = when + trace_ns(match['duration'])
+        if resumed is not None:
+            require(resumed + 1000 >= end, 'resumed before recorded duration')
+            end = max(end, resumed)
+        intervals.append((when, end))
         owners.append((int(tid), match[1]))
 
     (read, returned), (close, closed), (again, finished), (eof, ended), (release, released) = intervals

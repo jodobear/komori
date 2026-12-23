@@ -44,7 +44,19 @@ class ChooserTest(unittest.TestCase):
         samples = [ms * 1_000_000 for ms in (1000, 1200, 6500, 8200, 8300, 8500)]
         samples.extend([[7, 8], [7, 9]])
         check_recording_timeout(7, samples, trace, artifact)
-        for bad in [trace + '\n7 10.000000 +++ exited with 1 +++',
+        # A separate worker may exit while strace is delaying this read.
+        split = trace.replace('""..., 32) = 5 (DELAYED)',
+                              ' <unfinished ...>\n10 7.000000 +++ exited with 0 +++\n'
+                              '8 8.100000 <... read resumed>""..., 32) = 5 (DELAYED)')
+        check_recording_timeout(7, samples, split, artifact)
+        for bad in [split.replace('8 8.100000', '9 8.100000'),
+                    split.replace('8 8.100000', '8 5.100000'),
+                    split.replace('8 8.100000', '8 8.200000'),
+                    split.replace('read resumed', 'close resumed'),
+                    split.replace(' <unfinished ...>', ''),
+                    split.replace('<... read resumed>', ''),
+                    split + '\n8 8.100000 <... read resumed>""..., 32) = 5 (DELAYED) <7.000000>',
+                    trace + '\n7 10.000000 +++ exited with 1 +++',
                     trace + '\n8 9.000000 +++ exited with 0 +++',
                     '9 1.000000 +++ exited with 1 +++\n' + trace,
                     trace.replace('9 8.', '77 8.').replace('9 9.', '77 9.'),
