@@ -1,11 +1,17 @@
 //! GTK owns controls and text only. No renderer or message bridge.
 use crate::choose;
-use crate::inspect::{POLICY, Pair, Report};
+use crate::inspect::{POLICY, Pair, Report, UNVERIFIED_ADDRESS, address_identity};
+use bech32::Checksum as _;
 use gtk::{gio, prelude::*};
 use relm4::prelude::*;
 use std::collections::VecDeque;
 
 const HISTORY_LIMIT: usize = 6;
+const ADDRESS_PROMPT: &str = "Inspect an address";
+const NO_RESOLVER: &str = "No resolver configured.";
+// GTK caps characters, while the decoder caps bytes. Keep one extra character
+// so clipping an oversized paste cannot leave an address the decoder accepts.
+const ENTRY_LIMIT: i32 = (bech32::Bech32::CODE_LENGTH + 1) as i32;
 
 pub fn run(pair: Option<Pair>) -> std::process::ExitCode {
     if gtk::init().is_err() {
@@ -40,6 +46,34 @@ impl Window {
         }
     }
 
+    fn edit_address(&mut self, input: &str) {
+        if !self.state.can_open() {
+            return;
+        }
+        if input.is_empty() {
+            self.clear_address();
+            return;
+        }
+        self.clear_build();
+        self.state.phase = Phase::Address(
+            address_identity(input)
+                .map_err(|error| format!("{error} Press Ctrl+L to replace the address.")),
+        );
+    }
+
+    fn clear_address(&mut self) {
+        if matches!(self.state.phase, Phase::Address(_)) {
+            self.state.phase = Phase::Empty(ADDRESS_PROMPT);
+        }
+    }
+
+    fn clear_build(&mut self) {
+        if self.pair.take().is_some() {
+            self.state.note("Previous inspection cleared");
+        }
+        self.state.current = None;
+    }
+
     fn quit(&mut self) {
         self.state.cancel();
         relm4::main_application().quit();
@@ -49,10 +83,7 @@ impl Window {
         if !self.state.can_open() {
             return None;
         }
-        if self.pair.take().is_some() {
-            self.state.note("Previous inspection cleared");
-        }
-        self.state.current = None;
+        self.clear_build();
         let request = gio::Cancellable::new();
         self.state.phase = Phase::Choosing(request.clone());
         Some(request)
@@ -81,6 +112,7 @@ impl Window {
 #[derive(Default, PartialEq)]
 enum Phase {
     Empty(&'static str),
+    Address(Result<String, String>),
     Choosing(gio::Cancellable),
     #[default]
     Reading,
@@ -97,12 +129,17 @@ struct State {
 
 impl State {
     fn can_open(&self) -> bool {
-        matches!(self.phase, Phase::Idle | Phase::Empty(_))
+        matches!(
+            self.phase,
+            Phase::Idle | Phase::Empty(_) | Phase::Address(_)
+        )
     }
 
     fn title(&self) -> &'static str {
         match self.phase {
             Phase::Empty(title) => title,
+            Phase::Address(Ok(_)) => UNVERIFIED_ADDRESS,
+            Phase::Address(Err(_)) => "Address refused",
             Phase::Choosing(_) => "Choosing files…",
             Phase::Reading => "Verifying build…",
             Phase::Cancelling => "Cancelling inspection…",
@@ -111,6 +148,32 @@ impl State {
                 .as_ref()
                 .map_or("Inspection cancelled", |v| v.title),
         }
+    }
+
+    fn detail(&self) -> &str {
+        match &self.phase {
+            Phase::Address(Ok(_)) => NO_RESOLVER,
+            Phase::Address(Err(reason)) => reason,
+            Phase::Empty(ADDRESS_PROMPT) => {
+                "Paste a bare naddr or nevent address, or choose Open to inspect a local build."
+            }
+            Phase::Empty(choose::UNAVAILABLE) => {
+                "Start the desktop file chooser portal or run komori MANIFEST HTML with two local paths."
+            }
+            Phase::Empty(_) => {
+                "Choose Open to select the signed JSON manifest, then its HTML file. Komori checks the signature and exact file bytes offline."
+            }
+            _ => "",
+        }
+    }
+
+    fn identity(&self) -> &str {
+        if let Phase::Address(Ok(identity)) = &self.phase {
+            return identity;
+        }
+        self.current
+            .as_ref()
+            .map_or("", |report| report.identity.as_str())
     }
 
     fn timeline(&self) -> String {
@@ -164,6 +227,8 @@ impl State {
 
 #[derive(Clone, Debug)]
 enum Action {
+    AddressEdited,
+    FocusAddress,
     Open,
     Chosen(gio::Cancellable, choose::Selection),
     Reload,
@@ -197,6 +262,36 @@ impl Component for Window {
                 set_orientation: gtk::Orientation::Vertical,
 
                 gtk::Box {
+                    set_margin_start: 16,
+                    set_margin_end: 16,
+                    set_margin_top: 16,
+                    set_spacing: 10,
+
+                    #[name(address_entry)]
+                    gtk::Entry {
+                        update_property: &[gtk::accessible::Property::Label("Napplet address")],
+                        set_hexpand: true,
+                        set_placeholder_text: Some("Paste an naddr or nevent address"),
+                        set_tooltip_text: Some("Ctrl+L selects the address. Escape clears it."),
+                        set_max_length: ENTRY_LIMIT,
+                        set_truncate_multiline: false,
+                        set_enable_undo: false,
+                        set_input_hints: gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::PRIVATE,
+                        #[watch]
+                        set_editable: model.state.can_open(),
+                        #[watch]
+                        set_sensitive: model.state.can_open(),
+                        connect_changed => Action::AddressEdited,
+                    },
+
+                    gtk::Button {
+                        set_label: "Resolve",
+                        set_tooltip_text: Some(NO_RESOLVER),
+                        set_sensitive: false,
+                    },
+                },
+
+                gtk::Box {
                     set_margin_all: 16,
                     set_spacing: 10,
 
@@ -208,7 +303,6 @@ impl Component for Window {
                     },
 
                     gtk::Button {
-                        add_css_class: "suggested-action",
                         set_label: "Open",
                         set_tooltip_text: Some("Choose a signed manifest and HTML file (Ctrl+O)"),
                         set_action_name: Some("app.open"),
@@ -219,10 +313,15 @@ impl Component for Window {
                         set_action_name: Some("app.reload"),
                     },
                     gtk::Button {
-                        set_label: "Cancel",
+                        #[watch]
+                        set_label: if matches!(model.state.phase, Phase::Address(_)) {
+                            "Clear address"
+                        } else {
+                            "Cancel"
+                        },
                         set_action_name: Some("app.cancel"),
                         #[watch]
-                        set_visible: matches!(model.state.phase, Phase::Reading | Phase::Choosing(_)),
+                        set_visible: matches!(model.state.phase, Phase::Address(_) | Phase::Reading | Phase::Choosing(_)),
                     },
                     gtk::Button {
                         set_label: "Quit",
@@ -234,6 +333,8 @@ impl Component for Window {
                 gtk::Separator {},
 
                 gtk::ScrolledWindow {
+                    set_accessible_role: gtk::AccessibleRole::Group,
+                    update_property: &[gtk::accessible::Property::Label("Inspection report")],
                     set_vexpand: true,
                     set_hscrollbar_policy: gtk::PolicyType::Never,
                     gtk::Box {
@@ -253,13 +354,9 @@ impl Component for Window {
                             set_wrap: true,
                             set_xalign: 0.0,
                             #[watch]
-                            set_label: if matches!(model.state.phase, Phase::Empty(choose::UNAVAILABLE)) {
-                                "Start the desktop file chooser portal or run komori MANIFEST HTML with two local paths."
-                            } else {
-                                "Choose Open to select the signed JSON manifest, then its HTML file. Komori checks the signature and exact file bytes offline."
-                            },
+                            set_label: model.state.detail(),
                             #[watch]
-                            set_visible: matches!(model.state.phase, Phase::Empty(_)),
+                            set_visible: !model.state.detail().is_empty(),
                         },
 
                         gtk::Label {
@@ -270,7 +367,7 @@ impl Component for Window {
 
                         gtk::Frame {
                             #[watch]
-                            set_visible: model.state.current.is_some(),
+                            set_visible: !model.state.identity().is_empty(),
                             gtk::Label {
                                 add_css_class: "monospace",
                                 set_margin_all: 16,
@@ -279,7 +376,7 @@ impl Component for Window {
                                 set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                 set_xalign: 0.0,
                                 #[watch]
-                                set_label: model.state.current.as_ref().map_or("", |v| v.identity.as_str()),
+                                set_label: model.state.identity(),
                             },
                         },
 
@@ -316,6 +413,7 @@ impl Component for Window {
     ) -> ComponentParts<Self> {
         let app = relm4::main_application();
         for (name, message, keys) in [
+            ("focus-address", Action::FocusAddress, &["<Primary>l"][..]),
             ("open", Action::Open, &["<Primary>o"][..]),
             ("reload", Action::Reload, &["<Primary>r", "F5"][..]),
             ("cancel", Action::Cancel, &["Escape"][..]),
@@ -337,18 +435,42 @@ impl Component for Window {
         if let Some(pair) = &pair {
             load(pair.clone(), &sender);
         } else {
-            state.phase = Phase::Empty("Inspect a local napplet");
+            state.phase = Phase::Empty(ADDRESS_PROMPT);
         }
         let model = Self { pair, state };
         model.sync_actions();
         let widgets = view_output!();
+        if model.state.can_open() {
+            widgets.address_entry.grab_focus();
+        }
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, message: Action, sender: ComponentSender<Self>, _: &Self::Root) {
+    fn update_with_view(
+        &mut self,
+        widgets: &mut Self::Widgets,
+        message: Action,
+        sender: ComponentSender<Self>,
+        _: &Self::Root,
+    ) {
+        let entry = &widgets.address_entry;
         match message {
+            Action::AddressEdited => {
+                if self.state.can_open() {
+                    self.edit_address(&entry.text());
+                } else {
+                    entry.set_text("");
+                }
+            }
+            Action::FocusAddress => {
+                if self.state.can_open() {
+                    entry.grab_focus();
+                    entry.select_region(0, -1);
+                }
+            }
             Action::Open => {
                 if let Some(request) = self.choose() {
+                    entry.set_text("");
                     let input = sender.input_sender().clone();
                     gtk::glib::spawn_future_local(async move {
                         let result = choose::open(&request).await;
@@ -368,10 +490,19 @@ impl Component for Window {
                     load(pair.clone(), &sender);
                 }
             }
-            Action::Cancel => self.state.cancel(),
+            Action::Cancel => {
+                if self.state.can_open() && self.pair.is_none() {
+                    self.clear_address();
+                    entry.set_text("");
+                    entry.grab_focus();
+                } else {
+                    self.state.cancel();
+                }
+            }
             Action::Quit => return self.quit(),
         }
         self.sync_actions();
+        self.update_view(widgets, sender);
     }
 
     fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<Self::Output>) {
@@ -390,6 +521,102 @@ impl Component for Window {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pointers::{EVENT_ID, PUBLISHER, encode, exact, named, tlv};
+
+    #[test]
+    fn replacing_and_refusing_an_address_clears_the_previous_identity() {
+        let hint = "wss://hint.example/private";
+        let named = encode(
+            "naddr",
+            &[named(PUBLISHER, b"first-address"), tlv(1, hint.as_bytes())].concat(),
+        );
+        let exact = encode("nevent", &exact(EVENT_ID));
+        let mut window = Window {
+            pair: None,
+            state: State {
+                phase: Phase::Empty(ADDRESS_PROMPT),
+                ..State::default()
+            },
+        };
+        window.edit_address(&named);
+        assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
+        assert_eq!(window.state.detail(), NO_RESOLVER);
+        assert!(window.state.identity().contains("first-address"));
+        assert!(
+            window
+                .state
+                .identity()
+                .ends_with("Relay hints             1")
+        );
+        assert!(!window.state.identity().contains(hint));
+
+        window.edit_address(&exact);
+        assert_eq!(
+            window.state.identity(),
+            format!(
+                "Requested identifier    Absent\n\
+                 Requested publisher     Absent\n\
+                 Requested event ID      {EVENT_ID}\n\
+                 Requested kind          Absent\n\
+                 Relay hints             0"
+            )
+        );
+
+        window.edit_address(&format!("{exact}\n"));
+        assert_eq!(window.state.title(), "Address refused");
+        assert_eq!(
+            window.state.detail(),
+            "Invalid Bech32 encoding or checksum. Press Ctrl+L to replace the address."
+        );
+        assert!(window.state.identity().is_empty());
+        window.clear_address();
+        assert_eq!(window.state.title(), ADDRESS_PROMPT);
+
+        window.edit_address(&exact);
+        assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
+        assert!(window.state.identity().contains(EVENT_ID));
+        assert!(window.state.timeline().is_empty());
+    }
+
+    #[test]
+    fn local_operations_exclude_address_edits_and_retire_after_replacement() {
+        let address = encode("nevent", &exact(EVENT_ID));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/admission");
+        let good = Pair::new(dir.join("valid.json"), dir.join("index.html"));
+        let mut window = Window {
+            pair: None,
+            state: State {
+                phase: Phase::Empty(ADDRESS_PROMPT),
+                ..State::default()
+            },
+        };
+        window.edit_address(&address);
+        let request = window.choose().unwrap();
+        window.edit_address(&address);
+        assert_eq!(window.state.title(), "Choosing files…");
+        assert!(window.state.identity().is_empty());
+
+        let pair = window.selected(&request, Ok(good.clone())).unwrap();
+        window.edit_address(&address);
+        assert_eq!(window.state.title(), "Verifying build…");
+        assert!(window.state.identity().is_empty());
+        window.state.cancel();
+        window.edit_address(&address);
+        assert_eq!(window.state.title(), "Cancelling inspection…");
+        assert!(window.state.identity().is_empty());
+        window.state.finish(pair.inspect());
+        assert!(window.state.identity().is_empty());
+
+        assert!(window.state.begin());
+        window.state.finish(good.inspect());
+        assert_eq!(window.state.title(), "Verified build");
+        window.edit_address("invalid");
+        assert!(window.pair.is_none());
+        assert!(window.state.current.is_none());
+        assert!(window.state.identity().is_empty());
+        assert!(!window.state.begin());
+        assert!(!window.state.timeline().contains(EVENT_ID));
+    }
 
     #[test]
     fn reload_drops_the_old_identity_even_on_failure() {

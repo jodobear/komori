@@ -136,20 +136,22 @@ class Gate(unittest.TestCase):
 
     def test_desktop_requires_each_named_pass_once(self):
         names = ci["DESKTOP"]
-        self.assertEqual(len(set(names)), 18)
+        self.assertEqual(len(set(names)), 20)
         self.assertIn("address::tests::reject_malformed_identity_and_tlvs", names)
         self.assertIn("address_argument_count_errors_exit_before_gtk", names)
+        self.assertIn("window::tests::local_operations_exclude_address_edits_and_retire_after_replacement", names)
+        self.assertIn("window::tests::replacing_and_refusing_an_address_clears_the_previous_identity", names)
 
         def suite(cases):
             rows = "".join(f"test {name} ... ok\n" for name in cases)
             return rows + f"test result: ok. {len(cases)} passed; 0 failed; 0 ignored;\n"
 
-        log = "".join(suite(group) for group in (names[:10], names[10:14], names[14:17], names[17:]))
+        log = "".join(suite(group) for group in (names[:12], names[12:16], names[16:19], names[19:]))
         ci["validate"]("desktop", log)
         with self.assertRaisesRegex(ValueError, "inconsistent"):
-            ci["validate"]("desktop", log.replace("10 passed", "1 passed"))
+            ci["validate"]("desktop", log.replace("12 passed", "1 passed"))
         with self.assertRaisesRegex(ValueError, "inconsistent"):
-            ci["validate"]("desktop", log.replace("4 passed", "3 passed").replace("10 passed", "11 passed"))
+            ci["validate"]("desktop", log.replace("4 passed", "3 passed").replace("12 passed", "13 passed"))
         with self.assertRaises(ValueError):
             ci["validate"]("desktop", suite(names))
         for name in names:

@@ -5,7 +5,17 @@ use crate::pair::Failure;
 pub use crate::pair::Pair;
 use komori::admission::{ManifestTarget, Refusal};
 
+pub const UNVERIFIED_ADDRESS: &str = "Unverified address";
+
 pub fn address_report(input: &str) -> Result<String, address::DecodeError> {
+    let identity = address_identity(input)?;
+    Ok(format!(
+        "{UNVERIFIED_ADDRESS}\n{identity}\n\
+         Obtain a signed kind 35129 manifest and its exact HTML from a trusted source. Verify both before use."
+    ))
+}
+
+pub fn address_identity(input: &str) -> Result<String, address::DecodeError> {
     let address = address::decode(input)?;
     let (identifier, publisher, event_id) = match address.target() {
         ManifestTarget::Named {
@@ -21,13 +31,11 @@ pub fn address_report(input: &str) -> Result<String, address::DecodeError> {
         .kind()
         .map_or_else(|| "Absent".into(), |kind| kind.to_string());
     Ok(format!(
-        "Unverified address\n\
-         Requested identifier    {identifier}\n\
+        "Requested identifier    {identifier}\n\
          Requested publisher     {publisher}\n\
          Requested event ID      {event_id}\n\
          Requested kind          {kind}\n\
-         Relay hints             {}\n\
-         Obtain a signed kind 35129 manifest and its exact HTML from a trusted source. Verify both before use.",
+         Relay hints             {}",
         address.hint_count()
     ))
 }

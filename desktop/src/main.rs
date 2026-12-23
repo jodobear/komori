@@ -5,6 +5,9 @@ mod address;
 mod choose;
 mod inspect;
 mod pair;
+#[cfg(test)]
+#[path = "../tests/support/pointers.rs"]
+mod pointers;
 mod window;
 use inspect::Pair;
 use std::process::ExitCode;
@@ -17,7 +20,8 @@ Usage: komori
        komori --inspect-address ADDRESS
        komori --help
 
-Run without arguments to open GTK. Supply two paths to open a signed JSON
+Run without arguments to open GTK. Paste a bare naddr or nevent to inspect
+its requested identity offline. Supply two paths to open a signed JSON
 manifest and its exact HTML in GTK. Use ./ for names starting with a dash.
 --inspect prints a report without a display. No mode executes HTML, grants
 permissions or contacts relays.

@@ -86,7 +86,7 @@ def exercise(inspector, kde, send, press, check, events, paths):
             time.sleep(.05)
         raise TimeoutError((pid, title, sample))
 
-    check('idle', verdict='Inspect a local napplet')
+    check('idle', verdict='Inspect an address')
     for step in range(3):
         send('open')
         active(kde, 'Choose the signed manifest')

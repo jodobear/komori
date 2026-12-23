@@ -14,6 +14,17 @@ cargo +1.100.1 clippy --all-targets --locked --offline -- -D warnings
 
 ## Inspect an address offline
 
+Run `komori` and paste an address into the focused entry. Each edit
+replaces the report. Ctrl+L selects the address for replacement. Escape
+or **Clear address** clears it. Invalid input clears the requested identity
+and shows the reason.
+Resolve stays disabled because no resolver is configured. The entry contains
+the original address, including hints. The report shows only the hint count.
+
+Choosing **Open** clears the address. During file selection and verification
+the entry is disabled. Editing it after a local inspection clears the old
+build and disables Reload.
+
 Run `komori --inspect-address ADDRESS` without a display. Supply a bare
 Bech32 pointer of at most 1023 bytes. Omit `nostr:` and surrounding spaces.
 Command arguments may be visible in shell history and process listings.
@@ -130,8 +141,21 @@ pair, then send the first pair's HTML reply to the new client on the
 retired request path. The chooser must stay pending with no file opens.
 Only the current reply should open the second pair and show its identity.
 
-With strace 6.13 on PATH, run
-`python3 -B dev/picker.py "$binary" --cancel-read`.
+With strace 6.13 on PATH, run the isolated address trials.
+
+```sh
+python3 -B dev/picker.py "$binary" --address
+python3 -B dev/picker.py "$binary" --address-2x
+```
+
+Each trial types a fixture address, copies and pastes it inside the private
+session, then replaces it with an event pin. Check requested fields, focus,
+control bounds, checksum refusal, Escape and retry. Open a local build, then
+replace it with the pin. Check both chooser prompts clear the entry. Close
+the window with the pin active. Require disabled Reload and no IPv4 or IPv6
+socket or connect calls in the inspector trace.
+
+For delayed file reads, run `python3 -B dev/picker.py "$binary" --cancel-read`.
 The scripted portal returns both paths. The tracer delays the worker
 at entry to the first manifest read for three seconds. Require the GTK
 Cancel action, the cancelling label and disabled Open and Reload actions
@@ -150,7 +174,8 @@ A late reply must leave the list unchanged. Restart must clear it.
 This checks accessible text at each sample, not intervening frames.
 For each settled build or refusal, `BOUNDS` records the current status,
 policy, identity or reason, and any declarations before the history section.
-Require nonoverlapping label rectangles inside the 760×640 logical window.
+Require nonoverlapping label rectangles inside the report viewport and
+the 760×640 logical window.
 For ASCII labels, check both ends of each line and the start of each
 field value. Samples must fit the label in reading order without overlap.
 Each new line must start below the previous line's end.
