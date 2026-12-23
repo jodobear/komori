@@ -1449,13 +1449,16 @@ def check_recording_timeout(pid, samples, trace, artifact):
     intervals = []
     owners = []
     for (tid, stamp, call), (op, count, delayed) in zip(calls, expected, strict=True):
-        args = r', ""(?:\.\.\.)?, \d+' if op == 'read' else ''
+        args = r', ""(?:\.\.\.)?, (?P<size>\d+)' if op == 'read' else ''
         delay = r' \(DELAYED\)' if delayed else ''
-        match = re.fullmatch(rf'{op}\((\d+<{re.escape(path)}>){args}\) = {count}{delay} <(\d+\.\d{{6}})>',
-                             call)
+        match = re.fullmatch(rf'{op}\((\d+<{re.escape(path)}>){args}\) = {count}{delay} '
+                             r'<(?P<duration>\d+\.\d{6})>', call)
         require(match and int(tid) != pid, ('wrong artifact syscall', call))
+        if op == 'read':
+            # A zero-length request returns zero without establishing EOF.
+            require(int(match['size']) >= max(count, 1), 'impossible artifact read size')
         when = trace_ns(stamp)
-        intervals.append((when, when + trace_ns(match[2])))
+        intervals.append((when, when + trace_ns(match['duration'])))
         owners.append((int(tid), match[1]))
 
     (read, returned), (close, closed), (again, finished), (eof, ended), (release, released) = intervals
@@ -1467,9 +1470,9 @@ def check_recording_timeout(pid, samples, trace, artifact):
     require(retry < again <= finished <= eof + 1000 and ended <= release + 1000 and released < retried,
             'retry did not finish before verification')
     inspector_exit = clean_exit(lines, pid)
-    require(retried < inspector_exit
-            and all(intervals[index][1] < clean_exit(lines, owners[index][0]) <= inspector_exit
-                    for index in (1, 4)), 'missing clean reader and inspector exit')
+    require(closed < clean_exit(lines, owners[0][0]) <= inspector_exit
+            and retried < clean_exit(lines, owners[2][0]) <= inspector_exit,
+            'missing clean reader and inspector exit')
 
 
 def verify_keyboard(trace, scale, installed=False, f12=False):

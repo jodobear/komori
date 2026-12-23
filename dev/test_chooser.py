@@ -51,6 +51,10 @@ class ChooserTest(unittest.TestCase):
                     trace.replace('7.000000', '1.000000'), trace.replace('8.400000', '8.200000'),
                     trace.replace('9 9.000000 +++ exited with 0', '9 9.000000 +++ exited with 1'),
                     trace.replace('= 5 <', '= 4 <'), trace.replace('= 0 <', '= 1 <'),
+                    trace.replace('9 9.000000', '9 8.450000'),
+                    trace.replace('"", 32) = 0', '"", 0) = 0'),
+                    trace.replace('32) = 5 <', '1) = 5 <'),
+                    trace.replace('32) = 5 (DELAYED)', '1) = 5 (DELAYED)'),
                     trace.replace(path, '/tmp/other')]:
             with self.subTest(trace=bad), self.assertRaises(RuntimeError):
                 check_recording_timeout(7, samples, bad, artifact)
