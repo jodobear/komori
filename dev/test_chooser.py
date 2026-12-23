@@ -316,7 +316,11 @@ class ChooserTest(unittest.TestCase):
 
         def file(parent, path, name):
             fd = f'9<{path}/{name}>'
-            return [opened(f'/proc/self/fd/{parent}/{name}', regular, fd),
+            alias = f'/proc/self/fd/{parent}/{name}'
+            checks = 1 if name == 'a.json' else 2
+            before = f'statx(AT_FDCWD</lab>, "{alias}", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, STATX_ALL, {{}}) = 0'
+            after = f'statx({fd}, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {{}}) = 0'
+            return [*([before] * checks), opened(alias, regular, fd), *([after] * checks),
                     f'read({fd}, ""..., 32) = 5', f'read({fd}, "", 27) = 0', f'close({fd}) = 0']
 
         calls = [opened(root, directory, f'5<{root}>'),
@@ -332,11 +336,16 @@ class ChooserTest(unittest.TestCase):
             verify_recording_access(rows, root, ('a.json', 5), ('hash', 5))
 
         check(calls)
+        missing = f'openat(AT_FDCWD</lab>, "/proc/self/fd/5/events", {directory}) = -1 ENOENT (No such file or directory)'
+        verify_recording_access([calls[0], missing, calls[-1]], root)
+        with self.assertRaises(ValueError):
+            verify_recording_access([calls[0], calls[-1]], root)
         for index in range(len(calls)):
             with self.subTest(omitted=index), self.assertRaises(ValueError):
                 check(calls[:index] + calls[index + 1:])
         extra = opened(root + '/unrelated', 'O_WRONLY|O_CREAT', f'8<{root}/unrelated>')
-        for bad in [calls + [f'unlink("{events}/a.json") = 0'], calls[:1] + [extra] + calls[1:],
+        for bad in [calls[:4] + ['unlink("/proc/self/fd/6/a.json") = 0'] + calls[4:],
+                    calls + [f'unlink("{events}/a.json") = 0'], calls[:1] + [extra] + calls[1:],
                     [v.replace('27) = 0', '0) = 0') for v in calls],
                     [v.replace('O_RDONLY', 'O_RDWR') for v in calls],
                     [v.replace('close(6<', 'close(7<') for v in calls]]:
@@ -346,16 +355,19 @@ class ChooserTest(unittest.TestCase):
     def test_cancelled_folder_read_requires_the_same_live_reader(self):
         fd = '12</tmp/recording-a/events/valid.json>'
         trace = '\n'.join([
-            f'8 1.100000 statx({fd}, "", AT_EMPTY_PATH, STATX_ALL, {{}}) = 0 <0.000001>',
+            f'8 1.100000 statx({fd}, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {{}}) = 0 <0.000001>',
             f'8 1.200000 read({fd}, ""..., 32) = 3 (DELAYED) <4.000000>',
             f'8 5.200010 read({fd}, "", 29) = 0 <0.000002>',
+            f'8 5.200015 fcntl({fd}, F_GETFD) = 0x1 (flags FD_CLOEXEC) <0.000001>',
             f'8 5.200020 close({fd}) = 0 <0.000001>',
             '8 6.000000 +++ exited with 0 +++',
             '7 6.000001 +++ exited with 0 +++',
         ])
         samples = [10**9, 2*10**9, 3*10**9, 5500000000, [7, 8]]
         check_held_folder_trace(trace, 7, samples, 3)
-        for bad in [trace.replace('4.000000', '1.000000'), trace.replace('8 5.200020', '9 5.200020'),
+        for bad in [trace.replace('29) = 0', '0) = 0'),
+                    trace.replace(f'fcntl({fd}, F_GETFD) = 0x1 (flags FD_CLOEXEC)', f'write({fd}, ""..., 1) = 1'),
+                    trace.replace('4.000000', '1.000000'), trace.replace('8 5.200020', '9 5.200020'),
                     trace.replace(' = 3 ', ' = 2 '), trace.replace('(DELAYED) ', ''),
                     trace.replace('8 6.000000', '8 6.000002'), trace.replace(' = 0 <0.000002>', ' = 1 <0.000002>')]:
             with self.subTest(bad=bad), self.assertRaises(RuntimeError):

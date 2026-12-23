@@ -1777,6 +1777,7 @@ def check_folder_trial(lines, pid, mode, fixtures):
             unfinished[tid] = stamp, call.removesuffix(' <unfinished ...>')
             continue
         if call.startswith('<... '):
+            require(tid in unfinished, 'unmatched resumed syscall')
             start, prefix = unfinished.pop(tid)
             marker = '<... ' + prefix.partition('(')[0] + ' resumed>'
             require(call.startswith(marker), 'wrong resumed syscall')
@@ -1785,7 +1786,7 @@ def check_folder_trial(lines, pid, mode, fixtures):
         else:
             start, resumed = stamp, 0
         require(not standalone.search(call), 'standalone pair read during folder selection')
-        if '/tmp/recording-' not in call:
+        if '/tmp/recording-' not in call and '/proc/self/fd/' not in call:
             continue
         start = trace_ns(start)
         duration = re.search(r' <(\d+\.\d{6})>$', call)
@@ -1794,18 +1795,17 @@ def check_folder_trial(lines, pid, mode, fixtures):
         windows = [i for i, (_, before, after) in enumerate(actual_read) if before < start <= finish < after]
         require(len(windows) == 1, ('folder access outside explicit reads', call))
         i, = windows
-        require(roots[i] in call and not any(root in call for root in set(roots) - {roots[i]}),
-                ('wrong folder accessed', call))
-        access[i].append((int(tid), call[:duration.start()]))
+        access[i].append((int(tid), call[:duration.start()], finish))
     require(not unfinished, 'incomplete traced syscalls')
 
     for index, calls in enumerate(access):
         root = roots[index]
-        require(calls and len({tid for tid, _ in calls}) == 1 and calls[0][0] != pid,
+        require(calls and len({tid for tid, _, _ in calls}) == 1 and calls[0][0] != pid,
                 ('wrong folder reader ownership', index))
         worker = calls[0][0]
-        require(clean_exit(trace.splitlines(), worker) <= end, 'folder worker outlived app')
-        syscalls = [call for _, call in calls]
+        require(max(finish for _, _, finish in calls) <= clean_exit(trace.splitlines(), worker) <= end,
+                'wrong folder worker exit order')
+        syscalls = [call for _, call, _ in calls]
         if index == len(names):
             verify_recording_access(syscalls, root)
         else:
@@ -1822,21 +1822,30 @@ def check_held_folder_trace(trace, pid, samples, size):
     path = '/tmp/recording-a/events/valid.json'
     # The reader opens through /proc/self/fd. The path filter sees the
     # resulting descriptor on statx, reads and close, not the openat path.
-    calls = [line.split(maxsplit=2) for line in lines if f'<{path}>' in line]
+    calls = [line.split(maxsplit=2) for line in lines if '+++' not in line]
+    require(len(calls) >= 4, 'missing held file activity')
     tid = int(calls[0][0])
-    fd = re.search(r'statx\((\d+<' + re.escape(path) + r'>),', calls[0][2])[1]
-    require(tid in tasks and tid != pid and all(int(worker) == tid and fd in call
-            for worker, _, call in calls), 'wrong held reader')
-    reads = [(trace_ns(stamp), re.fullmatch(r'read\(' + re.escape(fd) +
-             r', ""(?:\.\.\.)?, (\d+)\) = (\d+)( \(DELAYED\))? <(\d+\.\d{6})>', call))
-             for _, stamp, call in calls if call.startswith('read(')]
-    require(reads and all(m and int(m[2]) <= int(m[1]) for _, m in reads)
-            and sum(int(m[2]) for _, m in reads) == size and int(reads[-1][1][2]) == 0,
-            'incomplete held event read')
+    duration = r' <(\d+\.\d{6})>'
+    stat = re.fullmatch(r'statx\((\d+<' + re.escape(path) + r'>), "", AT_STATX_SYNC_AS_STAT\|AT_EMPTY_PATH, '
+                        r'STATX_ALL, \{.*\}\) = 0' + duration, calls[0][2])
+    require(stat and tid in tasks and tid != pid and all(int(worker) == tid for worker, _, _ in calls),
+            'wrong held reader')
+    fd = re.escape(stat[1])
+    require(re.fullmatch(rf'close\({fd}\) = 0' + duration, calls[-1][2]), 'missing held file close')
+    close = trace_ns(calls[-1][1])
+    read_calls = calls[1:-1]
+    if re.fullmatch(rf'fcntl\({fd}, F_GETFD\) = 0x1 \(flags FD_CLOEXEC\)' + duration, read_calls[-1][2]):
+        read_calls.pop()
+    reads = [(trace_ns(stamp), re.fullmatch(rf'read\({fd}, ""(?:\.\.\.)?, ([1-9]\d*)\) = (\d+)( \(DELAYED\))?'
+             + duration, call)) for _, stamp, call in read_calls]
+    require(len(reads) >= 2 and all(m and int(m[2]) <= int(m[1]) for _, m in reads)
+            and all(int(m[2]) > 0 for _, m in reads[:-1]) and int(reads[-1][1][2]) == 0
+            and sum(int(m[2]) for _, m in reads) == size, 'incomplete held event read')
     start, delay = reads[0]
-    close, = [trace_ns(stamp) for _, stamp, call in calls if call.startswith(f'close({fd}) = 0 ')]
+    require(all(trace_ns(a[1]) <= trace_ns(b[1]) for a, b in zip(calls, calls[1:]))
+            and not any(m[3] for _, m in reads[1:]), 'unexpected held read order')
     require(delay[3] and started < trace_ns(calls[0][1]) <= start < active < cancelling
-            < start + trace_ns(delay[4]) <= close + 1000 and reads[-1][0] < close < restored,
+            < start + trace_ns(delay[4]) <= reads[1][0] + 1000 and reads[-1][0] < close < restored,
             'chooser attempt missed the delayed event read')
     require(restored < clean_exit(lines, pid) and close < clean_exit(lines, tid) <= clean_exit(lines, pid),
             'missing reader or inspector exit after cancellation')

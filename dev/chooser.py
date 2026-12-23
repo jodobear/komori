@@ -209,17 +209,20 @@ def verify_recording_access(calls, root, manifest=None, artifact=None):
     def close(number, path):
         take(re.escape(f'close({number}<{path}>) = 0'))
 
-    def file(parent, folder, fixture):
+    def file(parent, folder, fixture, checks):
         name, size = fixture
         path = f'{folder}/{name}'
-        number = opened(f'/proc/self/fd/{parent}/{name}', regular, path)
+        alias = f'/proc/self/fd/{parent}/{name}'
+        for _ in range(checks):
+            take(re.escape(f'statx(AT_FDCWD</lab>, "{alias}", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, ')
+                 + r'STATX_ALL, \{.*\}\) = 0')
+        number = opened(alias, regular, path)
         fd = re.escape(f'{number}<{path}>')
+        for _ in range(checks):
+            take(rf'statx\({fd}, "", AT_STATX_SYNC_AS_STAT\|AT_EMPTY_PATH, STATX_ALL, \{{.*\}}\) = 0')
         total = 0
         while True:
-            call = take(rf'(?:statx\({fd}, "", AT_STATX_SYNC_AS_STAT\|AT_EMPTY_PATH, STATX_ALL, .*\) = 0'
-                        rf'|read\({fd}, ""(?:\.\.\.)?, ([1-9]\d*)\) = (\d+))')
-            if call[1] is None:
-                continue
+            call = take(rf'read\({fd}, ""(?:\.\.\.)?, ([1-9]\d*)\) = (\d+)')
             requested, received = map(int, call.groups())
             require(received <= requested, 'read exceeded request')
             if received == 0:
@@ -235,11 +238,14 @@ def verify_recording_access(calls, root, manifest=None, artifact=None):
         scan = opened(f'/proc/self/fd/{entries}', listing, events)
         enumerate_dir = rf'getdents64\({re.escape(f"{scan}<{events}>")}, 0x[0-9a-f]+ /\* '
         take(enumerate_dir + r'3 entries \*/, \d+\) = [1-9]\d*')
-        file(entries, events, manifest)
+        file(entries, events, manifest, 1)
         take(enumerate_dir + r'0 entries \*/, \d+\) = 0')
         close(scan, events)
         close(entries, events)
-        file(source, root, artifact)
+        file(source, root, artifact, 2)
+    else:
+        take(re.escape(f'openat(AT_FDCWD</lab>, "/proc/self/fd/{source}/events", {directory})'
+                       ' = -1 ENOENT (No such file or directory)'))
     close(source, root)
     require(next(calls, None) is None, 'extra recording access')
 
