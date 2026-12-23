@@ -647,12 +647,12 @@ mod tests {
                 .unwrap();
             let outcome =
                 crate::replay::resolve(&read.input, &read.directory, || read.cancel.is_cancelled());
-            assert!(outcome.report.verified);
+            assert!(outcome.report().verified);
             (read.cancel, outcome)
         };
 
         let (old, held) = resolve(&mut window, &address);
-        assert!(held.report.identity.contains(EVENT_ID));
+        assert!(held.report().identity.contains(EVENT_ID));
         let replacement = encode("nevent", &exact(fixture::OTHER));
         window.edit_address(&replacement);
         assert!(old.is_cancelled());

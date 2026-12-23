@@ -1,5 +1,8 @@
 //! Call the production boundary directly with frozen, independently signed bytes.
-use komori::admission::{Build, MANIFEST_LIMIT, ManifestTarget, Refusal, VerifiedManifest};
+use komori::admission::{
+    ArtifactAdmission, Build, MANIFEST_LIMIT, ManifestTarget, Refusal, SelectionReason,
+    VerifiedManifest,
+};
 
 const MANIFEST: &[u8] = include_bytes!("../dev/admission/valid.json");
 const OPTIONAL: &[u8] = include_bytes!("../dev/admission/optional.json");
@@ -222,6 +225,67 @@ fn staged_verification_checks_original_lengths_and_required_domains() {
         manifest.verify_artifact(HTML).err(),
         Some(Refusal::Required(vec!["shell".into()]))
     );
+}
+
+#[test]
+fn admission_observes_checked_bytes_on_required_policy_refusal() {
+    let required = include_bytes!("../dev/admission/required.json");
+    let manifest = VerifiedManifest::verify(required, TARGET).unwrap();
+    assert!(matches!(
+        manifest.admit_artifact(CHANGED_HTML),
+        Err(Refusal::Bytes)
+    ));
+    let Ok(ArtifactAdmission::RequiredUnavailable { bytes, required }) =
+        manifest.admit_artifact(HTML)
+    else {
+        panic!("expected checked bytes with unavailable required domains");
+    };
+    assert_eq!(bytes, 119);
+    assert_eq!(required, ["shell"]);
+
+    let optional = VerifiedManifest::verify(OPTIONAL, TARGET).unwrap();
+    let Ok(ArtifactAdmission::Eligible(build)) = optional.admit_artifact(HTML) else {
+        panic!("expected optional-only build to be eligible");
+    };
+    assert_eq!(build.manifest_id(), OPTIONAL_ID);
+    assert_eq!(build.artifact(), HTML);
+    assert_eq!(build.optional(), ["shell"]);
+}
+
+#[test]
+fn selection_reasons_follow_distinct_eligible_candidates() {
+    use SelectionReason::*;
+
+    let exact = ManifestTarget::Exact {
+        event_id: OPTIONAL_ID,
+        publisher: None,
+    };
+    for (target, candidates, expected, id) in [
+        (exact, [MANIFEST, OPTIONAL], Exact, OPTIONAL_ID),
+        (TARGET, [MANIFEST, MANIFEST], OnlyMatch, EVENT_ID),
+        (
+            TARGET,
+            [MANIFEST, OPTIONAL],
+            LowestIdAtNewestTimestamp,
+            EVENT_ID,
+        ),
+        (REPLAY_TARGET, [OLDER, NEWER], NewestTimestamp, NEWER_ID),
+    ] {
+        for order in [candidates, [candidates[1], candidates[0]]] {
+            let winner = VerifiedManifest::select_with_reason(target, &order)
+                .unwrap()
+                .unwrap();
+            assert_eq!(winner.reason, expected);
+            assert_eq!(winner.manifest.unwrap().manifest_id(), id);
+        }
+    }
+
+    let blank = include_bytes!("../dev/admission/blank.json");
+    let winner = VerifiedManifest::select_with_reason(TARGET, &[MANIFEST, OPTIONAL, blank])
+        .unwrap()
+        .unwrap();
+    assert_eq!(winner.reason, LowestIdAtNewestTimestamp);
+    assert_eq!(winner.manifest.err(), Some(Refusal::Description));
 }
 
 #[test]

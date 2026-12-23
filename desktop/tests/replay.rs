@@ -50,6 +50,7 @@ fn replay_pins_the_selected_event_even_when_another_has_identical_html() {
         HASH,
         "Verified build",
         "freshness unknown",
+        "Reason         Lowest signed event ID at newest timestamp",
     ] {
         assert!(report.contains(expected));
     }
@@ -59,7 +60,9 @@ fn replay_pins_the_selected_event_even_when_another_has_identical_html() {
         .unwrap()
         .trim();
     assert!(pin.starts_with("nevent1"));
-    assert!(record.replay(pin, 0).contains(EVENT_ID));
+    let pinned = record.replay(pin, 0);
+    assert!(pinned.contains(EVENT_ID));
+    assert!(pinned.contains("Reason         Matched the exact signed event ID"));
     fs::remove_file(record.0.join("events/valid")).unwrap();
     assert!(record.replay(pin, 1).contains("No matching manifest"));
     let replacement = record.replay(&pointer(), 0);
@@ -129,6 +132,7 @@ fn invalid_winner_stops_before_artifact_and_event_directory_links_are_refused() 
     fs::remove_file(record.0.join(HASH)).unwrap();
     let refused = record.replay(&pointer(), 1);
     assert!(refused.contains("Manifest refused") && !refused.contains("Artifact refused"));
+    assert!(refused.contains("Reason         Lowest signed event ID at newest timestamp"));
 
     let events = record.0.join("events");
     fs::rename(&events, record.0.join("other")).unwrap();

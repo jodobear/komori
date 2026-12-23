@@ -92,6 +92,22 @@ impl ManifestTarget<'_> {
     }
 }
 
+/// Why one verified event won in the supplied batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionReason {
+    Exact,
+    OnlyMatch,
+    NewestTimestamp,
+    LowestIdAtNewestTimestamp,
+}
+
+/// The winning event's rank and the result of validating its manifest fields.
+/// An invalid manifest never causes another event to be selected.
+pub struct RankedManifest {
+    pub reason: SelectionReason,
+    pub manifest: Result<VerifiedManifest, Refusal>,
+}
+
 /// Signed metadata for one kind 35129 event. The artifact remains unverified.
 /// Render all text as untrusted plain text.
 #[derive(Clone)]
@@ -146,27 +162,58 @@ impl VerifiedManifest {
         target: ManifestTarget<'_>,
         candidates: &[&[u8]],
     ) -> Result<Option<Self>, Refusal> {
+        Self::select_with_reason(target, candidates)?
+            .map(|winner| winner.manifest)
+            .transpose()
+    }
+
+    /// Select with the reason observed in the supplied batch. Duplicate copies
+    /// of an event do not count as distinct matches or create a timestamp tie.
+    /// See [`Self::select`] for the input limits and verification rules.
+    pub fn select_with_reason(
+        target: ManifestTarget<'_>,
+        candidates: &[&[u8]],
+    ) -> Result<Option<RankedManifest>, Refusal> {
         if candidates.iter().any(|raw| raw.len() > MANIFEST_LIMIT) {
             return Err(Refusal::ManifestTooLarge);
         }
         let mut winner: Option<VerifiedEvent> = None;
+        let mut multiple = false;
+        let mut tied_at_newest = false;
         for raw in candidates {
             let Ok(candidate) = verify_event(raw) else {
                 continue;
             };
             let event = candidate.as_event();
-            if event.kind == MANIFEST_KIND
-                && target.matches(event)
-                && winner
-                    .as_ref()
-                    .is_none_or(|current| candidate_wins(event, current.as_event()))
-            {
+            if event.kind != MANIFEST_KIND || !target.matches(event) {
+                continue;
+            }
+            let Some(current) = winner.as_ref().map(VerifiedEvent::as_event) else {
+                winner = Some(candidate);
+                continue;
+            };
+            if event.id == current.id {
+                continue;
+            }
+            multiple = true;
+            if event.created_at >= current.created_at {
+                tied_at_newest = event.created_at == current.created_at;
+            }
+            if candidate_wins(event, current) {
                 winner = Some(candidate);
             }
         }
-        winner
-            .map(|event| Self::check_event(event, Input::Address(target)))
-            .transpose()
+        Ok(winner.map(|event| RankedManifest {
+            reason: match target {
+                ManifestTarget::Exact { .. } => SelectionReason::Exact,
+                ManifestTarget::Named { .. } if tied_at_newest => {
+                    SelectionReason::LowestIdAtNewestTimestamp
+                }
+                ManifestTarget::Named { .. } if multiple => SelectionReason::NewestTimestamp,
+                ManifestTarget::Named { .. } => SelectionReason::OnlyMatch,
+            },
+            manifest: Self::check_event(event, Input::Address(target)),
+        }))
     }
 
     fn check(manifest: &[u8], input: Input<'_>) -> Result<Self, Refusal> {
@@ -215,9 +262,16 @@ impl VerifiedManifest {
     /// Check size, UTF-8 encoding and exact bytes before domain availability.
     /// Performs no I/O. Bound reads at [`ARTIFACT_LIMIT`] before allocating.
     pub fn verify_artifact(&self, artifact: &[u8]) -> Result<Build, Refusal> {
+        self.admit_artifact(artifact)?.into_result()
+    }
+
+    /// Check the original bytes before evaluating required domains. A policy
+    /// refusal carries the verified length and unavailable names, with no build.
+    /// Performs no I/O. Bound reads at [`ARTIFACT_LIMIT`] before allocating.
+    pub fn admit_artifact(&self, artifact: &[u8]) -> Result<ArtifactAdmission, Refusal> {
         check_artifact_input(artifact)?;
         check_artifact_hash(artifact, &self.hash)?;
-        self.clone().into_build(artifact)
+        Ok(self.clone().admit(artifact))
     }
 
     /// Signed event ID.
@@ -260,14 +314,33 @@ impl VerifiedManifest {
         &self.optional
     }
 
-    fn into_build(self, artifact: &[u8]) -> Result<Build, Refusal> {
+    fn admit(self, artifact: &[u8]) -> ArtifactAdmission {
         if !self.required.is_empty() {
-            return Err(Refusal::Required(self.required));
+            return ArtifactAdmission::RequiredUnavailable {
+                bytes: artifact.len(),
+                required: self.required,
+            };
         }
-        Ok(Build {
+        ArtifactAdmission::Eligible(Build {
             manifest: self,
             artifact: artifact.into(),
         })
+    }
+}
+
+/// Result after checking exact UTF-8 HTML bytes. Eligibility grants no domain
+/// and leaves execution to the host.
+pub enum ArtifactAdmission {
+    Eligible(Build),
+    RequiredUnavailable { bytes: usize, required: Vec<String> },
+}
+
+impl ArtifactAdmission {
+    fn into_result(self) -> Result<Build, Refusal> {
+        match self {
+            Self::Eligible(build) => Ok(build),
+            Self::RequiredUnavailable { required, .. } => Err(Refusal::Required(required)),
+        }
     }
 }
 
@@ -283,7 +356,9 @@ impl Build {
     /// I/O. Callers reading files must also cap their reads before allocating.
     /// No web domain is currently available.
     pub fn verify(manifest: &[u8], artifact: &[u8]) -> Result<Self, Refusal> {
-        VerifiedManifest::check(manifest, Input::Local(artifact))?.into_build(artifact)
+        VerifiedManifest::check(manifest, Input::Local(artifact))?
+            .admit(artifact)
+            .into_result()
     }
 
     /// Signed event ID.

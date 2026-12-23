@@ -1,5 +1,5 @@
 //! Read one recorded artifact through a route chosen by the host.
-use komori::admission::{ARTIFACT_LIMIT, Build, Refusal, VerifiedManifest};
+use komori::admission::{ARTIFACT_LIMIT, ArtifactAdmission, Refusal, VerifiedManifest};
 use std::io::Read;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -16,13 +16,13 @@ pub(super) enum Failure {
 
 /// The opener receives the signed hash and returns a nonblocking local reader
 /// and the length from its metadata. The host checks a single deadline
-/// around synchronous operations and before returning a verified build.
+/// around synchronous operations and before reporting verified bytes.
 pub(super) fn fetch<R: Read>(
     manifest: &VerifiedManifest,
     open: impl FnOnce(&str) -> Result<(R, u64), Failure>,
     cancelled: impl Fn() -> bool,
     expired: impl Fn() -> bool,
-) -> Result<Build, Failure> {
+) -> Result<ArtifactAdmission, Failure> {
     let check = || {
         if cancelled() {
             Err(Failure::Cancelled)
@@ -62,7 +62,7 @@ pub(super) fn fetch<R: Read>(
 
     drop(reader);
     check()?;
-    let result = manifest.verify_artifact(&bytes).map_err(Failure::Refused);
+    let result = manifest.admit_artifact(&bytes).map_err(Failure::Refused);
     check()?;
     result
 }
@@ -141,6 +141,9 @@ mod tests {
             || false,
         )
         .unwrap();
+        let ArtifactAdmission::Eligible(build) = build else {
+            panic!("expected preview eligibility");
+        };
         assert_eq!(build.manifest_id(), EVENT);
         assert_eq!(build.artifact(), HTML);
         assert_eq!(observed.reads.get(), 3);
@@ -236,6 +239,9 @@ mod tests {
             || false,
         )
         .unwrap();
+        let ArtifactAdmission::Eligible(retry) = retry else {
+            panic!("expected preview eligibility on retry");
+        };
         assert_eq!(retry.artifact(), HTML);
         assert_eq!(observed.reads.get(), 4);
         assert_eq!(observed.drops.get(), 2);

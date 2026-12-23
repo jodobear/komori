@@ -1,13 +1,18 @@
 //! One explicit local recording, with a cancellable read and a remembered pin.
-use crate::replay::{Outcome, Version};
+use crate::{
+    inspect,
+    replay::{Eligibility, Outcome, Selected},
+};
 use gtk::{gio, prelude::*};
-use std::path::PathBuf;
+use komori::admission::VerifiedManifest;
+use std::{collections::BTreeSet, path::PathBuf};
 
 #[derive(Default)]
 pub(super) struct Recording {
     pub directory: Option<PathBuf>,
     pending: Option<gio::Cancellable>,
-    previous: Option<Version>,
+    pin_candidate: Option<String>,
+    last_checked: Option<Observation>,
     pinned: bool,
 }
 
@@ -40,14 +45,15 @@ impl Recording {
     }
 
     pub fn can_pin(&self) -> bool {
-        self.previous.is_some() && !self.pinned
+        self.pin_candidate.is_some() && !self.pinned
     }
 
     pub fn reset(&mut self) {
         if let Some(cancel) = &self.pending {
             cancel.cancel();
         }
-        self.previous = None;
+        self.pin_candidate = None;
+        self.last_checked = None;
         self.pinned = false;
     }
 
@@ -63,7 +69,7 @@ impl Recording {
             Request::Resolve => {}
         }
         let input = if self.pinned {
-            self.previous.as_ref()?.pin.clone()
+            self.pin_candidate.clone()?
         } else {
             address.to_owned()
         };
@@ -79,8 +85,8 @@ impl Recording {
     pub fn finish(
         &mut self,
         cancel: gio::Cancellable,
-        mut outcome: Outcome,
-    ) -> Option<crate::inspect::Report> {
+        outcome: Outcome,
+    ) -> Option<inspect::Report> {
         if self.pending.as_ref() != Some(&cancel) {
             return None;
         }
@@ -88,99 +94,294 @@ impl Recording {
         if cancel.is_cancelled() {
             return None;
         }
-        if let Some(next) = outcome.version {
-            if let Some(prev) = self.previous.as_ref() {
-                let difference = if next.event_id == prev.event_id {
-                    "Same signed event"
-                } else if next.hash == prev.hash {
-                    "Different signed event · same HTML hash"
-                } else {
-                    "Different signed event · different HTML hash"
-                };
-                outcome.report.identity.push_str(&format!("\n{difference}"));
+        let mut report = outcome.report();
+        let selected = outcome.selected();
+        if let Some(selected) = selected {
+            self.pin_candidate = Some(selected.pin.clone());
+            if let Some(last) = &self.last_checked {
+                Comparison::between(last, selected).append_to(&mut report.identity);
             }
-            self.previous = Some(next);
         } else if !self.pinned {
-            self.previous = None;
+            self.pin_candidate = None;
         }
-        Some(outcome.report)
+
+        if let Some((selected, eligibility)) =
+            selected.and_then(|selected| selected.eligibility().map(|status| (selected, status)))
+        {
+            self.last_checked = Some(Observation {
+                manifest: selected.manifest.clone(),
+                eligibility,
+            });
+        } else if let Some(last) = &self.last_checked {
+            report.identity.push_str(&format!(
+                "\nLast checked artifact    {} · {}",
+                last.manifest.manifest_id(),
+                eligibility_label(last.eligibility),
+            ));
+        }
+        Some(report)
+    }
+}
+
+struct Observation {
+    manifest: VerifiedManifest,
+    eligibility: Eligibility,
+}
+
+struct Comparison {
+    event_changed: bool,
+    publisher_changed: bool,
+    hash_changed: bool,
+    required: DomainChanges,
+    optional: DomainChanges,
+    eligibility: Option<(Eligibility, Eligibility)>,
+}
+
+impl Comparison {
+    fn between(previous: &Observation, next: &Selected) -> Self {
+        let before = &previous.manifest;
+        let after = &next.manifest;
+        Self {
+            event_changed: before.manifest_id() != after.manifest_id(),
+            publisher_changed: before.publisher() != after.publisher(),
+            hash_changed: before.hash() != after.hash(),
+            required: DomainChanges::between(before.required(), after.required()),
+            optional: DomainChanges::between(before.optional(), after.optional()),
+            eligibility: next.eligibility().map(|next| (previous.eligibility, next)),
+        }
+    }
+
+    fn append_to(&self, identity: &mut String) {
+        identity.push_str(match (self.event_changed, self.hash_changed) {
+            (false, _) => "\nSame signed event",
+            (true, false) => "\nDifferent signed event · same HTML hash",
+            (true, true) => "\nDifferent signed event · different HTML hash",
+        });
+        if self.publisher_changed {
+            identity.push_str("\nDifferent signed publisher");
+        }
+        self.required.append_to(identity, "Required declarations");
+        self.optional.append_to(identity, "Optional declarations");
+        match self.eligibility {
+            Some((before, after)) if before != after => {
+                identity.push_str(&format!(
+                    "\nDomain check    {} → {}",
+                    eligibility_label(before),
+                    eligibility_label(after),
+                ));
+            }
+            None => identity.push_str("\nDomain check    Unchecked for this read"),
+            Some(_) => {}
+        }
+    }
+}
+
+fn eligibility_label(eligibility: Eligibility) -> &'static str {
+    match eligibility {
+        Eligibility::Eligible => "No required domains",
+        Eligibility::RequiredUnavailable => "Required domains unavailable",
+    }
+}
+
+struct DomainChanges {
+    added: Vec<String>,
+    removed: Vec<String>,
+}
+
+impl DomainChanges {
+    fn between(before: &[String], after: &[String]) -> Self {
+        let before: BTreeSet<_> = before.iter().collect();
+        let after: BTreeSet<_> = after.iter().collect();
+        Self {
+            added: after
+                .difference(&before)
+                .map(|name| (**name).clone())
+                .collect(),
+            removed: before
+                .difference(&after)
+                .map(|name| (**name).clone())
+                .collect(),
+        }
+    }
+
+    fn append_to(&self, identity: &mut String, label: &str) {
+        if !self.added.is_empty() || !self.removed.is_empty() {
+            identity.push_str(&format!(
+                "\n{label}    Added {} · Removed {}",
+                inspect::domains(&self.added),
+                inspect::domains(&self.removed),
+            ));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inspect::Report;
+    use crate::{
+        pointers::{EVENT_ID, PUBLISHER, encode, exact, named},
+        replay,
+        window::fixture,
+    };
+    use std::fs;
 
-    fn result(id: &str, hash: &str) -> Outcome {
-        Outcome {
-            report: Report {
-                title: "Verified build",
-                identity: id.to_owned(),
-                domains: String::new(),
-                verified: true,
-            },
-            version: Some(Version {
-                pin: format!("pin-{id}"),
-                event_id: id.into(),
-                hash: hash.into(),
-            }),
-        }
-    }
-
-    fn recording() -> Recording {
+    fn source(record: &fixture::Recording) -> Recording {
         Recording {
-            directory: Some("fixture".into()),
+            directory: Some(record.0.clone()),
             ..Recording::default()
         }
     }
 
+    fn read(source: &mut Recording, address: &str, request: Request) -> inspect::Report {
+        let read = source.begin(address, request).unwrap();
+        let outcome = replay::resolve(&read.input, &read.directory, || read.cancel.is_cancelled());
+        source.finish(read.cancel, outcome).unwrap()
+    }
+
+    fn address() -> String {
+        encode("naddr", &named(PUBLISHER, b"koodu-test"))
+    }
+
     #[test]
     fn cancellation_retires_held_results_and_allows_a_fresh_read() {
-        let mut source = recording();
-        let first = source.begin("a", Request::Resolve).unwrap();
-        let held = result("first", "old");
+        let record = fixture::Recording::new("cancel");
+        record.add("optional");
+        let mut source = source(&record);
+        let first = source.begin(&address(), Request::Resolve).unwrap();
+        let held = replay::resolve(&first.input, &first.directory, || false);
         source.reset();
         assert!(first.cancel.is_cancelled());
-        assert!(source.begin("b", Request::Resolve).is_none());
+        let replacement = encode("nevent", &exact(fixture::OTHER));
+        assert!(source.begin(&replacement, Request::Resolve).is_none());
         assert!(source.finish(first.cancel.clone(), held).is_none());
         assert!(!source.can_pin());
-        let second = source.begin("b", Request::Resolve).unwrap();
-        assert!(
-            source
-                .finish(first.cancel, result("first", "old"))
-                .is_none()
-        );
+
+        let second = source.begin(&replacement, Request::Resolve).unwrap();
+        let stale = replay::resolve(&first.input, &first.directory, || false);
+        assert!(source.finish(first.cancel, stale).is_none());
         assert!(source.busy());
-        let report = source.finish(second.cancel, result("next", "new")).unwrap();
-        assert_eq!(report.identity, "next");
+        let outcome = replay::resolve(&second.input, &second.directory, || false);
+        let report = source.finish(second.cancel, outcome).unwrap();
+        assert!(report.identity.contains(fixture::OTHER));
+        assert!(!report.identity.contains(EVENT_ID));
         assert!(source.can_pin());
     }
 
     #[test]
-    fn pinned_retry_and_named_refresh_keep_version_and_hash_distinct() {
-        let mut source = recording();
-        assert!(source.begin("name", Request::Pin).is_none());
-        let first = source.begin("name", Request::Resolve).unwrap();
-        source.finish(first.cancel, result("a", "html")).unwrap();
-        for request in [Request::Pin, Request::Resolve, Request::Resolve] {
-            let read = source.begin("name", request).unwrap();
-            assert_eq!(read.input, "pin-a");
-            let report = source.finish(read.cancel, result("a", "html")).unwrap();
-            assert!(report.identity.contains("Same signed event"));
-        }
-        let read = source.begin("name", Request::Refresh).unwrap();
-        assert_eq!(read.input, "name");
-        let report = source.finish(read.cancel, result("b", "html")).unwrap();
+    fn pinned_retry_and_named_refresh_show_domain_change_with_the_same_hash() {
+        let record = fixture::Recording::new("refresh");
+        record.add("optional");
+        let mut source = source(&record);
+        let address = address();
+        assert!(source.begin(&address, Request::Pin).is_none());
+        let first = read(&mut source, &address, Request::Resolve);
         assert!(
-            report
+            first
                 .identity
+                .contains("Lowest signed event ID at newest timestamp")
+        );
+        assert!(first.identity.contains(EVENT_ID));
+        assert!(
+            read(&mut source, &address, Request::Pin)
+                .identity
+                .contains("Same signed event")
+        );
+
+        fs::remove_file(record.0.join("events/valid")).unwrap();
+        for _ in 0..2 {
+            let report = read(&mut source, &address, Request::Resolve);
+            assert_eq!(report.title, "No matching manifest");
+            assert!(
+                report
+                    .identity
+                    .contains(&format!("Last checked artifact    {EVENT_ID}"))
+            );
+            assert!(!report.identity.contains(fixture::OTHER));
+            assert!(source.pinned());
+        }
+
+        let next = read(&mut source, &address, Request::Refresh);
+        assert!(next.identity.contains(fixture::OTHER));
+        assert!(
+            next.identity
                 .contains("Different signed event · same HTML hash")
         );
-        let read = source.begin("name", Request::Refresh).unwrap();
-        let report = source.finish(read.cancel, result("c", "changed")).unwrap();
-        assert!(report.identity.contains("different HTML hash"));
-        source.reset();
-        assert!(!source.can_pin() && !source.pinned());
+        assert!(
+            next.identity
+                .contains("Optional declarations    Added shell · Removed None")
+        );
+        assert!(!next.identity.contains("Domain check"));
+        assert!(!source.pinned());
+    }
+
+    #[test]
+    fn comparison_distinguishes_publisher_and_html_changes() {
+        let record = fixture::Recording::new("different-build");
+        record.add("independent");
+        let original = replay::resolve(&address(), &record.0, || false);
+        let previous = original.selected().unwrap();
+        let before = Observation {
+            manifest: previous.manifest.clone(),
+            eligibility: previous.eligibility().unwrap(),
+        };
+        let other = encode(
+            "nevent",
+            &exact("871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20"),
+        );
+        let next = replay::resolve(&other, &record.0, || false);
+        let mut text = String::new();
+        Comparison::between(&before, next.selected().unwrap()).append_to(&mut text);
+        assert!(text.contains("Different signed event · different HTML hash"));
+        assert!(text.contains("Different signed publisher"));
+        assert!(text.contains("Unchecked for this read"));
+    }
+
+    #[test]
+    fn failed_refresh_keeps_checked_baseline_without_pinning_stale_selection() {
+        let record = fixture::Recording::new("refresh-failure");
+        let mut source = source(&record);
+        let address = address();
+        assert!(read(&mut source, &address, Request::Resolve).verified);
+        fs::remove_file(record.0.join("events/valid")).unwrap();
+        let miss = read(&mut source, &address, Request::Refresh);
+        assert_eq!(miss.title, "No matching manifest");
+        assert!(
+            miss.identity
+                .contains(&format!("Last checked artifact    {EVENT_ID}"))
+        );
+        assert!(!source.can_pin());
+
+        record.add("required");
+        fs::remove_file(record.0.join(fixture::HASH)).unwrap();
+        let missing = read(&mut source, &address, Request::Refresh);
+        assert_eq!(missing.title, "Artifact refused");
+        assert!(
+            missing
+                .identity
+                .contains(&format!("Last checked artifact    {EVENT_ID}"))
+        );
+        assert!(
+            missing
+                .identity
+                .contains("Required declarations    Added shell · Removed None")
+        );
+        assert!(
+            missing
+                .identity
+                .contains("Domain check    Unchecked for this read")
+        );
+        assert!(source.can_pin());
+
+        fs::write(record.0.join(fixture::HASH), fixture::HTML).unwrap();
+        let policy = read(&mut source, &address, Request::Pin);
+        assert_eq!(policy.title, "Launch refused");
+        assert!(policy.identity.contains("Verified artifact · 119 bytes"));
+        assert!(
+            policy
+                .identity
+                .contains("Domain check    No required domains → Required domains unavailable")
+        );
+        assert!(!policy.identity.contains("Last checked artifact"));
+        assert!(!policy.verified);
     }
 }
