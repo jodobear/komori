@@ -27,7 +27,7 @@ TRACED_RECORDING_CASES = (*HELD_CASES, 'recording-timeout')
 RECORDING_CASES = ('recording', 'recording-2x', *TRACED_RECORDING_CASES)
 FOLDER_HELD = 'recording-folder-held'
 FOLDER_CASES = ('recording-folder', 'recording-folder-2x', 'recording-folder-no-portal', FOLDER_HELD)
-ENTRY_CASES = (*ADDRESS_CASES, *RECORDING_CASES, *FOLDER_CASES)
+ENTRY_CASES = ('compact', *ADDRESS_CASES, *RECORDING_CASES, *FOLDER_CASES)
 FOLDER_TRACE = Path('/tmp/folder.trace')
 FOLDER_BUTTON = 'Recording…'
 FOLDER_PENDING = 'Choosing recording folder…'
@@ -253,7 +253,7 @@ def check_history(stage, labels, history):
             (stage, 'wrong decision history'))
 
 
-def check_reports(lines, stages):
+def check_reports(lines, stages, *, compact=False):
     history = []
     reports = {'pair', 'verified A', 'required', 'optional', 'required again', 'restored A',
                'verified B', 'bad B', 'good B', 'reloaded optional'}
@@ -264,6 +264,9 @@ def check_reports(lines, stages):
             require(waiting is None, 'missing report bounds')
             stage, record = line[6:].split(b' [', 1)
             _, labels = json.loads(b'[' + record)
+            # The narrow report can already overflow on the idle screen.
+            if compact and labels[-2:] == [['scroll bar', ''], ['generic', '']]:
+                labels = labels[:-2]
             check_history(stage.decode(), labels, history)
             if stage.decode() in reports:
                 text = current_labels(labels)
@@ -405,7 +408,7 @@ def observe():
         require(all(row[1:] == (32, 0, 0) for row in rows), rows)
         return [row[0] for row in rows]
 
-    recording = Path('/tmp/recording') if mode in RECORDING_CASES else None
+    recording = Path('/tmp/recording') if mode in ('compact', *RECORDING_CASES) else None
     if recording is not None:
         (recording / 'events').mkdir(parents=True)
         for name in ('valid.json', 'optional.json'):
@@ -509,6 +512,14 @@ def observe():
         if 'CPU_LOAD' in os.environ:
             os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
         args = ['--recording', str(recording)] if recording is not None else paths[:2] if pair else []
+        if mode == 'compact':
+            # Disposable keyfile and HOME inside the private KWin session only.
+            os.environ['GSETTINGS_BACKEND'] = 'keyfile'
+            for key, value in [('text-scaling-factor', '2.0'), ('enable-animations', 'false')]:
+                command = ['/usr/bin/gsettings', 'set', 'org.gnome.desktop.interface', key, value]
+                subprocess.run(command, check=True)
+                command[1] = 'get'
+                require(subprocess.check_output(command[:-1], text=True).strip() == value, key)
         app = subprocess.Popen([*prefix, './komori', *args], stdout=subprocess.DEVNULL)
 
         def mapped():
@@ -684,7 +695,11 @@ def observe():
         send('quit')
     elif recording is not None:
         check('idle', verdict='Inspect an address')
-        recording_trial(press, tree, send, recording, pending, actions, events, mode, app.pid)
+        if mode == 'compact':
+            compact_trial(press, tree, events, guard)
+            send('quit')
+        else:
+            recording_trial(press, tree, send, recording, pending, actions, events, mode, app.pid)
         require(not pending and not closed, 'unexpected file chooser')
     elif mode in FOLDER_CASES:
         check('idle', verdict='Inspect an address')
@@ -1324,6 +1339,76 @@ def folder_trial(keypress, tree, send, folders, pending, closed, close_times, gu
     wait_for(lambda: gone, 'folder chooser client stayed on the bus', timeout=5)
     check_shutdown(final, closed[2:], pending, gone, started, close_times[2:])
     print('FOLDER_WITHDRAWN', json.dumps([*final, started, close_times[-1], gone[0][2]]), flush=True)
+
+
+def compact_trial(press, tree, events, guard):
+    """Inspect, Tab into the scrolled report, then replace the address."""
+    import dbus
+
+    def bounds(node):
+        component = dbus.Interface(node, 'org.a11y.atspi.Component')
+        return list(map(int, component.GetExtents(dbus.UInt32(1), timeout=2)))
+
+    def inside(rect, outer):
+        x, y, w, h = rect
+        left, top, width, height = outer
+        return w > 0 and h > 0 and x >= left and y >= top and x+w <= left+width and y+h <= top+height
+
+    def key(name):
+        guard()
+        press(name)
+
+    key('type:' + NAMED_ADDRESS)
+    wait_for(lambda: address_entry(tree())[0] == NAMED_ADDRESS, 'address')
+    require(not events(), 'read before Resolve')
+    key('preview')
+    event = json.loads(Path('valid.json').read_bytes())['id']
+    summary = f'Verified artifact · Selected event {event[:12]}… · No active build'
+    wait_for(lambda: summary in [name for role, name, _ in tree() if role == 'label'], 'verified event')
+    opened = events()
+    require(sorted(opened) == [5, 6, 7] and opened[-1] == 7, opened)
+    nodes = tree()
+    window, = [bounds(node) for role, _, node in nodes if role == 'window']
+    require(window[:2] == [0, 0] and 0 < window[2] <= 480 and window[3] == 640, window)
+    print('COMPACT_WIDTH', window[2], flush=True)
+
+    def focused(expected):
+        def selected():
+            nodes = tree()
+            focus = [(name, bounds(node)) for role, name, node in nodes
+                     if role in ('button', 'text box') and
+                     dbus.Interface(node, 'org.a11y.atspi.Accessible').GetState(timeout=2)[0] & FOCUSED]
+            if len(focus) != 1 or focus[0][0] != expected or not inside(focus[0][1], window):
+                return False
+            if expected == 'Show recording details':
+                viewport, = [bounds(node) for _, name, node in nodes if name == 'Inspection report']
+                return inside(viewport, window) and inside(focus[0][1], viewport)
+            return True
+        wait_for(selected, f'missing visible focus on {expected}')
+        print('VISIBLE_FOCUS', expected, flush=True)
+
+    focused('Napplet address')
+    for action in ('Resolve', 'Pin', 'Refresh', 'Open', 'Clear address', 'Quit', 'Show recording details'):
+        key('tab')
+        focused(action)
+    key('focus')
+    focused('Napplet address')
+    key('type:q')
+
+    def visible_refusal():
+        nodes = tree()
+        if address_entry(nodes)[0] != 'q':
+            return False
+        viewport, = [bounds(node) for _, name, node in nodes if name == 'Inspection report']
+        expected = ['Address refused', 'Invalid Bech32 encoding or checksum. Press Ctrl+L to replace the address.']
+        labels = [(name, bounds(node)) for role, name, node in nodes if role == 'label' and name in expected]
+        return (inside(viewport, window) and [name for name, _ in labels] == expected
+                and all(inside(rect, viewport) for _, rect in labels)
+                and all(name != summary for _, name, _ in nodes))
+
+    wait_for(visible_refusal, 'new refusal or recovery outside the report')
+    require(not events(), 'unexpected read after edit')
+    print('VISIBLE_REFUSAL', flush=True)
 
 
 def recording_trial(press, tree, send, recording, pending, actions, events, mode, pid):
@@ -1986,14 +2071,14 @@ def verify_keyboard(trace, scale, installed=False, f12=False):
     verify_display(trace, scale)
 
 
-def verify_display(trace, scale):
+def verify_display(trace, scale, width=760):
     import re
     require('org_kde_kwin_fake_input' not in trace, 'input protocol visible to inspector')
     require(re.findall(r'wl_output#\d+\.scale\((\d+)\)', trace) == [str(scale)], 'wrong output scale')
     require(re.findall(r'wp_fractional_scale_v1#\d+\.preferred_scale\((\d+)\)', trace)
             == [str(scale * 120)], 'wrong surface scale')
-    require('set_window_geometry(0, 0, 760, 640)' in trace, 'wrong logical window')
-    dimensions = f'0, {760 * scale}, {640 * scale}, {3040 * scale}, 0)'
+    require(f'set_window_geometry(0, 0, {width}, 640)' in trace, 'wrong logical window')
+    dimensions = f'0, {width * scale}, {640 * scale}, {4 * width * scale}, 0)'
     require(re.search(r'create_buffer\(new id wl_buffer#\d+, ' + re.escape(dimensions), trace),
             'missing scaled GTK buffer')
     require(re.search(r'wp_presentation_feedback#\d+\.presented\(', trace), 'missing presentation feedback')
@@ -2068,6 +2153,8 @@ def launch():
         require(tracer, 'file trace requires strace')
         paths.extend([dev / 'chooser.py', Path(tracer).absolute()])
     cmd = command(dest, keep, paths, mode)
+    if mode == 'compact':
+        cmd[cmd.index('--width') + 1] = '480'
     if mode in KEYBOARD_CASES:
         scale = 2 if mode.endswith('-2x') else 1
         keyboard_display(cmd, paths, dest, keep, scale, kde_chooser=args.kde_chooser, cpu_load=args.cpu_load)
@@ -2112,7 +2199,7 @@ def launch():
                     'fresh', 'new B manifest', 'new B HTML', 'late A reply', 'verified B']
     elif mode.startswith('pending-'):
         expected = ['idle', 'choose manifest', 'pending HTML']
-    elif mode in (*RECORDING_CASES, *FOLDER_CASES):
+    elif mode in ('compact', *RECORDING_CASES, *FOLDER_CASES):
         expected = ['idle']
     if mode in TRACED_RECORDING_CASES:
         trace, = [json.loads(line[11:]) for line in result.stdout.splitlines() if line.startswith(b'HELD_TRACE ')]
@@ -2142,7 +2229,7 @@ def launch():
     else:
         require(stages == expected, ('incomplete run', stages))
         check_reports([line for line in result.stdout.splitlines()
-                       if not line.startswith(b'BOUNDS ["recording ')], expected)
+                       if not line.startswith(b'BOUNDS ["recording ')], expected, compact=mode == 'compact')
     if mode in RECORDING_CASES:
         lines = result.stdout.splitlines()
         steps = ['empty', 'typed', 'cleared', 'address']
@@ -2201,7 +2288,13 @@ def launch():
         trace = result.stderr.decode()
         actual_keys = [tuple(map(int, match)) for match in re.findall(r'wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)', trace)]
         require(expected_keys and actual_keys == expected_keys, 'wrong GTK key sequence')
-        verify_display(trace, scale)
+        if mode == 'compact':
+            lines = result.stdout.splitlines()
+            width, = [int(line.split()[1]) for line in lines if line.startswith(b'COMPACT_WIDTH ')]
+            require(0 < width <= 480 and lines.count(b'VISIBLE_REFUSAL') == 1, 'incomplete compact trial')
+            verify_display(trace, scale, width)
+        else:
+            verify_display(trace, scale)
     elif mode in KEYBOARD_CASES:
         verify_keyboard(result.stderr.decode(), scale, args.kde_chooser, mode == 'pending-f12')
     if args.cpu_load:

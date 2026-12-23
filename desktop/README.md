@@ -22,6 +22,11 @@ Resolve needs a valid address and a local recording. Choose **Recording…**
 (Ctrl+Shift+O) to select the folder without leaving the window.
 The entry contains the original address, including hints. The report shows only the hint count.
 
+The inspector uses Aurora Black. Mint marks keyboard focus and the active
+window. A pink border draws attention to a refusal. The text names the
+problem and gives the next step. A folder error leaves the current report
+intact. High Contrast and explicit GTK theme overrides use GTK’s own colors.
+
 Choosing **Open** clears the address. During file selection and verification
 the entry is disabled. Editing it after a local inspection clears the old
 build and disables Reload.
@@ -309,6 +314,14 @@ control bounds, checksum refusal, Escape and retry. Open a local build, then
 replace it with the pin. Check both chooser prompts clear the entry. Close
 the window with the pin active. Require disabled Reload and no IPv4 or IPv6
 socket or connect calls in the inspector trace.
+
+Run `python3 -B dev/picker.py "$binary" --compact` with the GNOME desktop
+settings schemas installed. The private session uses a 480-pixel output,
+doubled text and reduced motion. Resolve a signed recording and Tab to
+details. Press Ctrl+L and replace the address with invalid input. Check the
+client fits the output, focused controls are visible and the new refusal
+and recovery text appear inside the report. This checks accessible bounds.
+Inspect the painted focus indicator separately.
 
 Run the folder chooser trials from a plain launch.
 

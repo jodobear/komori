@@ -1,5 +1,6 @@
 //! GTK owns controls and text only. No renderer or message bridge.
 mod recording;
+mod shell;
 use crate::choose;
 use crate::inspect::{POLICY, Pair, Report, UNVERIFIED_ADDRESS, address_identity};
 use bech32::Checksum as _;
@@ -296,6 +297,20 @@ impl State {
         }
     }
 
+    fn report_refused(&self) -> bool {
+        match &self.phase {
+            Phase::Address {
+                identity: Err(_), ..
+            } => true,
+            Phase::Empty(reason) => !matches!(*reason, ADDRESS_PROMPT | choose::CANCELLED),
+            _ => self.current.as_ref().is_some_and(|report| !report.verified),
+        }
+    }
+
+    fn recording_choice_refused(&self) -> bool {
+        matches!(self.recording_choice, RecordingChoice::Message(reason) if reason != choose::RECORDING_CANCELLED)
+    }
+
     fn detail(&self) -> &str {
         match &self.phase {
             Phase::Address {
@@ -457,6 +472,7 @@ impl Component for Window {
 
     view! {
         gtk::ApplicationWindow {
+            add_css_class: "komori-inspector",
             set_title: Some("Komori"),
             set_default_size: (760, 640),
 
@@ -464,158 +480,191 @@ impl Component for Window {
                 set_orientation: gtk::Orientation::Vertical,
 
                 gtk::Box {
-                    set_margin_start: 16,
-                    set_margin_end: 16,
-                    set_margin_top: 16,
-                    set_spacing: 10,
+                    add_css_class: "host-controls",
+                    set_orientation: gtk::Orientation::Vertical,
 
-                    #[name(recording_button)]
-                    gtk::Button {
-                        set_label: "Recording…",
-                        set_tooltip_text: Some("Choose a local recording folder (Ctrl+Shift+O)"),
-                        set_action_name: Some("app.recording"),
-                    },
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Vertical,
+                        set_margin_all: 12,
+                        set_spacing: 8,
 
-                    #[name(address_entry)]
-                    gtk::Entry {
-                        update_property: &[gtk::accessible::Property::Label("Napplet address")],
-                        set_hexpand: true,
-                        set_placeholder_text: Some("Paste an naddr or nevent address"),
-                        set_tooltip_text: Some("Ctrl+L selects the address. Escape clears it."),
-                        set_max_length: ENTRY_LIMIT,
-                        set_truncate_multiline: false,
-                        set_enable_undo: false,
-                        set_input_hints: gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::PRIVATE,
-                        #[watch]
-                        set_editable: model.state.can_edit_address(),
-                        #[watch]
-                        set_sensitive: model.state.can_edit_address(),
-                        connect_changed[sender] => move |_| {
-                            sender.input(Action::AddressEdited);
-                        } @address_changed,
-                    },
+                        gtk::Box {
+                            set_spacing: 8,
+                            #[name(recording_button)]
+                            gtk::Button {
+                                set_label: "Recording…",
+                                set_tooltip_text: Some("Choose a local recording folder (Ctrl+Shift+O)"),
+                                set_action_name: Some("app.recording"),
+                            },
 
-                    gtk::Button {
-                        set_label: "Resolve",
-                        set_action_name: Some("app.resolve"),
-                        #[watch]
-                        set_tooltip_text: Some(if model.state.recording.directory.is_some() { "Replay from the selected recording (Ctrl+Enter)" } else { "Choose a recording folder first (Ctrl+Shift+O)" }),
-                    },
-                    gtk::Button {
-                        #[watch]
-                        set_visible: model.state.recording.directory.is_some(),
-                        set_label: "Pin",
-                        set_action_name: Some("app.pin"),
-                        set_tooltip_text: Some("Replay the exact selected event (Ctrl+P)"),
-                    },
-                    gtk::Button {
-                        #[watch]
-                        set_visible: model.state.recording.directory.is_some() && matches!(model.state.phase, Phase::Address { .. }),
-                        set_label: "Refresh",
-                        set_action_name: Some("app.refresh"),
-                        set_tooltip_text: Some("Check the original address again (Ctrl+R)"),
-                    },
-                },
-
-                gtk::Box {
-                    set_margin_all: 16,
-                    set_spacing: 10,
-
-                    gtk::Label {
-                        add_css_class: "heading",
-                        set_label: "Offline inspector",
-                        set_hexpand: true,
-                        set_xalign: 0.0,
-                    },
-
-                    gtk::Button {
-                        set_label: "Open",
-                        set_tooltip_text: Some("Choose a signed manifest and HTML file (Ctrl+O)"),
-                        set_action_name: Some("app.open"),
-                    },
-                    gtk::Button {
-                        #[watch]
-                        set_visible: !(model.state.recording.directory.is_some() && matches!(model.state.phase, Phase::Address { .. })),
-                        set_label: "Reload",
-                        set_tooltip_text: Some("Check both files again (Ctrl+R)"),
-                        set_action_name: Some("app.reload"),
-                    },
-                    gtk::Button {
-                        #[watch]
-                        set_label: if !model.state.choosing_recording() && matches!(model.state.phase, Phase::Address { .. }) {
-                            "Clear address"
-                        } else {
-                            "Cancel"
+                            #[name(address_entry)]
+                            gtk::Entry {
+                                update_property: &[gtk::accessible::Property::Label("Napplet address")],
+                                set_hexpand: true,
+                                set_width_chars: 8,
+                                set_max_width_chars: 28,
+                                set_placeholder_text: Some("Paste an naddr or nevent address"),
+                                set_tooltip_text: Some("Ctrl+L selects the address. Escape clears it."),
+                                set_max_length: ENTRY_LIMIT,
+                                set_truncate_multiline: false,
+                                set_enable_undo: false,
+                                set_input_hints: gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::PRIVATE,
+                                #[watch]
+                                set_editable: model.state.can_edit_address(),
+                                #[watch]
+                                set_sensitive: model.state.can_edit_address(),
+                                connect_changed[sender] => move |_| {
+                                    sender.input(Action::AddressEdited);
+                                } @address_changed,
+                            },
                         },
-                        set_action_name: Some("app.cancel"),
-                        #[watch]
-                        set_visible: model.state.choosing_recording() || matches!(model.state.phase, Phase::Address { .. } | Phase::Reading | Phase::Choosing(_)),
-                    },
-                    gtk::Button {
-                        set_label: "Quit",
-                        set_tooltip_text: Some("Close inspector (Ctrl+Q)"),
-                        set_action_name: Some("app.quit"),
-                    },
-                },
 
-                gtk::Label {
-                    set_margin_start: 16,
-                    set_margin_end: 16,
-                    set_margin_bottom: 8,
-                    set_xalign: 0.0,
-                    set_wrap: true,
-                    #[watch]
-                    set_label: model.state.recording_status(),
-                    #[watch]
-                    set_visible: !model.state.recording_status().is_empty(),
+                        gtk::Box {
+                            set_spacing: 8,
+                            gtk::Label {
+                                add_css_class: "heading",
+                                set_label: "Offline",
+                                set_hexpand: true,
+                                set_wrap: true,
+                                set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                                set_xalign: 0.0,
+                            },
+
+                            gtk::Button {
+                                add_css_class: "resolve",
+                                set_label: "Resolve",
+                                set_action_name: Some("app.resolve"),
+                                #[watch]
+                                set_tooltip_text: Some(if model.state.recording.directory.is_some() { "Replay from the selected recording (Ctrl+Enter)" } else { "Choose a recording folder first (Ctrl+Shift+O)" }),
+                            },
+                            gtk::Button {
+                                #[watch]
+                                set_visible: model.state.recording.directory.is_some(),
+                                set_label: "Pin",
+                                set_action_name: Some("app.pin"),
+                                set_tooltip_text: Some("Replay the exact selected event (Ctrl+P)"),
+                            },
+                            gtk::Button {
+                                #[watch]
+                                set_visible: model.state.recording.directory.is_some() && matches!(model.state.phase, Phase::Address { .. }),
+                                set_label: "Refresh",
+                                set_action_name: Some("app.refresh"),
+                                set_tooltip_text: Some("Check the original address again (Ctrl+R)"),
+                            },
+                        },
+
+                        gtk::Box {
+                            set_spacing: 8,
+                            set_halign: gtk::Align::End,
+                            gtk::Button {
+                                set_label: "Open",
+                                set_tooltip_text: Some("Choose a signed manifest and HTML file (Ctrl+O)"),
+                                set_action_name: Some("app.open"),
+                            },
+                            gtk::Button {
+                                #[watch]
+                                set_visible: !(model.state.recording.directory.is_some() && matches!(model.state.phase, Phase::Address { .. })),
+                                set_label: "Reload",
+                                set_tooltip_text: Some("Check both files again (Ctrl+R)"),
+                                set_action_name: Some("app.reload"),
+                            },
+                            #[name(cancel_button)]
+                            gtk::Button {
+                                #[watch]
+                                set_label: if !model.state.choosing_recording() && matches!(model.state.phase, Phase::Address { .. }) {
+                                    "Clear address"
+                                } else {
+                                    "Cancel"
+                                },
+                                set_action_name: Some("app.cancel"),
+                                #[watch]
+                                set_visible: model.state.choosing_recording() || matches!(model.state.phase, Phase::Address { .. } | Phase::Reading | Phase::Choosing(_)),
+                            },
+                            gtk::Button {
+                                set_label: "Quit",
+                                set_tooltip_text: Some("Close inspector (Ctrl+Q)"),
+                                set_action_name: Some("app.quit"),
+                            },
+                        },
+
+                        gtk::Label {
+                            set_xalign: 0.0,
+                            set_wrap: true,
+                            set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                            add_css_class: "recording-status",
+                            #[watch]
+                            shell::set_refusal: model.state.recording_choice_refused(),
+                            #[watch]
+                            set_label: model.state.recording_status(),
+                            #[watch]
+                            set_visible: !model.state.recording_status().is_empty(),
+                        },
+                    },
                 },
 
                 gtk::Separator {},
 
+                #[name(report)]
                 gtk::ScrolledWindow {
+                    add_css_class: "report",
                     set_accessible_role: gtk::AccessibleRole::Group,
                     update_property: &[gtk::accessible::Property::Label("Inspection report")],
                     set_vexpand: true,
                     set_hscrollbar_policy: gtk::PolicyType::Never,
+                    set_min_content_height: 64,
                     gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
-                        set_margin_all: 24,
-                        set_spacing: 16,
+                        set_margin_all: 16,
+                        set_spacing: 10,
 
-                        gtk::Label {
-                            add_css_class: "title-1",
-                            set_xalign: 0.0,
-                            set_wrap: true,
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_spacing: 6,
+                            add_css_class: "report-status",
                             #[watch]
-                            set_label: model.state.title(),
+                            shell::set_refusal: model.state.report_refused(),
+
+                            #[name(report_title)]
+                            gtk::Label {
+                                add_css_class: "heading",
+                                add_css_class: "report-title",
+                                set_xalign: 0.0,
+                                set_wrap: true,
+                                set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                                #[watch]
+                                set_label: model.state.title(),
+                            },
+
+                            gtk::Label {
+                                set_wrap: true,
+                                set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                                set_xalign: 0.0,
+                                #[watch]
+                                set_label: model.state.detail(),
+                                #[watch]
+                                set_visible: !model.state.detail().is_empty(),
+                            },
+
+                            gtk::Label {
+                                set_wrap: true,
+                                set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                                set_xalign: 0.0,
+                                #[watch]
+                                set_label: model.state.policy(),
+                            },
+
+                            gtk::Label {
+                                set_wrap: true,
+                                set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                                set_xalign: 0.0,
+                                #[watch]
+                                set_visible: !model.state.recording.summary.is_empty(),
+                                #[watch]
+                                set_label: &model.state.recording.summary,
+                            },
                         },
 
-                        gtk::Label {
-                            set_wrap: true,
-                            set_xalign: 0.0,
-                            #[watch]
-                            set_label: model.state.detail(),
-                            #[watch]
-                            set_visible: !model.state.detail().is_empty(),
-                        },
-
-                        gtk::Label {
-                            set_wrap: true,
-                            set_xalign: 0.0,
-                            #[watch]
-                            set_label: model.state.policy(),
-                        },
-
-                        gtk::Label {
-                            set_wrap: true,
-                            set_wrap_mode: gtk::pango::WrapMode::WordChar,
-                            set_xalign: 0.0,
-                            #[watch]
-                            set_visible: !model.state.recording.summary.is_empty(),
-                            #[watch]
-                            set_label: &model.state.recording.summary,
-                        },
-
+                        #[name(details_button)]
                         gtk::Button {
                             set_halign: gtk::Align::Start,
                             #[watch]
@@ -632,11 +681,12 @@ impl Component for Window {
                         },
 
                         gtk::Frame {
+                            add_css_class: "identity",
                             #[watch]
                             set_visible: model.state.show_identity() && !model.state.identity().is_empty(),
                             gtk::Label {
                                 add_css_class: "monospace",
-                                set_margin_all: 16,
+                                set_margin_all: 12,
                                 set_selectable: true,
                                 set_wrap: true,
                                 set_wrap_mode: gtk::pango::WrapMode::WordChar,
@@ -659,12 +709,17 @@ impl Component for Window {
                         gtk::Separator {},
                         gtk::Label {
                             add_css_class: "heading",
+                            add_css_class: "secondary",
                             set_xalign: 0.0,
+                            set_wrap: true,
+                            set_wrap_mode: gtk::pango::WrapMode::WordChar,
                             set_label: "Recent decisions · newest first",
                         },
                         gtk::Label {
+                            add_css_class: "secondary",
                             set_xalign: 0.0,
                             set_wrap: true,
+                            set_wrap_mode: gtk::pango::WrapMode::WordChar,
                             #[watch]
                             set_label: &model.state.timeline(),
                         },
@@ -721,8 +776,23 @@ impl Component for Window {
             state.phase = Phase::Empty(ADDRESS_PROMPT);
         }
         let model = Self { pair, state };
+        shell::attach_appearance(&root);
         model.sync_actions();
         let widgets = view_output!();
+        if let Some(viewport) = widgets.report.child().and_downcast::<gtk::Viewport>() {
+            viewport.set_scroll_to_focus(true);
+        }
+        // A new result can replace a scrolled report without moving focus.
+        let scroll = widgets.report.vadjustment();
+        widgets.report_title.connect_label_notify(move |_| {
+            scroll.set_value(scroll.lower());
+        });
+        for button in [&widgets.details_button, &widgets.cancel_button] {
+            if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+                label.set_wrap(true);
+                label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            }
+        }
         if model.state.can_edit_address() {
             widgets.address_entry.grab_focus();
         }
@@ -899,6 +969,8 @@ mod tests {
             window.state.recording_status(),
             "Recording selection cancelled"
         );
+        assert!(!window.state.recording_choice_refused());
+        assert!(!window.state.report_refused());
         assert!(window.state.can_resolve());
 
         let bad = window.choose_recording().unwrap();
@@ -911,6 +983,8 @@ mod tests {
             Some(ChoiceFocus::Recording)
         );
         assert_eq!(window.state.recording_status(), invalid);
+        assert!(window.state.recording_choice_refused());
+        assert!(!window.state.report_refused());
         assert_eq!(window.state.phase.draft(), draft);
         assert_eq!(window.state.recording.directory.as_ref(), Some(&record.0));
         assert_eq!(window.state.recording.summary, summary);
@@ -926,6 +1000,8 @@ mod tests {
         );
         assert_eq!(window.state.phase.draft(), draft);
         assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
+        assert!(!window.state.recording_choice_refused());
+        assert!(!window.state.report_refused());
         assert!(window.state.can_resolve());
         assert!(!window.state.recording.busy());
         assert!(!window.state.recording.can_pin());
@@ -1199,6 +1275,7 @@ mod tests {
         };
         replay(&mut window.state, Request::Resolve);
         assert_eq!(window.state.title(), "Artifact refused");
+        assert!(window.state.report_refused());
         assert!(window.state.identity().contains("Verified manifest"));
         assert!(window.state.recording.can_pin());
         assert_eq!(
@@ -1209,6 +1286,7 @@ mod tests {
         std::fs::write(artifact, fixture::HTML).unwrap();
         replay(&mut window.state, Request::Pin);
         assert_eq!(window.state.title(), "Launch refused");
+        assert!(window.state.report_refused());
         assert_eq!(
             window.state.detail(),
             "Pinned event · Resolve retries this pin. Refresh checks the original address."
@@ -1261,6 +1339,7 @@ mod tests {
 
         window.edit_address(&format!("{exact}\n"));
         assert_eq!(window.state.title(), "Address refused");
+        assert!(window.state.report_refused());
         assert_eq!(
             window.state.detail(),
             "Invalid Bech32 encoding or checksum. Press Ctrl+L to replace the address."
@@ -1268,6 +1347,7 @@ mod tests {
         assert!(window.state.identity().is_empty());
         window.clear_address();
         assert_eq!(window.state.title(), ADDRESS_PROMPT);
+        assert!(!window.state.report_refused());
 
         window.edit_address(&exact);
         assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
