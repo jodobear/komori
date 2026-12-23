@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tomllib
 import replacement
+import recovery
 
 IDENTITY_REFUSAL = "Manifest does not match the requested identity"
 BYTES_REFUSAL = "HTML differs from the signed hash"
@@ -44,6 +45,8 @@ def build(root):
 
 
 def capture_count(case):
+    if case in binding.RECOVERIES:
+        return len(recovery.STAGES)
     if case in binding.REPLACEMENTS:
         return len(replacement.stages(case))
     if case in binding.WORKSPACE:
@@ -54,16 +57,22 @@ def capture_count(case):
 def resources(record, process="client", field="gtk_samples"):
     samples = record.get(field)
     count = capture_count(record.get("case"))
-    if record.get("case") in binding.WORKSPACE and field == "web_samples":
+    if record.get("case") in binding.RECOVERIES and field == "web_samples":
+        count = 2
+        pids = [record["recovery"]["renderer"], record["renderer"]]
+    elif record.get("case") in binding.WORKSPACE and field == "web_samples":
         if record["case"] in binding.REPLACEMENTS:
             count -= 2
         else:
             case = record["case"]
             count = 0 if case in binding.NO_PREVIEW else 1 if case in binding.FIRST else 3
+        pids = [record[process]] * count
+    else:
+        pids = [record[process]] * count
     if not isinstance(samples, list) or len(samples) != count:
         raise ValueError("wrong number of process samples")
-    for row in samples:
-        if (not isinstance(row, list) or len(row) != 3 or row[0] != record[process]
+    for row, pid in zip(samples, pids, strict=True):
+        if (not isinstance(row, list) or len(row) != 3 or row[0] != pid
                 or any(type(n) is not int or n <= 0 for n in row)):
             raise ValueError("invalid process sample")
 
@@ -95,6 +104,8 @@ def check_paint(lines, expected):
 
 
 def verify(keep, case, output, log):
+    if case in binding.RECOVERIES:
+        return recovery.verify_images(keep, case, output, log, check_paint)
     first, second = binding.snapshots(case)
     frames = [line for line in output if line.startswith(("STATE ", "PNG "))]
     expected_frames = [(1, first), (2, second)]

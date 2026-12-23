@@ -15,6 +15,7 @@ const RECORDING: &str = "/tmp/recording";
 pub(super) fn active() -> bool {
     env::var("CASE").as_deref() == Ok("author-workspace")
         || replacement::active()
+        || recovery::active()
         || pending_shutdown()
 }
 
@@ -106,7 +107,7 @@ pub(super) struct Pin {
 
 impl Pin {
     pub(super) fn verify(&self, history: &mut History) -> Result<Build, Failure> {
-        if replacement::active() {
+        if replacement::active() || recovery::active() {
             observe!("KPIN exact {} {}", self.event_id, self.publisher);
         }
         verify(

@@ -7,6 +7,7 @@ import demo
 import containment
 import frames
 import ownership
+import recovery
 import replacement
 import shutdown
 import hashlib
@@ -146,7 +147,7 @@ def launch(case, disable, saved=None, storage=False):
         keep("plans.json", plans)
     files = [HERE / n for n in ("dbus.conf", "session.py", "kwin.py", "probe.py", page)]
     files.append(directory / "input.html")
-    if case in binding.RETRIES:
+    if case in (*binding.RETRIES, *binding.RECOVERIES):
         # Only the native verifier receives the damaged copy. Neither
         # prepared document may contain bytes from a refused build.
         keep("changed.html", body[:-1] + bytes([body[-1] ^ 1]))
@@ -187,6 +188,9 @@ def launch(case, disable, saved=None, storage=False):
     if case in binding.REPLACEMENTS:
         keep("replacement", b"recording replacement")
         files.extend([directory / "replacement", HERE / "test_replacement.py"])
+    if case in binding.RECOVERIES:
+        keep("recovery", b"preview recovery")
+        files.extend([directory / "recovery", HERE / "test_recovery.py"])
     if case in binding.SINGLE:
         keep("stop-once", b"single stop")
         files.append(directory / "stop-once")
@@ -223,6 +227,7 @@ def launch(case, disable, saved=None, storage=False):
     if case == "bind-demo" or case in binding.AUTHOR:
         files += [HERE / "demo.rs", HERE / "demo.py", HERE / "workspace.rs", HERE / "history.rs",
                   HERE / "replacement.rs", HERE / "replacement.py", HERE / "trace.rs",
+                  HERE / "recovery.rs", HERE / "recovery.py",
                   ROOT / "desktop/src/address.rs", ROOT / "desktop/src/pair.rs",
                   ROOT / "desktop/src/replay/recording.rs", ROOT / "desktop/src/replay/artifact.rs",
                   ROOT / "desktop/Cargo.toml",
@@ -303,6 +308,12 @@ def launch(case, disable, saved=None, storage=False):
         for phase, results in enumerate(observations, 1):
             for generation, rows in enumerate(results, 1):
                 print(f"Bound storage phase {phase}, generation {generation} {json.dumps(rows)}")
+    elif case in binding.RECOVERIES:
+        outputs, logs, starts = recovery.split(output, log)
+        live = verify_run(case, directory.name, body, keep, outputs[0], logs[0])
+        empty = verify_run("author-idle", directory.name, body,
+                           lambda name, content: keep(f"restart-{name}", content), outputs[1], logs[1])
+        recovery.check_restart(live, empty, starts)
     else:
         verify_run(case, directory.name, body, keep, output, log)
     return directory, unproven
@@ -329,6 +340,10 @@ def verify_run(case, run, body, keep, output, log):
         raise ValueError("different run or input")
     print(records, flush=True)
     check(case, records[0])
+    if case in binding.RECOVERIES:
+        recovery.check(case, records[0], log)
+        print(f"Preview recovery matched {case}")
+        return records[0]
     if case in binding.SHUTDOWNS:
         shutdown.check(case, records[0], log)
     if guarded or bound:
@@ -387,6 +402,8 @@ def check(case, record):
     hits = [["/start", None], ["/control", "control=1"]]
     if case in binding.INTERRUPTED:
         hits += [["/sibling", None], ["/control", "control=2"]]
+    if case in binding.RECOVERIES:
+        hits += [["/pending-old", "control=1"], ["/start", None], ["/control", "control=1"]]
     if case in ("bind-child-load", "bind-child-hello"):
         hits.extend([["/barrier", None], ["/resume", "control=1"]])
     times = record["port_times"]
@@ -418,6 +435,8 @@ def check(case, record):
             samples -= 1  # Only one active-window check at shutdown.
         if case in binding.WORKSPACE:
             samples += demo.capture_count(case)  # check focus again immediately before input
+        if case in binding.RECOVERIES:
+            samples += 1  # replace one key check with two fault-edge checks
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
         raise ValueError("window ownership")
     if record["case"] != case or record["action"] != (
@@ -452,8 +471,11 @@ def check(case, record):
         raise ValueError("work did not span first stop")
     if case in binding.WORKSPACE and case not in binding.SHUTDOWNS:
         ready = timeline["retired"]
-        if not (timeline["close"] < timeline["shortcut"] < ready < timeline["stop"]
-                and (before_preview or timeline["shortcut"] < timeline["pending"] < ready)):
+        observed = before_preview or (
+            timeline["pending"] < timeline["close"] if case in binding.RECOVERIES
+            else timeline["shortcut"] < timeline["pending"] < ready
+        )
+        if not (timeline["close"] < timeline["shortcut"] < ready < timeline["stop"] and observed):
             raise ValueError("shutdown outside workspace retirement order")
     if case == "bind-overdue" and not (0 < timeline["frozen"] <= timeline["expired"] - 500_000_000
                                         and timeline["expired"] <= timeline["resumed"] < timeline["pending"]):
@@ -634,7 +656,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     selection = {"all": CASES, "containment": containment.CASES, "binding": binding.BINDING,
                  "author": binding.AUTHOR, "workspace": binding.WORKSPACE,
-                 "author-shutdown": binding.SHUTDOWNS}
+                 "author-shutdown": binding.SHUTDOWNS, "author-recovery": binding.RECOVERIES}
     parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--bound-storage", action="store_true",

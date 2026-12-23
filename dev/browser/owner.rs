@@ -73,7 +73,12 @@ fn main() -> io::Result<()> {
         case.as_deref(),
         Ok("author-quit" | "author-close" | "author-interrupt")
     );
+    let recovery = matches!(
+        case.as_deref(),
+        Ok("author-recover-death" | "author-recover-delay")
+    );
     let workspace = pending_shutdown
+        || recovery
         || matches!(
             case.as_deref(),
             Ok("author-workspace" | "author-replacement" | "author-replacement-close")
@@ -124,6 +129,31 @@ fn main() -> io::Result<()> {
             return Err(io::Error::other("expected pending inspection"));
         }
         writeln!(input, "inspect-stop")?;
+    }
+    if recovery {
+        if command()? != "arm-recovery\n" {
+            return Err(io::Error::other("expected recovery arm"));
+        }
+        let started = Instant::now();
+        writeln!(input, "arm-recovery")?;
+        let (send, done) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = send.send(command());
+        });
+        if done
+            .recv_timeout(SHUTDOWN_BUDGET.saturating_sub(started.elapsed()))
+            .map_err(io::Error::other)??
+            != "recovery-cleared\n"
+            || started.elapsed() >= SHUTDOWN_BUDGET
+        {
+            return Err(io::Error::other("old preview exceeded recovery deadline"));
+        }
+        println!(
+            "recovery-cleared {} {}",
+            std::process::id(),
+            started.elapsed().as_nanos()
+        );
+        writeln!(input, "recovery-cleared")?;
     }
     let shutdown = command()?;
     let before_preview = shutdown == "stop-empty\n";

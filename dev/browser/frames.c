@@ -238,7 +238,7 @@ static void stage_author(WebKitFrame *frame)
         g_autoptr(JSCValue) release = jsc_value_new_function(context, NULL,
             G_CALLBACK(release_fixture), NULL, NULL, G_TYPE_STRING, 1, G_TYPE_INT);
         jsc_context_set_value(context, "releaseFixture", release);
-        if (replacement_trial()) {
+        if (replacement_trial() || g_file_test("/lab/recovery", G_FILE_TEST_EXISTS)) {
             g_autoptr(JSCValue) report = jsc_value_new_function(context, NULL,
                 G_CALLBACK(report_replacement), NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
             jsc_context_set_value(context, "reportReplacement", report);
