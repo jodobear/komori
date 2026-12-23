@@ -318,6 +318,21 @@ publisher again. The lab checks prepared identity before opening the staged
 HTML and compares the verified bytes with the original preparation input. The supervisor checks the engine and settings before Go.
 The window offers no file chooser, relay connection, signing or grant.
 
+Host history keeps the last eight native events in memory for this window.
+It records signed selection, inspection, admission and refusal, native
+session open and close, test prompt creation and expiry, stale prompt
+rejection, and WebKit navigation denial. A pending test prompt comes from
+the lab host. There is no app permission request or grant. The history
+shows no event content, identity, address or path.
+
+GTK uses native session state for the bound and closed labels. The fixed
+lab parent's title still supplies the raw replay report. Before the first
+bound capture the lab sets a title with a marker and a second-generation
+suffix, while GTK captures generation one with its native history. Replay
+requires the title probe, checks the raw reports separately, then uses OCR
+to check the full visible history and reject the marker. The existing
+file, frame, paint, keyboard and process checks still apply.
+
 The [substitute](substitute.json) uses the same HTML, identifier and timestamp
 with a different publisher. It was signed once with a disposable key using
 nostr-tools 2.26.1. The trial verifies its signature and HTML hash separately.

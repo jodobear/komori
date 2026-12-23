@@ -61,7 +61,20 @@ checked artifact and how to recover from a refusal. The inspector has no
 active build. To see the full verified identity, exact pin, selection reason
 and domain declarations, Tab to **Show recording details** and press Space.
 Press Space again to collapse the details. The summary and recovery controls
-stay available. Optional declarations grant no domains.
+stay available. Required and optional domains are signed declarations.
+An unavailable required domain can block eligibility after a successful
+artifact check. The inspector never requests permissions, binds a document
+or attempts execution.
+
+Recent decisions show the latest six completed actions, newest first.
+Recording entries name Resolve, Pin or Refresh and the outcome. History
+compares each signed event with the previous selection for this address.
+The summary compares it with the last event whose artifact was verified.
+If the artifact for a new selection is missing, repairing it and retrying
+repeats that selection while the summary still compares it with the earlier
+verified build.
+History stays in window memory and contains no paths, hints, identifiers
+or event IDs. The selected event ID remains in the current report.
 
 A missing pin stays pinned. Use Refresh to check the original address.
 A verified manifest remains available to pin after an artifact refusal.
@@ -70,7 +83,8 @@ recording anew.
 
 Editing the address or opening a local build clears the previous selection.
 A cancelled read must finish before another replay starts. Its result cannot
-replace the new selection. Closing the window forgets the recording and pin.
+replace the new selection or add a decision. Closing the window forgets the
+recording, pin and history.
 No action fetches remote content or runs HTML.
 
 ## Replay an address
@@ -317,7 +331,8 @@ after it requests exit.
 Each run prints a private evidence directory with input hashes, stdout
 and stderr. KWin checks focus and owner. AT-SPI exposes reported text.
 At every recorded state, compare the decision history with the six most
-recent scripted decisions, newest first. Require only the expected titles.
+recent scripted decisions, newest first. Require exact local inspection
+titles and exact recording actions, outcomes and event comparisons.
 A late reply must leave the list unchanged. Restart must clear it.
 This checks accessible text at each sample, not intervening frames.
 For each settled build or refusal, `BOUNDS` records the current status,

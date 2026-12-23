@@ -318,7 +318,7 @@ class BindingTest(unittest.TestCase):
                             log.replace("(4, 1), (4, 16), ", "", 1)):
                     with self.assertRaises(ValueError):
                         demo.check_keyboard(bad, case)
-        common = "Open Preview No bound document No grant "
+        common = "Open Preview Reload Close No bound document No grant "
         ready = ("Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
                  "Required: none Optional: none Available: none")
         refusal = "Preview refused HTML differs from the signed hash No code ran Restore the signed HTML"
@@ -331,10 +331,113 @@ class BindingTest(unittest.TestCase):
             ("swapped", "Preview refused Manifest does not match No code ran Restore the signed manifest"),
         ]:
             demo.check_inspection(common + body, stage)
+            for button in ("Open", "Preview", "Reload", "Close"):
+                with self.subTest(stage=stage, button=button), self.assertRaises(ValueError):
+                    demo.check_inspection(common.replace(button, "") + body, stage)
+            for extra in ("No prepared preview for this event", "Manifest does not match",
+                          "HTML differs from the signed hash", "Open refused", "Preview refused",
+                          "Ready to preview", "Open staged build", "No code ran", "Reload refused",
+                          "Generation 1 closed", "Generation 2 open", "Permissions granted", "Retry",
+                          "Frame 3 bound", "Test prompt expired", "Stale prompt rejected",
+                          "Restore the signed HTML", "Restore the signed manifest", "Starting preview",
+                          "Reloading fixture", "Waiting for supervisor"):
+                if extra not in body:
+                    with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
+                        demo.check_inspection(common + body + " " + extra, stage)
             for wrong in [body, common + body + " Conformant napplet fixture",
                           common + (refusal if stage == "inspect" else ready)]:
                 with self.assertRaises(ValueError):
                     demo.check_inspection(wrong, stage)
+
+    def test_workspace_history_and_title_probe(self):
+        nav = "Host navigation blocked. Only the local preview is allowed."
+        fixture = ("napplet-web Verified fixture SHA-256 4163 No domains Publisher Open Preview Reload Close No grant "
+                   "Conformant napplet fixture Host test prompt pending")
+        first = ("Preview refused Event selected Preview admitted\n"
+                 "Generation 1 open Test prompt pending Test prompt expired\n"
+                 "Test prompt pending Navigation denied")
+        first_body = f"{fixture} Frame 1 bound {nav}"
+        second = ("Generation 1 closed Event selected Reload refused\n"
+                  "Event selected Reload admitted Generation 2 open\n"
+                  "Test prompt pending Stale prompt rejected")
+        second_body = f"{fixture} Frame 2 bound {nav}"
+        refused = ("Generation 1 open Test prompt pending Test prompt expired\n"
+                   "Test prompt pending Navigation denied Generation 1 closed\n"
+                   "Event selected Reload refused")
+        refused_body = (f"Reload refused HTML differs from the signed hash No bound document No grant "
+                        f"Generation 1 closed Open Preview Retry Close {nav}")
+        for stage, body, history in [
+            (1, first_body, first),
+            (2, second_body, second),
+            (None, refused_body, refused),
+        ]:
+            text = f"{body}\nHost history\n{history}"
+            demo.check_workspace_labels(text, "author-workspace", stage)
+            for extra in ("Generation 1 closed", "Generation 2 open", "Reload refused", "No code ran",
+                          "Open refused", "Preview refused", "Permissions granted", "Ready to preview",
+                          "Restore the signed HTML", "Retry", "Manifest does not match",
+                          "HTML differs from the signed hash"):
+                if extra not in body:
+                    with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
+                        demo.check_workspace_labels(f"{extra} {text}", "author-workspace", stage)
+            if stage:
+                joined = text.replace(f"Frame {stage} bound", f"Frame{stage}bound")
+                demo.check_workspace_labels(joined, "author-workspace", stage)
+                with self.assertRaises(ValueError):
+                    demo.check_workspace_labels(joined.replace(f"Frame{stage}bound", "Frame3bound"),
+                                                "author-workspace", stage)
+            for extra in ("Frame 3 bound", "Frame3bound", "Frame 4 retired", "Test prompt expired",
+                          "Stale prompt rejected", "Reload admitted", "Navigation denied",
+                          "Starting preview", "Reloading fixture", "Waiting for supervisor",
+                          "Reload" if stage is None else "Retry"):
+                with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
+                    demo.check_workspace_labels(f"{extra} {text}", "author-workspace", stage)
+            for wrong in (
+                text + " Untrusted title marker",
+                "Untrusted\n title marker " + text,
+                text.replace(history, "policy open-1 bind-1 observed-1"),
+                text.replace(history, "Event selected " + history),
+                text.replace(history, history.split(maxsplit=2)[2]),
+                text.replace(history, " ".join(reversed(history.splitlines()))),
+                text.replace("No grant", "Granted"),
+                text.replace("No grant", "No grant Grant pending"),
+                text.replace("No grant", "No grant Grant active"),
+                text.replace("No grant", "No grant Grant refused"),
+                text.replace("No grant", "No grant No grant"),
+                text.replace("Test prompt pending", "Permission request pending"),
+            ):
+                with self.subTest(stage=stage, text=wrong), self.assertRaises(ValueError):
+                    demo.check_workspace_labels(wrong, "author-workspace", stage)
+
+        for case, stage, body, history in [
+            ("author-first", 1, first_body, first.replace("Preview refused", "Build inspected")),
+            ("author-selection", 2, second_body,
+             second.replace("Generation 1 closed Event selected", "Navigation denied Generation 1 closed")),
+            ("author-selection", None,
+             refused_body.replace("HTML differs from the signed hash", "Manifest does not match the requested identity"),
+             "Preview admitted Generation 1 open Test prompt pending\n"
+             "Test prompt expired Test prompt pending Navigation denied\n"
+             "Generation 1 closed Reload refused"),
+            ("author-idle", "idle", "Open Preview Reload Close Open staged build No bound document No grant",
+             "No host events"),
+            ("author-inspect", "inspect", "Open Preview Reload Close No bound document No grant "
+             "Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
+             "Required: none Optional: none Available: none", "Event selected Build inspected"),
+        ]:
+            text = f"{body}\nHost history\n{history}"
+            demo.check_workspace_labels(text, case, stage)
+            with self.subTest(case=case, stage=stage), self.assertRaises(ValueError):
+                demo.check_workspace_labels(text.replace(history, "Generation 2 open"), case, stage)
+
+        denied, probe, paint = "KNAV refused", "KDIAG title probe", "KPAINT /tmp/demo-1.png Saved"
+        demo.check_title_probe([denied, probe, paint], True)
+        demo.check_title_probe([], False)
+        for bad in [[], [denied, paint], [probe, denied, paint], [denied, paint, probe],
+                    [denied, probe, probe, paint], [denied, probe + " extra", paint]]:
+            with self.subTest(log=bad), self.assertRaises(ValueError):
+                demo.check_title_probe(bad, True)
+        with self.assertRaises(ValueError):
+            demo.check_title_probe([denied, probe, paint], False)
 
     def test_sibling_progress(self):
         prefix = HOST + FIRST + [SECOND[0], "KSESSION stale rejected"]
@@ -546,7 +649,8 @@ class BindingTest(unittest.TestCase):
         for field in fields:
             with self.assertRaises(ValueError):
                 demo.check_labels(message.replace(field, ""), None, [])
-        for stale in ("Verified fixture", "Publisher", "napplet-web", "SHA-256",
+        for stale in ("Frame 1 bound", "Frame 2 bound", "No prepared preview for this event",
+                      "Verified fixture", "Publisher", "napplet-web", "SHA-256",
                       "4163", "Conformant napplet fixture"):
             with self.assertRaises(ValueError):
                 demo.check_labels(message + " " + stale, None, [])
@@ -586,6 +690,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 14 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 15 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")

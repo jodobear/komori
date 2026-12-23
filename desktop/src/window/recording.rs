@@ -10,8 +10,9 @@ use std::{collections::BTreeSet, path::PathBuf};
 #[derive(Default)]
 pub(super) struct Recording {
     pub directory: Option<PathBuf>,
-    pending: Option<gio::Cancellable>,
+    pending: Option<(gio::Cancellable, Request)>,
     pin_candidate: Option<String>,
+    last_selected: Option<String>,
     last_checked: Option<Observation>,
     pinned: bool,
     pub summary: String,
@@ -23,6 +24,16 @@ pub(super) enum Request {
     Resolve,
     Pin,
     Refresh,
+}
+
+impl Request {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Resolve => "Resolve",
+            Self::Pin => "Pin",
+            Self::Refresh => "Refresh",
+        }
+    }
 }
 
 pub(super) struct Read {
@@ -39,7 +50,7 @@ impl Recording {
     pub fn cancelling(&self) -> bool {
         self.pending
             .as_ref()
-            .is_some_and(|cancel| cancel.is_cancelled())
+            .is_some_and(|(cancel, _)| cancel.is_cancelled())
     }
 
     pub fn pinned(&self) -> bool {
@@ -51,10 +62,11 @@ impl Recording {
     }
 
     pub fn reset(&mut self) {
-        if let Some(cancel) = &self.pending {
+        if let Some((cancel, _)) = &self.pending {
             cancel.cancel();
         }
         self.pin_candidate = None;
+        self.last_selected = None;
         self.last_checked = None;
         self.pinned = false;
         self.summary.clear();
@@ -78,7 +90,7 @@ impl Recording {
             address.to_owned()
         };
         let cancel = gio::Cancellable::new();
-        self.pending = Some(cancel.clone());
+        self.pending = Some((cancel.clone(), request));
         self.summary.clear();
         Some(Read {
             directory,
@@ -91,16 +103,38 @@ impl Recording {
         &mut self,
         cancel: gio::Cancellable,
         outcome: Outcome,
-    ) -> Option<inspect::Report> {
-        if self.pending.as_ref() != Some(&cancel) {
+    ) -> Option<(inspect::Report, String)> {
+        let (active, request) = self.pending.as_ref()?;
+        if active != &cancel {
             return None;
         }
+        let request = *request;
         self.pending = None;
         if cancel.is_cancelled() {
             return None;
         }
         let (mut report, recovery) = outcome.report();
         let selected = outcome.selected();
+        let decision = match selected {
+            Some(selected) => {
+                let id = selected.manifest.manifest_id();
+                let event = match self.last_selected.as_deref() {
+                    None => "First signed event",
+                    Some(previous) if previous == id => "Same event as last selection",
+                    Some(_) => "Different event from last selection",
+                };
+                self.last_selected = Some(id.to_owned());
+                let result = match selected.eligibility() {
+                    Some(Eligibility::Eligible) => "Verified build",
+                    Some(Eligibility::RequiredUnavailable) => {
+                        "Verified artifact, required domains unavailable"
+                    }
+                    None => "Verified manifest, artifact refused",
+                };
+                format!("{}: {result} ({event})", request.label())
+            }
+            None => format!("{}: {}", request.label(), report.title),
+        };
         self.summary = match selected {
             Some(selected) => format!(
                 "Selected event {}… · No active build",
@@ -137,7 +171,7 @@ impl Recording {
                 eligibility_label(last.eligibility),
             ));
         }
-        Some(report)
+        Some((report, decision))
     }
 }
 
@@ -170,10 +204,11 @@ impl Comparison {
     }
 
     fn append_to(&self, identity: &mut String, domains: fn(&[String]) -> String) {
+        identity.push_str("\nSince last verified artifact · ");
         identity.push_str(match (self.event_changed, self.hash_changed) {
-            (false, _) => "\nSame signed event",
-            (true, false) => "\nDifferent signed event · same HTML hash",
-            (true, true) => "\nDifferent signed event · different HTML hash",
+            (false, _) => "Same signed event",
+            (true, false) => "Different signed event · same HTML hash",
+            (true, true) => "Different signed event · different HTML hash",
         });
         if self.publisher_changed {
             identity.push_str("\nDifferent signed publisher");
@@ -264,7 +299,7 @@ mod tests {
     fn read(source: &mut Recording, address: &str, request: Request) -> inspect::Report {
         let read = source.begin(address, request).unwrap();
         let outcome = replay::resolve(&read.input, &read.directory, || read.cancel.is_cancelled());
-        source.finish(read.cancel, outcome).unwrap()
+        source.finish(read.cancel, outcome).unwrap().0
     }
 
     fn address() -> String {
@@ -284,13 +319,16 @@ mod tests {
         assert!(source.begin(&replacement, Request::Resolve).is_none());
         assert!(source.finish(first.cancel.clone(), held).is_none());
         assert!(!source.can_pin());
+        assert!(source.last_selected.is_none());
 
         let second = source.begin(&replacement, Request::Resolve).unwrap();
         let stale = replay::resolve(&first.input, &first.directory, || false);
         assert!(source.finish(first.cancel, stale).is_none());
         assert!(source.busy());
+        assert!(source.last_selected.is_none());
         let outcome = replay::resolve(&second.input, &second.directory, || false);
-        let report = source.finish(second.cancel, outcome).unwrap();
+        let (report, decision) = source.finish(second.cancel, outcome).unwrap();
+        assert_eq!(decision, "Resolve: Verified build (First signed event)");
         assert!(report.identity.contains(fixture::OTHER));
         assert!(!report.identity.contains(EVENT_ID));
         assert!(source.can_pin());
@@ -383,7 +421,13 @@ mod tests {
 
         record.add("required");
         fs::remove_file(record.0.join(fixture::HASH)).unwrap();
-        let missing = read(&mut source, &address, Request::Refresh);
+        let refresh = source.begin(&address, Request::Refresh).unwrap();
+        let outcome = replay::resolve(&refresh.input, &refresh.directory, || false);
+        let (missing, decision) = source.finish(refresh.cancel, outcome).unwrap();
+        assert_eq!(
+            decision,
+            "Refresh: Verified manifest, artifact refused (Different event from last selection)"
+        );
         assert_eq!(missing.title, "Artifact refused");
         assert!(
             missing
@@ -403,7 +447,15 @@ mod tests {
         assert!(source.can_pin());
 
         fs::write(record.0.join(fixture::HASH), fixture::HTML).unwrap();
-        let policy = read(&mut source, &address, Request::Pin);
+        let pinned = source.begin(&address, Request::Pin).unwrap();
+        let outcome = replay::resolve(&pinned.input, &pinned.directory, || false);
+        let (policy, decision) = source.finish(pinned.cancel, outcome).unwrap();
+        assert!(decision.contains("Same event as last selection"));
+        assert!(
+            source
+                .summary
+                .contains("Since last verified artifact · Different signed event")
+        );
         assert_eq!(policy.title, "Launch refused");
         assert!(policy.identity.contains("Verified artifact · 119 bytes"));
         assert!(

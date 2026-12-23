@@ -10,9 +10,11 @@ use std::{env, fs, io};
 
 #[path = "../../desktop/src/address.rs"]
 pub mod address;
+mod history;
 #[path = "../../desktop/src/pair.rs"]
 pub mod pair;
 mod workspace;
+use history::{Event, History};
 
 const FIXTURE_MANIFEST: &[u8] = include_bytes!("../admission/independent.json");
 const DIGEST: &str = "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163";
@@ -191,6 +193,9 @@ mod webkit {
                         .filter(|t| !t.is_empty())
                     {
                         if title.len() > 384 || title.chars().any(char::is_control) {
+                            if workspace::active() {
+                                return;
+                            }
                             std::process::exit(1);
                         }
                         sender.input(if sibling {
@@ -374,9 +379,16 @@ struct FixtureSessions {
     live: Option<Port>,
     held: Option<Prompt>,
     disconnected: std::rc::Rc<std::cell::Cell<bool>>,
+    history: Option<History>,
 }
 
 impl FixtureSessions {
+    fn record(&mut self, event: Event) {
+        if let Some(history) = &mut self.history {
+            history.push(event);
+        }
+    }
+
     fn pending(&mut self, ttl: Duration) -> Prompt {
         let port = self.live.as_ref().expect("live fixture");
         let prompt = self
@@ -385,6 +397,7 @@ impl FixtureSessions {
             .expect("local unanswered prompt");
         let (build, _) = self.host.inspect(&prompt).expect("pending decision");
         assert_eq!(build.hash(), DIGEST);
+        self.record(Event::TestPromptPending);
         prompt
     }
 
@@ -406,6 +419,7 @@ impl FixtureSessions {
                 .expect("fresh document"),
         );
         eprintln!("KSESSION open {generation}");
+        self.record(Event::Opened(generation));
         if generation == 1 {
             self.held = Some(self.pending(Duration::from_millis(150)));
             glib::timeout_add_local_once(Duration::from_millis(175), move || {
@@ -417,6 +431,7 @@ impl FixtureSessions {
             assert_eq!(self.host.reject(old), Err(komori::Error::Revoked));
             self.host.inspect(&fresh).expect("fresh decision survived");
             eprintln!("KSESSION stale rejected");
+            self.record(Event::StalePromptRejected);
             self.held = Some(fresh);
             view.evaluate(c"globalThis.confirmFixture(2)");
         }
@@ -439,6 +454,7 @@ impl FixtureSessions {
         let expired = self.held.take().expect("pending deadline");
         assert_eq!(self.host.reject(expired), Err(komori::Error::Revoked));
         eprintln!("KSESSION expired");
+        self.record(Event::TestPromptExpired);
         self.held = Some(self.pending(Duration::from_secs(20)));
         view.evaluate(c"globalThis.confirmFixture(1)");
     }
@@ -451,6 +467,7 @@ impl FixtureSessions {
             .expect("still live");
         self.host.close(&port).expect("close once");
         assert!(self.host.is_empty() && self.disconnected.replace(false));
+        self.record(Event::Closed(generation));
         if final_close {
             assert_eq!(
                 self.host.reject(self.held.take().unwrap()),
@@ -490,7 +507,7 @@ enum WorkspaceRetirement {
     Frame {
         generation: u8,
         released: bool,
-        removed: bool,
+        removal_reported: bool,
     },
 }
 
@@ -510,7 +527,10 @@ struct Demo {
     decision: gtk::Label,
     refused: bool,
     history: gtk::Label,
+    title_probe: Option<String>,
 }
+
+const PROBE_TITLE: &str = r#"["Untrusted title marker","observed-2"]"#;
 
 fn identify(name: &gtk::Label, identity: &gtk::Label, publisher: &gtk::Label, build: &Build) {
     name.set_label(build.identifier());
@@ -737,6 +757,62 @@ impl Demo {
             }
         });
     }
+
+    fn workspace_report(&mut self, title: String) {
+        // The parent title is replay evidence. Native session state owns the
+        // labels. The supervisor correlates the raw report with frame release.
+        let session = self.sessions.as_ref().expect("workspace");
+        if let Some(WorkspaceRetirement::Frame {
+            generation,
+            removal_reported,
+            ..
+        }) = &mut self.retirement
+        {
+            let suffix = if *generation == 1 {
+                "\"remove-1\",\"late-discard\"]"
+            } else {
+                "\"remove-2\"]"
+            };
+            if !*removal_reported && title.ends_with(suffix) {
+                *removal_reported = true;
+                println!("title {title}");
+            }
+            return;
+        }
+
+        let view = self.view.as_ref().expect("live view");
+        match (session.generation, session.live.is_some(), self.refused) {
+            (1, true, false) if title == PROBE_TITLE => {
+                if let Some(raw) = self.title_probe.take() {
+                    eprintln!("KDIAG title probe");
+                    self.reload.set_sensitive(true);
+                    view.widget().set_focusable(true);
+                    self.close.set_sensitive(true);
+                    self.snapshot(view, true, "/tmp/demo-1.png", raw);
+                }
+            }
+            (1, true, false) if title.ends_with("\"observed-1\"]") => {
+                if self.title_probe.is_none() && !self.reload.is_sensitive() {
+                    // Keep the honest report for replay. Capture while the
+                    // WebView title contains a forged generation and marker.
+                    self.title_probe = Some(title);
+                    view.evaluate(
+                        c"document.title = '[\"Untrusted title marker\",\"observed-2\"]'",
+                    );
+                }
+            }
+            (1, false, true) if title.ends_with("\"remove-1\"]") => {
+                self.reload.set_label("Retry");
+                self.reload.set_sensitive(true);
+                self.snapshot(view, false, "/tmp/refusal.png", title);
+            }
+            (2, true, false) if title.ends_with("\"observed-2\"]") => {
+                self.close.set_sensitive(true);
+                self.snapshot(view, true, "/tmp/demo-2.png", title);
+            }
+            _ => (),
+        }
+    }
 }
 
 impl SimpleComponent for Demo {
@@ -833,8 +909,18 @@ impl SimpleComponent for Demo {
         let decision = label("", "state");
         decision.set_visible(false);
         body.append(&decision);
-        body.append(&label("Fixture timeline", "section"));
+        body.append(&label(
+            if launch.is_some() {
+                "Host history"
+            } else {
+                "Fixture timeline"
+            },
+            "section",
+        ));
         let history = label("", "events");
+        if launch.is_some() {
+            history.set_label(&History::default().label());
+        }
         history.set_wrap(true);
         body.append(&history);
         page.append(&body);
@@ -855,6 +941,11 @@ impl SimpleComponent for Demo {
             glib::Propagation::Stop
         });
         let model = Self {
+            sessions: (Path::new("/lab/parser").is_file()).then(|| FixtureSessions {
+                admitted: original,
+                history: launch.as_ref().map(|_| History::default()),
+                ..FixtureSessions::default()
+            }),
             workspace: launch,
             retirement: None,
             sibling: None,
@@ -869,15 +960,32 @@ impl SimpleComponent for Demo {
             decision,
             refused: false,
             history,
-            sessions: (Path::new("/lab/parser").is_file()).then(|| FixtureSessions {
-                admitted: original,
-                ..FixtureSessions::default()
-            }),
+            title_probe: None,
         };
         ComponentParts { model, widgets: () }
     }
 
     fn update(&mut self, message: Action, sender: ComponentSender<Self>) {
+        let message = match message {
+            Action::Title(title) if self.workspace.is_some() && self.view.is_some() => {
+                self.workspace_report(title);
+                return;
+            }
+            message => message,
+        };
+        self.dispatch(message, sender);
+        if let Some(history) = self
+            .sessions
+            .as_ref()
+            .and_then(|session| session.history.as_ref())
+        {
+            self.history.set_label(&history.label());
+        }
+    }
+}
+
+impl Demo {
+    fn dispatch(&mut self, message: Action, sender: ComponentSender<Self>) {
         let Some(view) = self.view.as_ref() else {
             if let Action::Stop(reason) = message {
                 println!("stop {reason}");
@@ -887,6 +995,9 @@ impl SimpleComponent for Demo {
         match message {
             Action::Ready => view.report(),
             Action::NavigationBlocked => {
+                if let Some(session) = &mut self.sessions {
+                    session.record(Event::NavigationDenied);
+                }
                 self.decision
                     .set_label("Host navigation blocked. Only the local preview is allowed.");
                 self.decision.set_visible(true);
@@ -1013,7 +1124,8 @@ impl SimpleComponent for Demo {
             }
             Action::Inspect => {
                 let controls = self.workspace.as_mut().expect("workspace");
-                let build = match controls.inspect() {
+                let history = self.sessions.as_mut().unwrap().history.as_mut().unwrap();
+                let build = match controls.inspect(history) {
                     Ok(Some(build)) => build,
                     refusal => {
                         let (reason, log, path) = match refusal {
@@ -1035,9 +1147,11 @@ impl SimpleComponent for Demo {
                         self.identity.set_label(&reason);
                         self.publisher
                             .set_label("No bound document    ·    No grant");
+                        self.decision.set_visible(false);
                         controls.open.set_sensitive(true);
                         self.close.set_sensitive(true);
                         eprintln!("{log}");
+                        history.push(Event::OpenRefused);
                         self.snapshot(view, false, path, "[]".into());
                         return;
                     }
@@ -1045,20 +1159,22 @@ impl SimpleComponent for Demo {
                 self.status.remove_css_class("refusal");
                 identify(&self.name, &self.identity, &self.publisher, &build);
                 self.status.set_label("Ready to preview");
-                self.history.set_label(
+                self.decision.set_label(
                     "Required: none    Optional: none    Available: none    No bound document",
                 );
+                self.decision.set_visible(true);
                 controls.preview.set_sensitive(true);
                 self.close.set_sensitive(true);
                 workspace_build("inspect", &build);
                 eprintln!("KSESSION inspected");
+                history.push(Event::Inspected);
                 self.snapshot(view, false, "/tmp/inspect.png", "[]".into());
             }
             Action::Preview => {
                 let session = self.sessions.as_mut().expect("workspace");
                 assert!(session.admitted.is_none() && session.host.is_empty());
                 let controls = self.workspace.as_ref().expect("workspace");
-                let build = match controls.verify() {
+                let build = match controls.verify(session.history.as_mut().unwrap()) {
                     Ok(build) => build,
                     Err(reason) => {
                         let (input, log, path) = match &reason {
@@ -1076,22 +1192,25 @@ impl SimpleComponent for Demo {
                         self.identity.set_label(&reason.to_string());
                         self.publisher
                             .set_label("No bound document    ·    No grant");
-                        self.history
+                        self.decision
                             .set_label(&format!("Restore the signed {input}, then retry Preview."));
+                        self.decision.set_visible(true);
                         controls.preview.set_sensitive(true);
                         self.close.set_sensitive(true);
                         eprintln!("{log}");
+                        session.record(Event::PreviewRefused);
                         self.snapshot(view, false, path, "[]".into());
                         return;
                     }
                 };
                 self.status.remove_css_class("refusal");
                 identify(&self.name, &self.identity, &self.publisher, &build);
-                self.history.set_label("");
+                self.decision.set_visible(false);
                 workspace_build("preview", &build);
                 session.admitted = Some(build);
                 self.status.set_label("Starting preview");
                 eprintln!("KSESSION admitted 1");
+                session.record(Event::PreviewAdmitted);
                 view.start(false);
             }
             Action::Go => {
@@ -1100,11 +1219,17 @@ impl SimpleComponent for Demo {
                 }
                 view.start(false);
             }
-            Action::Bound(number) => self
-                .sessions
-                .as_mut()
-                .expect("parser trial")
-                .bind(number, view, sender),
+            Action::Bound(number) => {
+                self.sessions
+                    .as_mut()
+                    .expect("parser trial")
+                    .bind(number, view, sender);
+                if self.workspace.is_some() {
+                    self.status.set_label(&format!(
+                        "Frame {number} bound    ·    Host test prompt pending"
+                    ));
+                }
+            }
             Action::Expire => self.sessions.as_mut().expect("parser trial").expire(view),
             Action::Reload => {
                 self.reload.set_sensitive(false);
@@ -1115,7 +1240,7 @@ impl SimpleComponent for Demo {
                     }
                     assert!(session.host.is_empty() && session.admitted.is_none());
                     let result = if let Some(controls) = &self.workspace {
-                        controls.verify()
+                        controls.verify(session.history.as_mut().unwrap())
                     } else if !self.refused && env::var("CASE").as_deref() == Ok("author-retry") {
                         FixtureSessions::verify("/lab/changed.html").map_err(Into::into)
                     } else {
@@ -1144,6 +1269,10 @@ impl SimpleComponent for Demo {
                                 .set_label("No bound document    ·    No grant");
                             self.refused = true;
                             eprintln!("{log}");
+                            if self.workspace.is_some() {
+                                self.status.set_label("Generation 1 closed");
+                                session.record(Event::ReloadRefused);
+                            }
                             view.evaluate(c"globalThis.reloadFixture(true)");
                             return;
                         }
@@ -1154,6 +1283,7 @@ impl SimpleComponent for Demo {
                     }
                     session.admitted = Some(build);
                     eprintln!("KSESSION admitted 2");
+                    session.record(Event::ReloadAdmitted);
                     if self.refused {
                         self.status.remove_css_class("refusal");
                         self.refused = false;
@@ -1179,10 +1309,14 @@ impl SimpleComponent for Demo {
                         return;
                     }
                     session.close(generation, true);
+                    self.status
+                        .set_label(&format!("Generation {generation} closed"));
+                    self.publisher
+                        .set_label("No bound document    ·    No grant");
                     self.retirement = Some(WorkspaceRetirement::Frame {
                         generation,
                         released: false,
-                        removed: false,
+                        removal_reported: false,
                     });
                 } else if let Some(session) = &mut self.sessions {
                     session.close(2, true);
@@ -1192,23 +1326,6 @@ impl SimpleComponent for Demo {
             Action::Title(title) => {
                 self.history
                     .set_label(&title.replace(['[', ']', '"'], "").replace(',', " · "));
-                if let Some(WorkspaceRetirement::Frame {
-                    generation,
-                    removed,
-                    ..
-                }) = &mut self.retirement
-                {
-                    let (suffix, status) = match *generation {
-                        1 => ("\"remove-1\",\"late-discard\"]", "Frame 1 retired"),
-                        2 => ("\"remove-2\"]", "Frame 2 retired"),
-                        _ => unreachable!(),
-                    };
-                    assert!(!*removed && title.ends_with(suffix));
-                    *removed = true;
-                    self.status.set_label(status);
-                    println!("title {title}");
-                    return;
-                }
                 let (status, path) = if self.refused && title.ends_with("\"remove-1\"]") {
                     self.reload.set_label("Retry");
                     self.reload.set_sensitive(true);
@@ -1218,10 +1335,6 @@ impl SimpleComponent for Demo {
                     || title.ends_with("\"observed-1\"]")
                 {
                     self.reload.set_sensitive(true);
-                    if self.workspace.is_some() {
-                        view.widget().set_focusable(true);
-                        self.close.set_sensitive(true);
-                    }
                     ("Frame 1 bound", "/tmp/demo-1.png")
                 } else if title.ends_with("\"refused-2\"]") {
                     ("Frame 2 refused", "/tmp/demo-2.png")
@@ -1257,7 +1370,7 @@ impl SimpleComponent for Demo {
                             WorkspaceRetirement::Blank
                                 | WorkspaceRetirement::Frame {
                                     released: true,
-                                    removed: true,
+                                    removal_reported: true,
                                     ..
                                 }
                         )
