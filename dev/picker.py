@@ -21,6 +21,17 @@ RECORDING_RECOVERY_FIXTURE = 'blank.json'
 CHOOSER = 'org.freedesktop.portal.FileChooser'
 DESKTOP = '/org/freedesktop/portal/desktop'
 SERVICE = 'org.freedesktop.portal.Desktop'
+INSPECTOR_TITLE = 'Komori #1'
+APP_PATH = '/org/komori/Inspector'
+WINDOW_ACTIONS = {
+    'focus-address', 'resolve', 'pin', 'refresh', 'open', 'recording', 'reload', 'cancel',
+    'new-window', 'close-window',
+}
+MISSING_DBUS_METHOD = {
+    'org.freedesktop.DBus.Error.UnknownInterface',
+    'org.freedesktop.DBus.Error.UnknownMethod',
+    'org.freedesktop.DBus.Error.UnknownObject',
+}
 ADDRESS_CASES = ('address', 'address-2x')
 HELD_CASES = ('recording-cancel', 'recording-close-event', 'recording-close-html')
 TRACED_RECORDING_CASES = (*HELD_CASES, 'recording-timeout')
@@ -137,7 +148,7 @@ def keyboard(owner, clock=time.monotonic_ns):
         keys = {
             'focus': (29, 38), 'select': (29, 30), 'copy': (29, 46), 'paste': (29, 47),
             'backspace': (14,), 'tab': (15,), 'backtab': (42, 15), 'space': (57,), 'f5': (63,), 'enter': (28,),
-            'guide': (64,),
+            'guide': (64,), 'new-window': (29, 49), 'close-window': (29, 17),
             'open': (29, 24), 'recording': (29, 42, 24), 'preview': (29, 28),
             'reload': (29, 19), 'pin': (29, 25), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,),
         }[name]
@@ -321,9 +332,9 @@ def report_bounds(stage, nodes, expected, *, prefix=False):
 
 def check_prompt(stage, title):
     expected = {
-        'choose manifest': 'Choose the signed manifest (1 of 2)',
-        'pending HTML': 'Choose the napplet HTML (2 of 2)',
-        'pending quit': 'Choose the signed manifest (1 of 2)',
+        'choose manifest': 'Choose the signed manifest (1 of 2) · Komori #1',
+        'pending HTML': 'Choose the napplet HTML (2 of 2) · Komori #1',
+        'pending quit': 'Choose the signed manifest (1 of 2) · Komori #1',
     }
     if stage in expected:
         require(title == expected[stage], (stage, title))
@@ -389,6 +400,50 @@ def check_restart(lines, out):
     ], 'reordered restart events')
     require(states[b'fresh'] == states[b'idle'], 'old state after restart')
     require(states[b'late A reply'] == states[b'new B HTML'], 'old reply changed the report')
+
+
+def action_groups(bus, clients):
+    import dbus
+
+    apps = []
+    for client in clients:
+        node = bus.get_object(client, APP_PATH, introspect=False)
+        actions = dbus.Interface(node, 'org.gtk.Actions')
+        try:
+            names = set(map(str, actions.List(timeout=2)))
+        except dbus.DBusException as error:
+            if error.get_dbus_name() not in MISSING_DBUS_METHOD:
+                raise
+            continue
+        require(names == {'quit'}, ('wrong app actions', sorted(names)))
+        apps.append((client, actions))
+    require(len(apps) == 1, ('expected one GTK app action group', len(apps)))
+    (client, app_actions), = apps
+
+    groups = window_groups(bus, client)
+    require(len(groups) == 1, ('expected one GTK window action group', list(groups)))
+    window_actions, = groups.values()
+    names = set(map(str, window_actions.List(timeout=2)))
+    require(names == WINDOW_ACTIONS, ('wrong window actions', sorted(names)))
+    return client, app_actions, window_actions
+
+
+def window_groups(bus, client):
+    import dbus
+    from xml.etree import ElementTree
+
+    # GTK exports each GtkApplicationWindow under its own toolkit-assigned ID.
+    parent = f'{APP_PATH}/window'
+    obj = bus.get_object(client, parent, introspect=False)
+    xml = dbus.Interface(obj, 'org.freedesktop.DBus.Introspectable').Introspect(timeout=2)
+    paths = [node.get('name', '') for node in ElementTree.fromstring(xml).findall('node')]
+    groups = {}
+    for index in paths:
+        require(index.isascii() and index.isdecimal() and index[0] != '0' and index not in groups,
+                ('invalid GTK window object path', index))
+        node = bus.get_object(client, f'{parent}/{index}', introspect=False)
+        groups[index] = dbus.Interface(node, 'org.gtk.Actions')
+    return groups
 
 
 def observe():
@@ -530,27 +585,26 @@ def observe():
                 require(subprocess.check_output(command[:-1], text=True).strip() == value, key)
         app = subprocess.Popen([*prefix, './komori', *args], stdout=subprocess.DEVNULL)
 
-        identities = [] if mode in GUIDE_CASES else None
+        parent = None
         popup_window = None
 
-        def mapped():
-            require(app.poll() is None, f'exited before mapping, code {app.returncode}')
-            return verify(app.pid, waiting=True, identities=identities)
-
-        wait_for(mapped, 'missing inspector window', timeout=20 if installed else 6)
-
         def guard(*, popup=False, waiting=False):
-            nonlocal popup_window
+            nonlocal parent, popup_window
             require(app.poll() is None, f'inspector exited, code {app.returncode}')
-            require(os.path.samefile(f'/proc/{app.pid}/exe', 'komori'), 'different client')
-            if identities is None:
-                verify(app.pid)
-                return
-            parent = [app.pid, True, 'Komori', identities[0]]
             rows = windows(identify=True)
-            require(parent in rows, ('lost original guide parent', rows))
+            if parent is None and waiting and not rows:
+                return False
+            require(os.path.samefile(f'/proc/{app.pid}/exe', 'komori'), 'different client')
+            if parent is None:
+                require(len(rows) == 1 and rows[0][:3] == [app.pid, True, INSPECTOR_TITLE] and rows[0][3],
+                        ('wrong inspector window', rows))
+                parent, = rows
+            require(parent in rows, ('lost original inspector window', rows))
             others = [row for row in rows if row != parent]
-            require(len(rows) == 1 + len(others) and len(others) <= 1, ('extra guide window', rows))
+            require(len(rows) == 1 + len(others), ('duplicate inspector window', rows))
+            if mode not in GUIDE_CASES:
+                require(not others and not popup, ('extra window', rows))
+            require(len(others) <= 1, ('extra guide window', rows))
             if others:
                 child, = others
                 require(child[:3] == [app.pid, False, ''] and child[3] and child[3] != parent[3],
@@ -565,29 +619,75 @@ def observe():
             focus.append([parent[:2]])
             return [parent, *others]
 
+        wait_for(lambda: guard(waiting=True), 'missing inspector window', timeout=20 if installed else 6)
         time.sleep(.4)
         guard()
-        clients = [n for n in set(bus.list_names()) - start if n.startswith(':') and pid_for(n) == app.pid]
-        actions = None
-        for client in clients:
-            try:
-                group = dbus.Interface(bus.get_object(client, '/org/komori/Inspector', introspect=False), 'org.gtk.Actions')
-                names = set(map(str, group.List(timeout=2)))
-            except dbus.DBusException:
-                continue
-            require({'quit', 'reload'} <= names and (pair or 'open' in names), sorted(names))
-            actions = group
-            break
-        require(actions is not None, 'missing GTK actions')
-        return app, guard, clients, client, actions
+        clients = sorted(n for n in set(bus.list_names()) - start if n.startswith(':') and pid_for(n) == app.pid)
+        client, app_actions, window_actions = action_groups(bus, clients)
 
-    app, guard, clients, client, actions = start_client()
+        def action(name):
+            require(app.poll() is None and pid_for(client) == app.pid, 'wrong action owner')
+            return app_actions if name == 'quit' else window_actions
+
+        roots = []
+        for address in clients:
+            require(pid_for(address) == app.pid, 'wrong accessibility owner')
+            api = dbus.Interface(bus.get_object(address, root, introspect=False), accessible)
+            try:
+                role = str(api.GetRoleName(timeout=2))
+            except dbus.DBusException as error:
+                if error.get_dbus_name() not in MISSING_DBUS_METHOD:
+                    raise
+                continue
+            require(role == 'application', ('wrong AT-SPI root role', role))
+            roots.append((address, api))
+        require(len(roots) == 1, ('expected one AT-SPI app root', len(roots)))
+        (address, api), = roots
+        frame_path = None
+
+        def tree(*, popup=False):
+            nonlocal frame_path
+            guard(popup=popup)
+            require(pid_for(address) == app.pid, 'wrong accessibility owner')
+            children = api.GetChildren(timeout=2)
+            require(len(children) == 1, ('expected one AT-SPI inspector frame', children))
+            (sender, frame), = children
+            require(sender == address and (frame_path is None or frame_path == frame), 'wrong AT-SPI frame')
+            frame_path = frame
+            labels = []
+
+            def visit(path):
+                require(len(labels) < 128, 'unbounded accessibility tree')
+                node = bus.get_object(address, path, introspect=False)
+                obj = dbus.Interface(node, accessible)
+                role = str(obj.GetRoleName(timeout=2))
+                name = str(dbus.Interface(node, dbus.PROPERTIES_IFACE).Get(accessible, 'Name', timeout=2))
+                if not labels:
+                    require((role, name) == ('window', INSPECTOR_TITLE),
+                            ('wrong AT-SPI inspector frame', role, name))
+                labels.append((role, name, node))
+                for sender, child in obj.GetChildren(timeout=2):
+                    require(sender == address, 'different owner')
+                    visit(child)
+
+            visit(frame)
+            guard(popup=popup)
+            require(sum(role == 'button' and name == 'New window' for role, name, _ in labels) == 1,
+                    'missing or duplicate New window')
+            return labels
+
+        return app, guard, clients, action, tree
+
+    app, guard, clients, action, tree = start_client()
     quit_at = None
 
     # strace -ttt uses wall time. Loaded cancellation measures elapsed time.
     press = None
     if mode in KEYBOARD_CASES:
         press = keyboard(owner, time.time_ns if installed else time.monotonic_ns)
+
+    def describe(name):
+        return action(name).Describe(name, timeout=2)
 
     def send(name, expect_disabled=False):
         nonlocal quit_at
@@ -601,8 +701,8 @@ def observe():
             elif name == 'interrupt':
                 app.send_signal(signal.SIGINT)
             return started
-        enabled, signature, _ = actions.Describe(name, timeout=2)
-        require(not signature and pid_for(client) == app.pid, name)
+        enabled, signature, _ = describe(name)
+        require(not signature, name)
         if expect_disabled:
             require(not enabled, f'{name} must be disabled')
             print('DISABLED', name, flush=True)
@@ -615,37 +715,10 @@ def observe():
         if press:
             guard()
             return press(name)
-        actions.Activate(name, dbus.Array([], signature='v'), dbus.Dictionary({}, signature='sv'), timeout=2)
+        action(name).Activate(name, dbus.Array([], signature='v'), dbus.Dictionary({}, signature='sv'), timeout=2)
         print('ACTION', name, flush=True)
         if name == 'quit':
             return started
-
-    def tree(*, popup=False):
-        guard(popup=popup)
-        labels = []
-        for address in clients:
-            require(app.poll() is None, f"inspector exited before capture, code {app.returncode}")
-            require(pid_for(address) == app.pid, 'wrong accessibility owner')
-            def visit(path):
-                require(len(labels) < 128, 'unbounded accessibility tree')
-                node = bus.get_object(address, path, introspect=False)
-                obj = dbus.Interface(node, accessible)
-                role = str(obj.GetRoleName(timeout=2))
-                name = str(dbus.Interface(node, dbus.PROPERTIES_IFACE).Get(accessible, 'Name', timeout=2))
-                labels.append((role, name, node))
-                for sender, child in obj.GetChildren(timeout=2):
-                    require(sender == address, 'different owner')
-                    visit(child)
-            try:
-                visit(root)
-            except dbus.DBusException:
-                if labels:
-                    raise
-                continue
-            break
-        guard(popup=popup)
-        require(labels, 'missing AT-SPI tree')
-        return labels
 
     def check(stage, expected=None, opened=(), verdict=None):
         deadline = time.monotonic() + 5
@@ -733,11 +806,11 @@ def observe():
                 guide_parent = guard()
             send('quit')
         else:
-            recording_trial(press, tree, send, recording, pending, actions, events, mode, app.pid)
+            recording_trial(press, tree, send, recording, pending, describe, events, mode, app.pid)
         require(not pending and not closed, 'unexpected file chooser')
     elif mode in FOLDER_CASES:
         check('idle', verdict='Inspect an address')
-        folder_trial(press, tree, send, folders, pending, closed, close_times, guard, bus, actions, events,
+        folder_trial(press, tree, send, folders, pending, closed, close_times, guard, bus, describe, events,
                      app.pid, pid_for, mode)
     else:
         check('idle', verdict='Inspect an address')
@@ -768,7 +841,7 @@ def observe():
         first = dict(pid=app.pid, status=status, exit_seconds=elapsed, focus=focus.copy())
         print('REAPED', json.dumps(first), flush=True)
         focus.clear()
-        app, guard, clients, client, actions = start_client()
+        app, guard, clients, action, tree = start_client()
         require(app.pid != first['pid'] and retired[0] not in clients, 'reused inspector')
         quit_at = None
         check('fresh', verdict='Inspect an address')
@@ -1113,7 +1186,7 @@ def address_trial(press, tree, send, events, check, reply):
     send('close')
 
 
-def folder_trial(keypress, tree, send, folders, pending, closed, close_times, guard, bus, actions, events,
+def folder_trial(keypress, tree, send, folders, pending, closed, close_times, guard, bus, describe, events,
                  pid, pid_for, mode):
     import dbus.service
 
@@ -1193,7 +1266,7 @@ def folder_trial(keypress, tree, send, folders, pending, closed, close_times, gu
         wait_for(lambda: pending, f'missing recording chooser request {stage}')
         require(len(pending) == 1, 'concurrent chooser requests')
         sender, title, options, path = pending.pop()
-        require(pid_for(sender) == pid and title == 'Choose a recording folder', (stage, 'wrong chooser'))
+        require(pid_for(sender) == pid and title == 'Choose a recording folder · Komori #1', (stage, 'wrong chooser'))
         for name, wanted in [('directory', True), ('multiple', False), ('modal', True)]:
             require(type(options.get(name)) is dbus.Boolean and bool(options[name]) == wanted,
                     (stage, 'wrong chooser option', name, options))
@@ -1303,7 +1376,7 @@ def folder_trial(keypress, tree, send, folders, pending, closed, close_times, gu
     cancelled = request('portal cancel')
     pick('cancel pending')
     for action in ('open', 'recording', 'resolve', 'refresh', 'reload', 'pin'):
-        enabled, signature, _ = actions.Describe(action, timeout=2)
+        enabled, signature, _ = describe(action)
         require(not enabled and not signature, ('action active during chooser', action))
     for key in ('open', 'recording', 'preview', 'reload', 'f5', 'pin', 'focus', 'backspace'):
         press(key)
@@ -1503,7 +1576,7 @@ def compact_trial(press, tree, events, guard, mode):
     print('VISIBLE_REFUSAL', flush=True)
 
 
-def recording_trial(press, tree, send, recording, pending, actions, events, mode, pid):
+def recording_trial(press, tree, send, recording, pending, describe, events, mode, pid):
     import dbus
 
     first = json.loads(Path('valid.json').read_bytes())
@@ -1609,10 +1682,10 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
                 button, = [node for role, name, node in nodes if role == 'button' and name == 'Resolve']
                 state = dbus.Interface(button, 'org.a11y.atspi.Accessible').GetState(timeout=2)
                 sensitive = bool(state[0] & SENSITIVE)
-                active, signature, _ = actions.Describe('resolve', timeout=2)
+                active, signature, _ = describe('resolve')
                 print('RESOLVE', stage, int(sensitive), int(active), flush=True)
                 require(sensitive == enabled, (stage, 'Resolve button sensitivity'))
-                require(bool(active) == enabled and not signature, (stage, 'app.resolve action state'))
+                require(bool(active) == enabled and not signature, (stage, 'win.resolve action state'))
             require(not pending, (stage, 'unexpected file chooser'))
             print('REPLAY_FILES', stage, opened, flush=True)
             print('REPLAY', stage, flush=True)
@@ -2188,7 +2261,7 @@ def verify_guide(lines, trace, pid, mode):
     _, [parent], opener = samples[0]
     _, [_, child], first = samples[1]
     restored = samples[-1][2]
-    require(parent[:3] == [pid, True, 'Komori'] and child[:3] == [pid, False, '']
+    require(parent[:3] == [pid, True, INSPECTOR_TITLE] and child[:3] == [pid, False, '']
             and parent[3] and child[3] and parent[3] != child[3], 'wrong guide window identities')
     require(samples[-1][1] == [parent] and all(rows == [parent, child] for _, rows, _ in samples[1:-1]),
             'guide window identity changed')

@@ -12,6 +12,20 @@ cargo +1.100.1 clippy --all-targets --locked --offline -- -D warnings
 "$CARGO_TARGET_DIR/debug/komori" --inspect ../dev/admission/valid.json ../dev/admission/index.html
 ```
 
+## Compare inspections in separate windows
+
+Press Ctrl+N or choose **New window** beside **Recording…**. The new window
+starts with a blank address. Each window keeps its own folder, pin, report
+and recent decisions. The number in the title distinguishes windows even
+when they show the same signed event. File and folder prompts carry the
+same window number. Numbers last for one session.
+
+Ctrl+W and the window close button close only that window. Closing the
+active window asks the desktop to focus the next numbered window or,
+if there is none, the previous one. The last close ends the session.
+**Quit**, Ctrl+Q, F12 and SIGINT close every window in the session.
+Launching `komori` again starts a separate process.
+
 ## Inspect an address offline
 
 Run `komori` and paste an address into the focused entry. Each edit
@@ -235,9 +249,9 @@ domain is available and no approval is requested or stored.
 Ctrl+R or F5 clears the previous report before reading the same paths again.
 Escape requests cancellation. The current read may finish, but its result
 is discarded before another inspection can start. The six most recent
-decisions contain no paths, identifiers or payloads. Ctrl+Q, F12, window
-close and SIGINT exit the inspector. Quit does not wait for a blocked
-filesystem operation. No renderer, child driver or network task is started.
+decisions contain no paths, identifiers or payloads.
+Quit does not wait for a blocked filesystem operation.
+No renderer, child driver or network task is started.
 
 ## Verification
 
@@ -254,6 +268,18 @@ It observes input opens, ownership and focus, then compositor close and
 SIGINT, process exit and no remaining children. It records startup through
 focus, RSS and one second of idle CPU ticks. Those measurements omit actual
 paint, keyboard interaction and renderer cost. Never substitute a live session.
+
+### Three-window trial
+
+Run `python3 -B dev/windows.py /absolute/path/to/komori` with the same
+private display prerequisites and `strace`. Start with a blank inspector.
+Press Ctrl+N twice. Ctrl+W should close window 3, then 2, then 1.
+The trial checks each key against the active window, the surviving
+windows' identities, and the order of Wayland surface creation and
+destruction. Each closed window must lose every command even if GTK still
+lists an empty action group. The last close must leave no children or
+D-Bus owner. The trial rejects IP socket attempts.
+Run `python3 -B dev/test_windows.py` to check the observer without a display.
 
 ### Offline picker trial
 

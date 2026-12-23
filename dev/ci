@@ -34,6 +34,7 @@ address_refusal_gives_reason_and_recovery_without_echoing_input
 address_report_escapes_and_bounds_identity_and_omits_hints
 choose::tests::accepts_one_local_uri_only
 choose::tests::cancelled_portal_reply_needs_no_uris_and_cannot_select_files
+choose::tests::closing_between_file_prompts_retires_the_owner
 exact_address_report_distinguishes_requested_and_absent_fields
 help_explains_offline_decisions_without_display_or_inputs
 inspect::tests::untrusted_fields_are_short_and_cannot_inject_terminal_or_bidi_controls
@@ -108,7 +109,9 @@ def validate(name, log):
         passes = 0
         suites = 0
         for row in rows:
-            if re.fullmatch(r"test \S+ \.\.\. ok", row):
+            if case := re.fullmatch(r"test (\S+) \.\.\. ok", row):
+                if case[1] not in DESKTOP:
+                    raise ValueError(f"unexpected desktop test {case[1]}")
                 passes += 1
             elif row.startswith("test result:"):
                 summary = re.match(r"test result: ok\. ([1-9]\d*) passed; 0 failed; 0 ignored;", row)
@@ -134,14 +137,14 @@ def validate(name, log):
         summaries = [line for line in log.splitlines()
                      if line.startswith(("Native frame controls", "Containment controls", "Binding controls", "Replacement controls",
                                          "Ownership controls", "Shutdown controls", "Recovery controls",
-                                         "Chooser controls", "Storage controls",
+                                         "Chooser controls", "Window controls", "Storage controls",
                                          "Bound storage receipt controls",
                                          "Checker controls", "PASS:",
                                          "check-grants.py ", "check-headless.py "))]
         required = [r"Native frame controls passed", r"Containment controls passed",
                     r"Binding controls passed", r"Replacement controls passed",
                     r"Ownership controls passed", r"Shutdown controls passed", r"Recovery controls passed",
-                    r"Chooser controls passed",
+                    r"Chooser controls passed", r"Window controls passed",
                     r"Storage controls passed", r"Bound storage receipt controls passed"]
         for script, pattern in [
             ("check-grants.py", r"Checker controls PASS: 1 positive, 32 negative\. .+"),

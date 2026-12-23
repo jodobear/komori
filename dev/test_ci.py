@@ -21,6 +21,7 @@ CONTROL_ROWS = [
     "Shutdown controls passed",
     "Recovery controls passed",
     "Chooser controls passed",
+    "Window controls passed",
     "Storage controls passed",
     "Bound storage receipt controls passed",
     "check-grants.py python-opt=0",
@@ -142,7 +143,8 @@ class Gate(unittest.TestCase):
 
     def test_desktop_requires_each_named_pass_once(self):
         names = ci["DESKTOP"]
-        self.assertEqual(len(set(names)), 49)
+        self.assertEqual(len(set(names)), 50)
+        self.assertIn("choose::tests::closing_between_file_prompts_retires_the_owner", names)
         self.assertIn("window::tests::recording_choice_keeps_the_pair_until_commit", names)
         self.assertIn("replay::recording::tests::exact_selection_keeps_open_directory_and_never_falls_back", names)
         self.assertIn("address::tests::reject_malformed_identity_and_tlvs", names)
@@ -163,6 +165,8 @@ class Gate(unittest.TestCase):
         with self.assertRaises(ValueError):
             ci["validate"]("desktop", "".join(suite(group) for group in groups[:-1]))
         ci["validate"]("desktop", log)
+        with self.assertRaisesRegex(ValueError, "unexpected desktop"):
+            ci["validate"]("desktop", log + suite(["unregistered"]))
         with self.assertRaisesRegex(ValueError, "inconsistent"):
             ci["validate"]("desktop", log.replace("12 passed", "1 passed"))
         with self.assertRaisesRegex(ValueError, "inconsistent"):

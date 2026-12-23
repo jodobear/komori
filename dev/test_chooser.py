@@ -253,10 +253,12 @@ class ChooserTest(unittest.TestCase):
             check_bounds(window, [title], expected)
 
     def test_prompt_order(self):
-        manifest = 'Choose the signed manifest (1 of 2)'
-        html = 'Choose the napplet HTML (2 of 2)'
+        manifest = 'Choose the signed manifest (1 of 2) · Komori #1'
+        html = 'Choose the napplet HTML (2 of 2) · Komori #1'
         check_prompt('choose manifest', manifest)
         check_prompt('pending HTML', html)
+        with self.assertRaises(RuntimeError):
+            check_prompt('pending HTML', html.replace('#1', '#2'))
         with self.assertRaises(RuntimeError):
             check_prompt('pending HTML', manifest)
         with self.assertRaises(RuntimeError):

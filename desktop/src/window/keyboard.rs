@@ -165,21 +165,23 @@ fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::Ov
     let rows = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let shortcuts = gtk::ShortcutController::new();
     for (action, description) in [
-        ("app.focus-address", "Select address"),
-        ("app.recording", "Choose recording folder"),
-        ("app.resolve", "Resolve address"),
-        ("app.pin", "Pin selected event"),
-        ("app.open", "Open signed file pair"),
-        ("app.reload", "Reload files or refresh address"),
-        ("app.cancel", "Close guide, cancel or clear address"),
-        ("app.quit", "Quit inspector"),
+        ("win.focus-address", "Select address"),
+        ("win.recording", "Choose recording folder"),
+        ("win.resolve", "Resolve address"),
+        ("win.pin", "Pin selected event"),
+        ("win.open", "Open signed file pair"),
+        ("win.reload", "Reload files or refresh address"),
+        ("win.cancel", "Close guide, cancel or clear address"),
+        ("win.new-window", "New window"),
+        ("win.close-window", "Close this window"),
+        ("app.quit", "Quit all windows"),
     ] {
         let mut labels = Vec::new();
         for accel in app.accels_for_action(action) {
             if let Some((key, mods)) = gtk::accelerator_parse(accel.as_str()) {
                 // The popover is a separate native surface. Route its shortcuts
                 // to the same actions and leave Escape to the guide first.
-                if action != "app.cancel" {
+                if action != "win.cancel" {
                     shortcuts.add_shortcut(gtk::Shortcut::new(
                         Some(gtk::KeyvalTrigger::new(key, mods)),
                         Some(gtk::NamedAction::new(action)),

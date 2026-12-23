@@ -184,6 +184,7 @@ impl Portal {
     async fn select(
         &self,
         request: &gio::Cancellable,
+        window: &impl Fn() -> Option<String>,
         title: &str,
         kind: Kind,
     ) -> Result<PathBuf, &'static str> {
@@ -191,7 +192,9 @@ impl Portal {
         if !current() {
             return Err(UNAVAILABLE);
         }
-        let result = select_path(&self.proxy.connection(), &self.owner, request, title, kind).await;
+        let title = prompt(window, title)?;
+        let result =
+            select_path(&self.proxy.connection(), &self.owner, request, &title, kind).await;
         if !current() {
             return Err(UNAVAILABLE);
         }
@@ -199,22 +202,40 @@ impl Portal {
     }
 }
 
-pub async fn open(request: &gio::Cancellable) -> Selection {
+fn prompt(window: &impl Fn() -> Option<String>, title: &str) -> Result<String, &'static str> {
+    let owner = window().ok_or(CANCELLED)?;
+    Ok(format!("{title} · {owner}"))
+}
+
+pub async fn open(request: &gio::Cancellable, window: impl Fn() -> Option<String>) -> Selection {
     let portal = Portal::connect(request).await?;
     let manifest = portal
-        .select(request, "Choose the signed manifest (1 of 2)", Kind::File)
+        .select(
+            request,
+            &window,
+            "Choose the signed manifest (1 of 2)",
+            Kind::File,
+        )
         .await?;
     let html = portal
-        .select(request, "Choose the napplet HTML (2 of 2)", Kind::File)
+        .select(
+            request,
+            &window,
+            "Choose the napplet HTML (2 of 2)",
+            Kind::File,
+        )
         .await?;
     Ok(Pair::new(manifest, html))
 }
 
-pub async fn recording(request: &gio::Cancellable) -> RecordingSelection {
+pub async fn recording(
+    request: &gio::Cancellable,
+    window: impl Fn() -> Option<String>,
+) -> RecordingSelection {
     async {
         Portal::connect(request)
             .await?
-            .select(request, "Choose a recording folder", Kind::Folder)
+            .select(request, &window, "Choose a recording folder", Kind::Folder)
             .await
             .map(Folder)
     }
@@ -229,6 +250,15 @@ pub async fn recording(request: &gio::Cancellable) -> RecordingSelection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_between_file_prompts_retires_the_owner() {
+        let live = Cell::new(true);
+        let window = || live.get().then(|| "Komori #2".to_owned());
+        assert_eq!(prompt(&window, "Manifest").unwrap(), "Manifest · Komori #2");
+        live.set(false);
+        assert_eq!(prompt(&window, "HTML"), Err(CANCELLED));
+    }
 
     #[test]
     fn cancelled_portal_reply_needs_no_uris_and_cannot_select_files() {
