@@ -62,9 +62,10 @@ _REFUSALS = {
     "author-partial": "incomplete-frame-lock",
 }
 INTERRUPTED = ("author-death", "author-suspend")
-RETRIES = ("author-retry", "author-workspace")
+FULL_WORKSPACE = ("author-workspace", "author-selection")
+RETRIES = ("author-retry", *FULL_WORKSPACE)
 NO_PREVIEW = ("author-idle", "author-inspect")
-WORKSPACE = (*NO_PREVIEW, "author-first", "author-workspace")
+WORKSPACE = (*NO_PREVIEW, "author-first", *FULL_WORKSPACE)
 PARSER = ("author-parser", *RETRIES, *INTERRUPTED, *NO_PREVIEW, "author-first")
 AUTHOR = (*PARSER, "author-ready", "author-inert", *_REFUSALS)
 CASES = BINDING + AUTHOR
@@ -204,7 +205,8 @@ def sessions(case, lines):
     expected = ["KSESSION admitted 1", "KNAV start"] + launch
     expected += ["KSESSION open 1", "KSESSION expired", "KNAV refused", "KSESSION disconnect 1"]
     if case in RETRIES:
-        expected += ["KSESSION rejected bytes", "release", "KSESSION refusal captured",
+        refusal = "identity refused" if case == "author-selection" else "rejected bytes"
+        expected += ["KSESSION " + refusal, "release", "KSESSION refusal captured",
                      "KSESSION admitted 2"]
     else:
         expected += ["KSESSION admitted 2", "release"]
@@ -226,7 +228,7 @@ def sessions(case, lines):
         expected += ["KSESSION open 1", "KSESSION expired", "KNAV refused", "KSESSION key retire",
                      "KSESSION disconnect 1", "KSESSION empty", "release",
                      "KSESSION release confirmed", "KSESSION stopped"]
-    elif case == "author-workspace":
+    elif case in FULL_WORKSPACE:
         expected = ["KSESSION key open", "KSESSION address refused",
                     "KSESSION key open", "KSESSION unqualified"] + inspect + [
             "KSESSION key preview", "KSESSION identity refused",

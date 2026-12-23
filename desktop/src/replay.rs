@@ -1,25 +1,20 @@
 //! Resolve a pointer against one explicitly chosen local recording.
 mod artifact;
 pub(super) mod json;
+mod recording;
 
-use crate::{address, inspect, pair};
+use crate::{address, inspect};
 use artifact::Failure;
 use komori::admission::{
-    ArtifactAdmission, MANIFEST_LIMIT, ManifestTarget, Refusal, SelectionReason, VerifiedManifest,
+    ArtifactAdmission, ManifestTarget, Refusal, SelectionReason, VerifiedManifest,
 };
 use nostr::{
     event::EventId,
     nips::nip19::{Nip19Event, ToBech32},
 };
-use std::{
-    ffi::OsStr,
-    fs::{self, File},
-    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
-    path::{Path, PathBuf},
-    time::{Duration, Instant},
-};
+use recording::{Recording, RecordingFailure, SelectedManifest, Winner};
+use std::{ffi::OsStr, path::Path};
 
-const MAX_EVENTS: usize = 16;
 const REPLAY: &str = "Offline replay · one recording · freshness unknown";
 const RECORDING: &str = "Choose a local folder with an events directory.";
 const EVENTS: &str = "Use at most 16 regular event files of up to 64 KiB each.";
@@ -64,13 +59,6 @@ struct CompleteRecording {
     selection: Result<Selected, SelectionFailure>,
 }
 
-#[derive(Clone, Copy)]
-enum RecordingFailure {
-    Directory,
-    Events,
-    Cancelled,
-}
-
 impl RecordingFailure {
     fn detail(self) -> &'static str {
         match self {
@@ -88,70 +76,6 @@ enum SelectionFailure {
         refusal: Refusal,
     },
     Pin(&'static str),
-}
-
-// Keep the selected directory open across enumeration and lookup. Resolve
-// one leaf at a time without following user-supplied symlinks.
-struct Directory(File);
-
-impl Directory {
-    fn open(path: &Path) -> Result<Self, RecordingFailure> {
-        File::options()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-            .open(path)
-            .map(Self)
-            .map_err(|_| RecordingFailure::Directory)
-    }
-
-    fn path(&self) -> PathBuf {
-        PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
-    }
-
-    fn events(&self, cancelled: &impl Fn() -> bool) -> Result<Vec<Vec<u8>>, RecordingFailure> {
-        check_cancelled(cancelled)?;
-        let directory = Self::open(&self.path().join("events"))?;
-        let entries = fs::read_dir(directory.path()).map_err(|_| RecordingFailure::Directory)?;
-        let mut batch = Vec::new();
-        for entry in entries {
-            check_cancelled(cancelled)?;
-            if batch.len() == MAX_EVENTS {
-                return Err(RecordingFailure::Events);
-            }
-            let path = entry.map_err(|_| RecordingFailure::Events)?.path();
-            let bytes = pair::read_local(&path, MANIFEST_LIMIT);
-            check_cancelled(cancelled)?;
-            let bytes = bytes.map_err(|_| RecordingFailure::Events)?;
-            if bytes.len() > MANIFEST_LIMIT {
-                return Err(RecordingFailure::Events);
-            }
-            batch.push(bytes);
-        }
-        check_cancelled(cancelled)?;
-        Ok(batch)
-    }
-
-    fn artifact(&self, hash: &str) -> Result<(File, u64), Failure> {
-        let path = self.path().join(hash);
-        let meta = path.symlink_metadata().map_err(|_| Failure::Unavailable)?;
-        if meta.is_symlink() {
-            return Err(Failure::Redirect);
-        }
-        if !meta.is_file() {
-            return Err(Failure::Denied);
-        }
-        let file = pair::open_local(&path).map_err(|_| Failure::Unavailable)?;
-        let length = file.metadata().map_err(|_| Failure::Unavailable)?.len();
-        Ok((file, length))
-    }
-}
-
-fn check_cancelled(cancelled: &impl Fn() -> bool) -> Result<(), RecordingFailure> {
-    if cancelled() {
-        Err(RecordingFailure::Cancelled)
-    } else {
-        Ok(())
-    }
 }
 
 impl SelectionFailure {
@@ -239,48 +163,30 @@ impl CompleteRecording {
         path: &Path,
         cancelled: impl Fn() -> bool,
     ) -> Result<Self, RecordingFailure> {
-        check_cancelled(&cancelled)?;
-        let directory = Directory::open(path)?;
-        let events = directory.events(&cancelled)?;
-        let views = events.iter().map(Vec::as_slice).collect::<Vec<_>>();
-        let winner = VerifiedManifest::select_with_reason(target, &views)
-            .map_err(|_| RecordingFailure::Events)?;
+        let Recording { count, winner } = Recording::select(target, path, &cancelled)?;
         let selection = match winner {
             None => Err(SelectionFailure::NoMatch),
-            Some(winner) => match winner.manifest {
-                Ok(manifest) => select_artifact(&directory, manifest, winner.reason, cancelled),
-                Err(refusal) => Err(SelectionFailure::Manifest {
-                    reason: winner.reason,
-                    refusal,
-                }),
+            Some(Winner { reason, manifest }) => match manifest {
+                Ok(manifest) => select_artifact(manifest, reason, cancelled),
+                Err(refusal) => Err(SelectionFailure::Manifest { reason, refusal }),
             },
         };
-        Ok(Self {
-            count: events.len(),
-            selection,
-        })
+        Ok(Self { count, selection })
     }
 }
 
 fn select_artifact(
-    directory: &Directory,
-    manifest: VerifiedManifest,
+    selected: SelectedManifest,
     reason: SelectionReason,
     cancelled: impl Fn() -> bool,
 ) -> Result<Selected, SelectionFailure> {
+    let manifest = selected.manifest();
     let id = EventId::from_hex(manifest.manifest_id())
         .map_err(|_| SelectionFailure::Pin("Invalid event ID."))?;
     let pin = Nip19Event::new(id)
         .to_bech32()
         .map_err(|_| SelectionFailure::Pin("Cannot encode event pin."))?;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let artifact = artifact::fetch(
-        &manifest,
-        |hash| directory.artifact(hash),
-        cancelled,
-        || Instant::now() >= deadline,
-    )
-    .map(|admission| match admission {
+    let artifact = selected.fetch(cancelled).map(|admission| match admission {
         ArtifactAdmission::Eligible(build) => CheckedArtifact {
             bytes: build.artifact().len(),
             eligibility: Eligibility::Eligible,
@@ -291,7 +197,7 @@ fn select_artifact(
         },
     });
     Ok(Selected {
-        manifest,
+        manifest: manifest.clone(),
         pin,
         reason,
         artifact,

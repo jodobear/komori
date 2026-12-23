@@ -18,7 +18,7 @@ python3 -B dev/browser/trial.py valid --disable-observer
 
 Add `--replay` to any enabled case or group to rebuild and check each receipt
 immediately. Separate selections cover 13 original, 22 containment, 22 binding
-and fourteen [author trials](#offline-author-trial). A skipped group leaves that evidence open.
+and fifteen [author trials](#offline-author-trial). A skipped group leaves that evidence open.
 
 The last command must fail with `first script or execution witness missing or unexpected`.
 A setup error gives no credit. Substitute any case below for `all`.
@@ -302,7 +302,7 @@ root with the fixture verifier built and `KEHTO_WEB` set, run
 python3 -B dev/browser/trial.py workspace --replay
 ```
 
-The group runs four independent sessions. Select any case in place of
+The group runs five independent sessions. Select any case in place of
 `workspace` to replay it alone. The supervisor sends Ctrl+Q immediately
 in `author-idle`, after Ctrl+O in `author-inspect` and after Ctrl+O and
 Ctrl+Enter in `author-first`. The first two must exit without navigation
@@ -311,9 +311,11 @@ discard held work on Close. Check one, two and three captures respectively.
 
 For `author-workspace`, review `demo-1.png` through `demo-9.png` in its printed evidence directory.
 A private KWin compositor sends keyboard shortcuts to one focused GTK window.
-Open checks a staged `naddr` against one signed event. Preview and Reload
-use its exact event ID. Only the frozen event and byte-for-byte preparation
-input qualify. The supervisor checks the engine and settings before Go.
+Open checks a staged `naddr` against a local recording. The supervisor
+stages signed files in `recording/events` and the HTML under its signed
+SHA-256 in `recording`. Preview and Reload check the exact event ID and
+publisher again. The lab checks prepared identity before opening the staged
+HTML and compares the verified bytes with the original preparation input. The supervisor checks the engine and settings before Go.
 The window offers no file chooser, relay connection, signing or grant.
 
 The [substitute](substitute.json) uses the same HTML, identifier and timestamp
@@ -333,6 +335,15 @@ It never prepares a document from that event.
 | 8 | Change the same file again. Ctrl+R disconnects the session and refuses the changed build. The first frame disappears. |
 | 9 | Restore the original. Ctrl+R retries, opens a second frame and rejects the old decision. |
 
+Run `author-selection --replay` through `trial.py` for the two-event
+recording. At capture 4 both publishers' events are present. Captures 5 and
+8 move the pinned event out of `events`, leaving the valid same-hash
+substitute. Preview and Reload refuse before touching the staged HTML.
+Capture 6 still checks tampered bytes before Preview. Capture 9 restores
+the pin and binds the prepared original again. The shared selector's Rust
+test covers a separate named winner change while the older pin still exists.
+That older/newer pair has no prepared preview.
+
 Ctrl+Q retires the second session. The supervisor waits for native frame
 release and the parent's removal report before asking the owner to stop twice.
 The five-second cleanup budget starts at Close. In an earlier run the owner
@@ -340,17 +351,21 @@ stopped after DOM removal but before WebKit released the child wrapper.
 
 The observer checks GTK key events, window focus, file access, captures and
 native session order. File watches pair access with a read-only close on
-each private path. They cannot identify the reader or count individual reads
-on one descriptor. The supervisor writes replacements without reading those
+each private path. Both events must close before an artifact read in the
+two-event case. The checker matches the identity at inspection, admission
+and binding against the frozen event, publisher, hash and length. File
+watches cannot identify the reader or count individual reads on one
+descriptor. The supervisor writes replacements without reading those
 paths. Replay checks that the supervisor sent Ctrl+Q and confirmed retirement
-before its first stop request. The [shared reader](../../desktop/src/pair.rs) applies the same
-limits as the installed inspector, which still runs no HTML.
+before its first stop request. The inspector and lab share the
+[bounded recording reader](../../desktop/src/replay/recording.rs). The
+installed inspector still runs no HTML.
 
 ## Offline author trial
 
 Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
 toolchains and private setup. Start with a rejected reload and recovery in
-one window. The second command runs and replays all fourteen cases.
+one window. The second command runs and replays all fifteen cases.
 
 ```sh
 python3 -B dev/browser/trial.py author-retry --replay
@@ -368,6 +383,7 @@ read observer leaves the installation gate and frame counts intact.
 | author-parser | Keep the original module in place through Kehto preparation. Require one read while interactive before DOMContentLoaded in each generation. Check the loaded document again after handoff. |
 | author-idle, author-inspect, author-first | Close before Open, after inspection or after the first preview. Check ordered file accesses, binding state and cleanup for each case. |
 | author-workspace | [Inspect before Preview](#integrated-author-window), reject changes before launch and on reload, then retry and close through GTK keyboard shortcuts. |
+| author-selection | Inspect a two-event recording, move the exact pin out before Preview and Reload, then restore it. Require file, navigation, binding and cleanup observations. |
 | author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
 | author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |
 | author-ready | One module read in each of two fresh windows. Reject a held completion after reload. Deliver a fresh local completion once across two attempts. Close the second port and remove the frame. |

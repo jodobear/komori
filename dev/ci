@@ -58,6 +58,7 @@ replay::artifact::tests::expired_deadline_prevents_open
 replay::artifact::tests::oversized_declaration_closes_before_read
 replay::artifact::tests::reader_opened_after_cancellation_closes_without_read
 replay::artifact::tests::verifies_exact_bytes_at_signed_hash
+replay::recording::tests::exact_selection_keeps_open_directory_and_never_falls_back
 help_and_machine_reports_fail_cleanly_when_output_closes
 invalid_winner_stops_before_artifact_and_event_directory_links_are_refused
 json_distinguishes_unreadable_input_from_an_invalid_winner
