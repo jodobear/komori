@@ -68,6 +68,8 @@ class Gate(unittest.TestCase):
         self.assertIn("KOMORI_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}", workflow)
         self.assertEqual(workflow.count("ref: ${{ env.KOMORI_REVISION }}"), 4)
         self.assertEqual(workflow.count('dev/ci --check-source "$KOMORI_REVISION"'), 5)
+        mutation_job = workflow.split("  mutations:\n", 1)[1].split("  offline-inspector:", 1)[0]
+        self.assertIn("CARGO_TARGET_DIR: ${{ runner.temp }}/mutation-clean-target", mutation_job)
         # Hosted CI names no mutation, so it runs every one, including FAULTS.
         self.assertEqual([line.strip() for line in workflow.splitlines() if "mutate-host.py" in line],
                          ['python3 -B dev/mutate-host.py --warm-deps 2>&1 | tee "$RUNNER_TEMP/mutations.log"'])

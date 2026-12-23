@@ -83,6 +83,7 @@ jobs:
         run: cargo +1.100.1 fetch --locked
       - name: Every mutation must fail its named test
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/mutation-clean-target
           TMPDIR: ${{ runner.temp }}
         shell: bash
         run: |
