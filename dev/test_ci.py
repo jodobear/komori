@@ -16,6 +16,7 @@ CONTROL_ROWS = [
     "Native frame controls passed",
     "Containment controls passed",
     "Binding controls passed",
+    "Replacement controls passed",
     "Ownership controls passed",
     "Chooser controls passed",
     "Storage controls passed",

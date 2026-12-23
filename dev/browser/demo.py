@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 import subprocess
 import tomllib
+import replacement
 
 IDENTITY_REFUSAL = "Manifest does not match the requested identity"
 BYTES_REFUSAL = "HTML differs from the signed hash"
@@ -43,6 +44,8 @@ def build(root):
 
 
 def capture_count(case):
+    if case in binding.REPLACEMENTS:
+        return len(replacement.stages(case))
     if case in binding.WORKSPACE:
         return {"author-idle": 1, "author-inspect": 2, "author-first": 3}.get(case, 9)
     return 3 if case in binding.RETRIES else 2
@@ -52,7 +55,10 @@ def resources(record, process="client", field="gtk_samples"):
     samples = record.get(field)
     count = capture_count(record.get("case"))
     if record.get("case") in binding.WORKSPACE and field == "web_samples":
-        count = 0 if record["case"] in binding.NO_PREVIEW else 1 if record["case"] == "author-first" else 3
+        if record["case"] in binding.REPLACEMENTS:
+            count -= 2
+        else:
+            count = 0 if record["case"] in binding.NO_PREVIEW else 1 if record["case"] == "author-first" else 3
     if not isinstance(samples, list) or len(samples) != count:
         raise ValueError("wrong number of process samples")
     for row in samples:
@@ -95,7 +101,9 @@ def verify(directory, keep, case):
     if case in binding.RETRIES:
         expected_frames.insert(1, (None, first + ["invalidate-1", "close-1", "remove-1"]))
     log = (directory / "log").read_text()
-    if case in binding.WORKSPACE:
+    if case in binding.REPLACEMENTS:
+        expected_frames = [(stage, replacement.capture(stage)[2]) for stage in replacement.stages(case)]
+    elif case in binding.WORKSPACE:
         before = [("idle", []), ("inspect", [])]
         if case in binding.NO_PREVIEW:
             expected_frames = before[:capture_count(case)]
@@ -107,12 +115,14 @@ def verify(directory, keep, case):
         check_keyboard(log, case)
     paints = []
     for n, state in expected_frames:
-        if isinstance(n, int):
+        if case in binding.REPLACEMENTS:
+            paints.append(replacement.capture(n)[:2])
+        elif isinstance(n, int):
             paints.append((f"demo-{n}", state[-1] != "refused-2"))
         else:
             paints.append((n or "refusal", False))
     check_paint(log.splitlines(), paints)
-    if case in binding.WORKSPACE:
+    if case in binding.WORKSPACE and case not in binding.REPLACEMENTS:
         check_title_probe(log.splitlines(), case not in binding.NO_PREVIEW)
     if len(frames) != 2 * len(expected_frames):
         raise ValueError("missing or repeated captured frame")
@@ -124,6 +134,9 @@ def verify(directory, keep, case):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
+        if case in binding.REPLACEMENTS:
+            replacement.check_labels(text, generation)
+            continue
         if case in binding.WORKSPACE:
             check_workspace_labels(text, case, generation)
             continue

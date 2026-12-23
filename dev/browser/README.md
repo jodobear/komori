@@ -302,7 +302,7 @@ root with the fixture verifier built and `KEHTO_WEB` set, run
 python3 -B dev/browser/trial.py workspace --replay
 ```
 
-The group runs five independent sessions. Select any case in place of
+The group runs seven independent sessions. Select any case in place of
 `workspace` to replay it alone. The supervisor sends Ctrl+Q immediately
 in `author-idle`, after Ctrl+O in `author-inspect` and after Ctrl+O and
 Ctrl+Enter in `author-first`. The first two must exit without navigation
@@ -376,11 +376,47 @@ before its first stop request. The inspector and lab share the
 [bounded recording reader](../../desktop/src/replay/recording.rs). The
 installed inspector still runs no HTML.
 
+### Replace while a test prompt is pending
+
+```sh
+python3 -B dev/browser/trial.py author-replacement --replay
+python3 -B dev/browser/trial.py author-replacement-close --replay
+python3 -B dev/browser/test_replacement.py
+```
+
+Both recordings start with the original A and the substitute B. Open A and
+Preview. The host creates a local test prompt and the renderer holds a local
+completion. Open B while A is bound. The active publisher and preview stay
+visible beside B's event and unprepared status. Ctrl+Enter now selects Replace.
+The supervisor stages A's address before this keystroke. Verification still
+uses B's exact event ID and publisher.
+
+Replace revokes A's prompt and disconnects its Rust session once. The parent
+reports the actual port close and frame removal. The WebKit extension reports
+release of the matching wrapper. The workspace waits for both before reading
+B's metadata. Replay checks the file reads, native releases, keyboard actions
+and paint independently. The parent title supplies no session or release
+state. B's refusal reads no HTML and leaves a blank preview. Two Retry actions
+recheck B without opening a frame.
+
+The repair trial opens A again, previews it as generation 2, and reloads
+twice with B's address staged. Each new binding rechecks A's exact identity
+and prepared bytes. The held completion for generation 1 is discarded while
+generation 2 is live. Each fresh completion runs once and drops its duplicate.
+The native prompt remains pending until retirement. Close retires generation 4.
+The second trial closes from the blank refusal state. Both require helper
+cleanup within the existing Close budget.
+
+Only A has a prepared preview. Successful replacement with a different
+prepared event remains unobserved. The separate `bind-progress` and
+`author-death` trials cover renderer and native sibling progress. The
+replacement trial has one live session at a time.
+
 ## Offline author trial
 
 Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
 toolchains and private setup. Start with a rejected reload and recovery in
-one window. The second command runs and replays all fifteen cases.
+one window. The second command runs and replays all seventeen cases.
 
 ```sh
 python3 -B dev/browser/trial.py author-retry --replay
@@ -399,6 +435,8 @@ read observer leaves the installation gate and frame counts intact.
 | author-idle, author-inspect, author-first | Close before Open, after inspection or after the first preview. Check ordered file accesses, binding state and cleanup for each case. |
 | author-workspace | [Inspect before Preview](#integrated-author-window), reject changes before launch and on reload, then retry and close through GTK keyboard shortcuts. |
 | author-selection | Inspect a two-event recording, move the exact pin out before Preview and Reload, then restore it. Require file, navigation, binding and cleanup observations. |
+| author-replacement | Inspect B during A's pending prompt, refuse Replace and two Retry actions, reopen A, then reload twice and close generation 4. |
+| author-replacement-close | Refuse the same replacement and retries, then close the blank preview. |
 | author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
 | author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |
 | author-ready | One module read in each of two fresh windows. Reject a held completion after reload. Deliver a fresh local completion once across two attempts. Close the second port and remove the frame. |

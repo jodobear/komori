@@ -70,10 +70,11 @@ _REFUSALS = {
 }
 INTERRUPTED = ("author-death", "author-suspend")
 FULL_WORKSPACE = ("author-workspace", "author-selection")
+REPLACEMENTS = ("author-replacement", "author-replacement-close")
 RETRIES = ("author-retry", *FULL_WORKSPACE)
 NO_PREVIEW = ("author-idle", "author-inspect")
-WORKSPACE = (*NO_PREVIEW, "author-first", *FULL_WORKSPACE)
-PARSER = ("author-parser", *RETRIES, *INTERRUPTED, *NO_PREVIEW, "author-first")
+WORKSPACE = (*NO_PREVIEW, "author-first", *FULL_WORKSPACE, *REPLACEMENTS)
+PARSER = ("author-parser", *RETRIES, *INTERRUPTED, *NO_PREVIEW, "author-first", *REPLACEMENTS)
 AUTHOR = (*PARSER, "author-ready", "author-inert", *_REFUSALS)
 CASES = BINDING + AUTHOR
 _MODULE = "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034"
@@ -100,6 +101,9 @@ for case in AUTHOR:
         _TRIALS[case] = []
     elif case == "author-first":
         _TRIALS[case] = _BOUND + ["observed-1"] + _RETIRE + ["late-discard"]
+    elif case in REPLACEMENTS:
+        _TRIALS[case] = (["invalidate-4", "close-4", "remove-4"]
+                         if case == "author-replacement" else ["closed-blank"])
     else:
         _TRIALS[case] = snapshots(case)[1] + (["pending"] if case in INTERRUPTED else end)
 
@@ -263,7 +267,10 @@ def timing(case, lines):
     if not all(isinstance(line, str) for line in lines):
         raise ValueError("invalid timing event")
     ids = [line.split()[3] for line in lines if line.startswith("KFRAME window ")][1:]
-    if len(ids) != (0 if case in NO_PREVIEW else 1 if case == "author-first" else 2):
+    count = 0 if case in NO_PREVIEW else 1 if case in ("author-first", "author-replacement-close") else (
+        4 if case == "author-replacement" else 2
+    )
+    if len(ids) != count:
         raise ValueError("missing timing windows")
     trace = []
     for line in lines:
@@ -322,8 +329,10 @@ def _native(case, lines):
         count = 5
     elif nested or case in ("bind-sibling", "bind-progress"):
         count = 4
-    elif case == "author-first":
+    elif case in ("author-first", "author-replacement-close"):
         count = 2
+    elif case == "author-replacement":
+        count = 5
     elif case == "bind-foreign" or case in _REPLACEMENT or case in AUTHOR:
         count = 3
     windows = []

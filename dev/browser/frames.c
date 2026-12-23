@@ -1,5 +1,6 @@
 // Fixed lab observer. Staging trials also install a single-use listener.
 #include <webkit/webkit-web-process-extension.h>
+#include <string.h>
 
 static void marker(gpointer record)
 {
@@ -89,9 +90,9 @@ static void disposed(gpointer data, GObject *object)
     Disposal *record = data;
     g_printerr("KFRAME release %s\n", record->ids);
     if (fixture_page && record->workspace_generation) {
+        g_autofree char *name = g_strdup_printf("workspace-released-%u", record->workspace_generation);
         WebKitUserMessage *notice = webkit_user_message_new(
-            record->workspace_generation == 1 ? "workspace-released-first" : "workspace-released-second",
-            NULL);
+            name, NULL);
         webkit_web_page_send_message_to_view(fixture_page, notice, NULL, NULL, NULL);
     }
     g_free(record->ids);
@@ -134,6 +135,20 @@ static JSCValue *evaluate_file(JSCContext *context, const char *path)
     return result;
 }
 
+static gboolean replacement_trial(void)
+{
+    return g_file_test("/lab/replacement", G_FILE_TEST_EXISTS);
+}
+
+static void report_replacement(const char *report, gpointer unused)
+{
+    if (!fixture_page || !report || !*report || strlen(report) > 192)
+        g_error("invalid replacement report");
+    WebKitUserMessage *notice = webkit_user_message_new(
+        "workspace-transition", g_variant_new_string(report));
+    webkit_web_page_send_message_to_view(fixture_page, notice, NULL, NULL, NULL);
+}
+
 static char *release_fixture(gint number, gpointer unused)
 {
     if (!active || generation != number)
@@ -154,8 +169,10 @@ static char *release_fixture(gint number, gpointer unused)
     if (g_str_equal(verdict, "observed")) {
         if (!fixture_page || !valid_hello)
             g_error("missing fixture handoff");
-        WebKitUserMessage *notice = webkit_user_message_new(
-            generation == 1 ? "fixture-first" : "fixture-second", NULL);
+        g_autofree char *name = replacement_trial()
+            ? g_strdup_printf("workspace-bound-%u", generation)
+            : g_strdup(generation == 1 ? "fixture-first" : "fixture-second");
+        WebKitUserMessage *notice = webkit_user_message_new(name, NULL);
         webkit_web_page_send_message_to_view(fixture_page, notice, NULL, NULL, NULL);
     }
     return verdict;
@@ -170,9 +187,14 @@ static void stage_author(WebKitFrame *frame)
         g_autoptr(JSCValue) release = jsc_value_new_function(context, NULL,
             G_CALLBACK(release_fixture), NULL, NULL, G_TYPE_STRING, 1, G_TYPE_INT);
         jsc_context_set_value(context, "releaseFixture", release);
+        if (replacement_trial()) {
+            g_autoptr(JSCValue) report = jsc_value_new_function(context, NULL,
+                G_CALLBACK(report_replacement), NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+            jsc_context_set_value(context, "reportReplacement", report);
+        }
         return;
     }
-    if (active || ++generation > 2)
+    if (active || ++generation > (replacement_trial() ? 4 : 2))
         g_error("unexpected author window");
     active = frame;
     g_object_add_weak_pointer(G_OBJECT(frame), (gpointer *)&active);

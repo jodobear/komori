@@ -13,6 +13,7 @@ pub mod address;
 mod history;
 #[path = "../../desktop/src/pair.rs"]
 pub mod pair;
+mod replacement;
 mod workspace;
 use history::{Event, History};
 
@@ -32,6 +33,8 @@ fn main() -> io::Result<()> {
                 | "author-parser"
                 | "author-retry"
                 | "author-workspace"
+                | "author-replacement"
+                | "author-replacement-close"
                 | "author-death"
                 | "author-suspend"
                 | "author-inert"
@@ -106,7 +109,7 @@ mod webkit {
         );
     }
 
-    pub(super) struct View(gtk::Widget);
+    pub(super) struct View(gtk::Widget, std::rc::Rc<std::cell::Cell<bool>>);
 
     impl View {
         pub(super) fn new(sender: ComponentSender<Demo>, sibling: bool) -> Self {
@@ -129,7 +132,7 @@ mod webkit {
                 .build()
                 .downcast::<gtk::Widget>()
                 .expect("WebKitWebView is a GtkWidget");
-            let result = Self(view);
+            let result = Self(view, Default::default());
             let settings = result.settings();
             settings.set_property("enable-webrtc", false);
             settings.set_property("enable-media-stream", false);
@@ -158,19 +161,25 @@ mod webkit {
                     .0
                     .connect_local("user-message-received", false, move |args| {
                         let message = args[1].get::<glib::Object>().expect("WebKitUserMessage");
-                        binding.input(match message.property::<String>("name").as_str() {
-                            "workspace-released-first" if workspace::active() => {
-                                Action::Released(1)
+                        let name = message.property::<String>("name");
+                        let action = if replacement::active() {
+                            replacement::notice(&name, &message)
+                        } else {
+                            match name.as_str() {
+                                "workspace-released-1" if workspace::active() => {
+                                    Action::Released(1)
+                                }
+                                "workspace-released-2" if workspace::active() => {
+                                    Action::Released(2)
+                                }
+                                "fixture-first" if sibling => Action::SiblingBound,
+                                "fixture-first" => Action::Bound(1),
+                                "fixture-second" if sibling => Action::RecoveryBound,
+                                "fixture-second" => Action::Bound(2),
+                                _ => Action::Invalid,
                             }
-                            "workspace-released-second" if workspace::active() => {
-                                Action::Released(2)
-                            }
-                            "fixture-first" if sibling => Action::SiblingBound,
-                            "fixture-first" => Action::Bound(1),
-                            "fixture-second" if sibling => Action::RecoveryBound,
-                            "fixture-second" => Action::Bound(2),
-                            _ => Action::Invalid,
-                        });
+                        };
+                        binding.input(action);
                         Some(true.to_value())
                     });
             }
@@ -210,6 +219,7 @@ mod webkit {
 
         fn restrict_navigation(&self, sender: ComponentSender<Demo>, sibling: bool) {
             let step = std::cell::Cell::new(0);
+            let ticket = self.1.clone();
             self.0.connect_local("decide-policy", false, move |args| {
                 let decision = args[1].get::<glib::Object>().expect("WebKitPolicyDecision");
                 let mut blocked_probe = false;
@@ -236,6 +246,18 @@ mod webkit {
                                     step.set(1);
                                     eprintln!("KNAV start");
                                     true
+                                }
+                                b"about:srcdoc" if replacement::active() => {
+                                    if matches!(step.get(), 1 | 3) && ticket.replace(false) {
+                                        if step.get() == 1 {
+                                            step.set(2);
+                                        }
+                                        eprintln!("KNAV srcdoc");
+                                        true
+                                    } else {
+                                        eprintln!("KNAV unexpected");
+                                        false
+                                    }
                                 }
                                 b"about:srcdoc" if matches!(step.get(), 1 | 3) => {
                                     step.set(step.get() + 1);
@@ -321,9 +343,8 @@ mod webkit {
             }
         }
 
-        pub(super) fn evaluate(&self, script: &'static std::ffi::CStr) {
-            // SAFETY: static NUL-terminated script on the live WebView. The
-            // supervisor observes completion through the parent document title.
+        pub(super) fn evaluate(&self, script: &std::ffi::CStr) {
+            // SAFETY: WebKit copies the NUL-terminated script for this live view.
             unsafe {
                 webkit_web_view_evaluate_javascript(
                     self.0.as_ptr().cast(),
@@ -336,6 +357,10 @@ mod webkit {
                     null_mut(),
                 );
             }
+        }
+
+        pub(super) fn admit_frame(&self) {
+            assert!(!self.1.replace(true));
         }
 
         pub(super) fn stop(&self) {
@@ -352,6 +377,7 @@ enum Action {
     Inspect,
     Preview,
     Released(u8),
+    ReplacementReport(String),
     ClickReload,
     ClickClose,
     Hold,
@@ -407,7 +433,7 @@ impl FixtureSessions {
         self.generation = generation;
         let build = self.admitted.take().expect("verified before assignment");
         if workspace::active() {
-            workspace_build(if generation == 1 { "bind-1" } else { "bind-2" }, &build);
+            workspace_build(&format!("bind-{generation}"), &build);
         }
         let ended = self.disconnected.clone();
         self.live = Some(
@@ -433,7 +459,11 @@ impl FixtureSessions {
             eprintln!("KSESSION stale rejected");
             self.record(Event::StalePromptRejected);
             self.held = Some(fresh);
-            view.evaluate(c"globalThis.confirmFixture(2)");
+            if replacement::active() {
+                replacement::script(view, "confirmFixture", generation);
+            } else {
+                view.evaluate(c"globalThis.confirmFixture(2)");
+            }
         }
     }
 
@@ -517,6 +547,7 @@ struct Demo {
     sessions: Option<FixtureSessions>,
     root: gtk::ApplicationWindow,
     workspace: Option<workspace::Controls>,
+    replacement: Option<replacement::Flow>,
     retirement: Option<WorkspaceRetirement>,
     reload: gtk::Button,
     close: gtk::Button,
@@ -717,13 +748,14 @@ fn capture(
 }
 
 impl Demo {
-    fn snapshot(&self, view: &webkit::View, heading: bool, path: &'static str, title: String) {
+    fn snapshot(&self, view: &webkit::View, heading: bool, path: impl Into<String>, title: String) {
+        let path = path.into();
         let window = self.root.clone();
         let view = view.widget().clone();
         let started = std::time::Instant::now();
         // Negative control before each live capture, including refusals.
         assert!(matches!(
-            capture(gtk::Snapshot::new(), &window, &view, heading, path),
+            capture(gtk::Snapshot::new(), &window, &view, heading, &path),
             Ok(Paint::EmptyTree)
         ));
         glib::timeout_add_local(Duration::from_millis(100), move || {
@@ -734,7 +766,7 @@ impl Demo {
                 window.width().into(),
                 window.height().into(),
             );
-            let paint = capture(snapshot, &window, &view, heading, path).unwrap_or_else(|err| {
+            let paint = capture(snapshot, &window, &view, heading, &path).unwrap_or_else(|err| {
                 eprintln!("snapshot failed: {err}");
                 std::process::exit(1);
             });
@@ -908,6 +940,9 @@ impl SimpleComponent for Demo {
         body.append(&preview);
         let decision = label("", "state");
         decision.set_visible(false);
+        if replacement::active() {
+            decision.set_wrap(true);
+        }
         body.append(&decision);
         body.append(&label(
             if launch.is_some() {
@@ -947,6 +982,7 @@ impl SimpleComponent for Demo {
                 ..FixtureSessions::default()
             }),
             workspace: launch,
+            replacement: replacement::active().then(replacement::Flow::default),
             retirement: None,
             sibling: None,
             view: Some(view),
@@ -966,14 +1002,21 @@ impl SimpleComponent for Demo {
     }
 
     fn update(&mut self, message: Action, sender: ComponentSender<Self>) {
-        let message = match message {
-            Action::Title(title) if self.workspace.is_some() && self.view.is_some() => {
-                self.workspace_report(title);
-                return;
+        if let Some(mut flow) = self.replacement.take() {
+            if let Some(message) = flow.dispatch(self, message, sender.clone()) {
+                self.dispatch(message, sender);
             }
-            message => message,
-        };
-        self.dispatch(message, sender);
+            self.replacement = Some(flow);
+        } else {
+            let message = match message {
+                Action::Title(title) if self.workspace.is_some() && self.view.is_some() => {
+                    self.workspace_report(title);
+                    return;
+                }
+                message => message,
+            };
+            self.dispatch(message, sender);
+        }
         if let Some(history) = self
             .sessions
             .as_ref()
@@ -1364,6 +1407,7 @@ impl Demo {
             }
             Action::Stop(reason) => {
                 if self.workspace.is_some()
+                    && !replacement::active()
                     && !matches!(
                         self.retirement,
                         Some(
@@ -1418,7 +1462,7 @@ impl Demo {
                 });
                 println!("stop {reason}");
             }
-            Action::Invalid => {
+            Action::Invalid | Action::ReplacementReport(_) => {
                 eprintln!("invalid fixture control sequence");
                 std::process::exit(1)
             }

@@ -15,8 +15,9 @@ if (document.characterSet !== 'UTF-8' || '·…°' !== '\u00b7\u2026\u00b0')
 const prepared = __PLANS__;
 const scenario = __CASE__;
 const author = scenario.startsWith('author-');
+const replacement = ['author-replacement', 'author-replacement-close'].includes(scenario);
 const interrupted = ['author-death', 'author-suspend'].includes(scenario);
-const parser = interrupted || scenario === 'author-parser' || ['author-retry', 'author-workspace'].includes(scenario);
+const parser = replacement || interrupted || scenario === 'author-parser' || ['author-retry', 'author-workspace'].includes(scenario);
 const events = [];
 const sessions = new Set();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -81,15 +82,15 @@ function current(slot, phase, ports = []) {
 }
 
 function deliver(slot) {
-    if (current(slot, 'release') && slot.port) events.push('fresh-delivery');
-    else events.push(scenario === 'bind-overdue' ? 'late-discard-' + slot.id : 'late-discard');
+    if (current(slot, 'release') && slot.port) events.push(replacement ? 'fresh-delivery-' + slot.id : 'fresh-delivery');
+    else events.push(replacement || scenario === 'bind-overdue' ? 'late-discard-' + slot.id : 'late-discard');
 }
 
 function defer(slot) {
     let released = false;
     return () => {
         if (sessions.has(slot) && released) {
-            events.push('already-released');
+            events.push(replacement ? 'already-released-' + slot.id : 'already-released');
             return;
         }
         released = true;
@@ -348,6 +349,41 @@ if (location.pathname === '/sibling') {
     });
     removeEventListener('message', receive);
     document.title = JSON.stringify(events);
+} else if (replacement) {
+    let active = first;
+    const stale = defer(first);
+    const report = () => reportReplacement(JSON.stringify(events.splice(0)));
+    if (!first.port || !current(first, 'hold')) throw Error('missing initial binding');
+    events.push('hold-1', 'observed-1');
+
+    globalThis.retireReplacement = id => {
+        if (!active || active.id !== id || !current(active, 'retire') || !active.port)
+            throw Error('wrong retirement');
+        retire(active);
+        active = null;
+        report();
+    };
+    globalThis.openReplacement = async id => {
+        if (active || sessions.size || id !== generation + 1) throw Error('wrong launch');
+        active = await open();
+        if (!active.port || !current(active, 'fresh')) throw Error('missing fresh binding');
+        if (id === 2) stale();
+        const fresh = defer(active);
+        fresh();
+        fresh();
+        events.push('observed-' + id);
+        report();
+    };
+    globalThis.finishReplacement = () => {
+        if (active || sessions.size) throw Error('still bound');
+        removeEventListener('message', receive);
+        delete globalThis.retireReplacement;
+        delete globalThis.openReplacement;
+        delete globalThis.finishReplacement;
+        fetch('/pending');
+    };
+    location.assign('/forbidden-navigation');
+    report();
 } else if (scenario === 'bind-demo' || author) {
     if (!sessions.has(first)) throw Error('initial launch refused');
     if (author) {
@@ -506,7 +542,7 @@ if (location.pathname === '/sibling') {
     if (sessions.size || held) throw new Error('live binding');
     removeEventListener('message', receive);
 }
-if (location.pathname !== '/sibling') {
+if (!replacement && location.pathname !== '/sibling') {
     document.title = JSON.stringify(events);
     await fetch('/pending');
 }

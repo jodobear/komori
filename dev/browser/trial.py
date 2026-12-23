@@ -6,6 +6,7 @@ import demo
 import containment
 import frames
 import ownership
+import replacement
 import hashlib
 import json
 import os
@@ -106,7 +107,7 @@ def launch(case, disable, saved=None):
             generator = HERE / "shell.mjs"
         if author and case in binding.PARSER:
             prepared = json.loads(sp.check_output(["node", generator], timeout=30))
-            plans = json.dumps([prepared, prepared]).encode()
+            plans = json.dumps([prepared] * (4 if case in binding.REPLACEMENTS else 2)).encode()
             gate = (HERE / "author.js").read_text().replace("__PARSER__", "true")
             gate = gate.replace("__MODULE__", "null").replace("__TYPE__", "null")
         elif author:
@@ -180,7 +181,10 @@ def launch(case, disable, saved=None):
         files.append(directory / "frames.so")
     if case in binding.WORKSPACE:
         files.extend([manifest, HERE.parent / "picker.py"])
-    if case in binding.FULL_WORKSPACE:
+    if case in binding.REPLACEMENTS:
+        keep("replacement", b"recording replacement")
+        files.extend([directory / "replacement", HERE / "test_replacement.py"])
+    if case in (*binding.FULL_WORKSPACE, *binding.REPLACEMENTS):
         substitute = HERE / "substitute.json"
         raw = substitute.read_bytes()
         substitute_event = json.loads(raw)
@@ -204,6 +208,7 @@ def launch(case, disable, saved=None):
         files.append(HERE / "stage.js")
     if case == "bind-demo" or case in binding.AUTHOR:
         files += [HERE / "demo.rs", HERE / "demo.py", HERE / "workspace.rs", HERE / "history.rs",
+                  HERE / "replacement.rs", HERE / "replacement.py",
                   ROOT / "desktop/src/address.rs", ROOT / "desktop/src/pair.rs",
                   ROOT / "desktop/src/replay/recording.rs", ROOT / "desktop/src/replay/artifact.rs",
                   ROOT / "desktop/Cargo.toml",
@@ -284,7 +289,10 @@ def launch(case, disable, saved=None):
             if case in binding.INTERRUPTED:
                 lines = binding.sibling(case, lines)
             if case in binding.PARSER:
-                binding.sessions(case, lines)
+                if case in binding.REPLACEMENTS:
+                    replacement.check(case, lines)
+                else:
+                    binding.sessions(case, lines)
             binding.timing(case, lines)
             navigation = frames.records(lines, "KNAV")
             expected = ["KNAV start", "KNAV srcdoc", "KNAV refused", "KNAV srcdoc"]
@@ -292,6 +300,8 @@ def launch(case, disable, saved=None):
                 expected = []
             elif case == "author-first":
                 expected = expected[:3]
+            elif case in binding.REPLACEMENTS:
+                expected = expected[:3] + (["KNAV srcdoc"] * 3 if case == "author-replacement" else [])
             if navigation != expected:
                 raise ValueError("navigation policy observation mismatch")
         checker = binding if bound else containment
