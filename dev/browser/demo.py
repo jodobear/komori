@@ -145,6 +145,19 @@ def check_title_probe(lines, bound):
         raise ValueError("title probe missing or outside first bound capture")
 
 
+def check_current_status(text, expected):
+    # History can mention earlier states. The current panel cannot.
+    states = {"Open refused", "Preview refused", "Reload refused", "Open staged build",
+              "Ready to preview", "No code ran", "No prepared preview for this event",
+              "Manifest does not match", BYTES_REFUSAL, "Generation 1 closed",
+              "Restore the signed HTML", "Restore the signed manifest", "Retry",
+              "Frame 1 bound", "Frame 2 bound", "Host test prompt pending", "No bound document"}
+    if ({label for label in states if label in text} != set(expected) & states
+            or re.search(r"\b(?:granted|permissions?|generation \d+ open|generation (?!1 )\d+ closed)\b",
+                         text, re.IGNORECASE)):
+        raise ValueError(f"contradictory workspace status: {text!r}")
+
+
 def check_workspace_labels(text, case, stage):
     # Expected text is fixed by the staged actions and native observations.
     # Join OCR line breaks, then compare the complete history, including order.
@@ -187,6 +200,8 @@ def check_workspace_labels(text, case, stage):
     if isinstance(stage, str):
         check_inspection(body, stage)
     elif stage is None:
+        check_current_status(body, [reload_refused, first_closed, "No bound document", "Retry",
+                                    "Manifest does not match" if case == "author-selection" else BYTES_REFUSAL])
         check_reload_refusal(body, reason, first_closed)
         check_navigation_label(body)
     else:
@@ -195,8 +210,8 @@ def check_workspace_labels(text, case, stage):
                   "Host test prompt pending", f"Frame {stage} bound"]
         if stage == 1:
             labels.append("Reload")
-        if (any(label not in body for label in labels)
-                or f"Frame {3 - stage} bound" in body or "No bound document" in body):
+        check_current_status(body, labels)
+        if any(label not in body for label in labels):
             raise ValueError(f"wrong bound status for {stage}: {text!r}")
         check_navigation_label(body)
 
@@ -324,8 +339,6 @@ def check_inspection(text, stage):
         forbidden.extend(identity)
     else:
         required.extend(identity + ["Ready to preview", "Required: none", "Optional: none", "Available: none"])
-    states = ("Open refused", "Preview refused", "Open staged build", "Ready to preview",
-              "No prepared preview for this event", "Manifest does not match", BYTES_REFUSAL)
-    forbidden.extend(label for label in states if label not in required)
+    check_current_status(text, required)
     if any(s not in text for s in required) or any(s in text for s in forbidden):
         raise ValueError(f"wrong {stage} capture: {text!r}")

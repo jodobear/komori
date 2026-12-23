@@ -67,9 +67,12 @@ artifact check. The inspector never requests permissions, binds a document
 or attempts execution.
 
 Recent decisions show the latest six completed actions, newest first.
-Recording entries name Resolve, Pin or Refresh and the outcome. First,
-same or different signed event compares against the last verified selection
-since the address was entered, even after an artifact refusal or a miss.
+Recording entries name Resolve, Pin or Refresh and the outcome. History
+compares each signed event with the previous selection for this address.
+The summary compares it with the last event whose artifact was verified.
+If the artifact for a new selection is missing, repairing it and retrying
+repeats that selection while the summary still compares it with the earlier
+verified build.
 History stays in window memory and contains no paths, hints, identifiers
 or event IDs. The selected event ID remains in the current report.
 

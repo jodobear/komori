@@ -333,7 +333,9 @@ class BindingTest(unittest.TestCase):
             demo.check_inspection(common + body, stage)
             for extra in ("No prepared preview for this event", "Manifest does not match",
                           "HTML differs from the signed hash", "Open refused", "Preview refused",
-                          "Ready to preview", "Open staged build"):
+                          "Ready to preview", "Open staged build", "No code ran", "Reload refused",
+                          "Generation 1 closed", "Generation 2 open", "Permissions granted", "Retry",
+                          "Restore the signed HTML", "Restore the signed manifest"):
                 if extra not in body:
                     with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
                         demo.check_inspection(common + body + " " + extra, stage)
@@ -366,6 +368,13 @@ class BindingTest(unittest.TestCase):
         ]:
             text = f"{body}\nHost history\n{history}"
             demo.check_workspace_labels(text, "author-workspace", stage)
+            for extra in ("Generation 1 closed", "Generation 2 open", "Reload refused", "No code ran",
+                          "Open refused", "Preview refused", "Permissions granted", "Ready to preview",
+                          "Restore the signed HTML", "Retry", "Manifest does not match",
+                          "HTML differs from the signed hash"):
+                if extra not in body:
+                    with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
+                        demo.check_workspace_labels(f"{extra} {text}", "author-workspace", stage)
             for wrong in (
                 text + " Untrusted title marker",
                 "Untrusted\n title marker " + text,

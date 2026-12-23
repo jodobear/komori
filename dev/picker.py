@@ -1028,8 +1028,8 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
     exact = 'Matched the exact signed event ID'
     show = 'Show recording details'
     hide = 'Hide recording details'
-    same = 'Same signed event'
-    changed = ('Different signed event · same HTML hash\n'
+    same = 'Since last verified artifact · Same signed event'
+    changed = ('Since last verified artifact · Different signed event · same HTML hash\n'
                'Optional declarations    Added shell · Removed None')
     miss_recovery = 'Check the recording or request a different address.'
     damage_recovery = 'HTML differs from the signed hash. Select the exact build.'
@@ -1195,7 +1195,7 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
     capture('pinned', 'Verified build', pinned,
             verified(first, FIRST_PIN, 'None', 2, exact, same),
             summary=f'{selected(first)}\n{same}', expanded=True, files=(5, 6, 7),
-            decision='Pin: Verified build (Same signed event)')
+            decision='Pin: Verified build (Same event as last selection)')
     # Keep the inode watched after removing it from the recording.
     (recording / 'events' / 'valid.json').rename('/tmp/retired.json')
     press('preview')
@@ -1213,7 +1213,7 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
     alternate_summary = f'{selected(alternate)}\n{changed}'
     capture('alternate', 'Verified build', local, alternate_report,
             summary=alternate_summary, files=(6, 7),
-            decision='Refresh: Verified build (Different signed event)')
+            decision='Refresh: Verified build (Different event from last selection)')
     focus_details()
     press('space')
     capture('alternate expanded', 'Verified build', local, alternate_report,
@@ -1230,7 +1230,7 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
         press('pin' if not attempt else 'preview')
         capture('damaged', 'Artifact refused', pinned, damaged_report,
                 summary=damaged_summary, expanded=True, files=(6, 7),
-                decision=f'{action}: Verified manifest, artifact refused (Same signed event)')
+                decision=f'{action}: Verified manifest, artifact refused (Same event as last selection)')
         if not attempt:
             focus_details(hide)
             press('space')
@@ -1241,7 +1241,7 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
         press('preview')
         capture('repaired', 'Verified build', pinned, repaired_report,
                 summary=repaired_summary, expanded=bool(attempt), files=(6, 7),
-                decision='Resolve: Verified build (Same signed event)')
+                decision='Resolve: Verified build (Same event as last selection)')
         if not attempt:
             focus_details()
             press('space')
@@ -1252,17 +1252,17 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
     absent = 'Add the original file under the signed hash and retry.'
     capture('missing artifact', 'Artifact refused', pinned, damaged_report,
             summary=f'{selected(alternate)}\n{absent}\n{same}\n{unchecked}', expanded=True, files=(6,),
-            decision='Resolve: Verified manifest, artifact refused (Same signed event)')
+            decision='Resolve: Verified manifest, artifact refused (Same event as last selection)')
     held.rename(artifact)
     press('preview')
     capture('restored artifact', 'Verified build', pinned, repaired_report,
             summary=repaired_summary, expanded=True, files=(6, 7),
-            decision='Resolve: Verified build (Same signed event)')
+            decision='Resolve: Verified build (Same event as last selection)')
     press('f5')
     capture('refreshed', 'Verified build', local,
             verified(alternate, ALTERNATE_PIN, 'shell', 1, named, same),
             summary=repaired_summary, expanded=True, files=(6, 7),
-            decision='Refresh: Verified build (Same signed event)')
+            decision='Refresh: Verified build (Same event as last selection)')
     send('close')
 
 

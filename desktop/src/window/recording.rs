@@ -120,8 +120,8 @@ impl Recording {
                 let id = selected.manifest.manifest_id();
                 let event = match self.last_selected.as_deref() {
                     None => "First signed event",
-                    Some(previous) if previous == id => "Same signed event",
-                    Some(_) => "Different signed event",
+                    Some(previous) if previous == id => "Same event as last selection",
+                    Some(_) => "Different event from last selection",
                 };
                 self.last_selected = Some(id.to_owned());
                 let result = match selected.eligibility() {
@@ -204,10 +204,11 @@ impl Comparison {
     }
 
     fn append_to(&self, identity: &mut String, domains: fn(&[String]) -> String) {
+        identity.push_str("\nSince last verified artifact · ");
         identity.push_str(match (self.event_changed, self.hash_changed) {
-            (false, _) => "\nSame signed event",
-            (true, false) => "\nDifferent signed event · same HTML hash",
-            (true, true) => "\nDifferent signed event · different HTML hash",
+            (false, _) => "Same signed event",
+            (true, false) => "Different signed event · same HTML hash",
+            (true, true) => "Different signed event · different HTML hash",
         });
         if self.publisher_changed {
             identity.push_str("\nDifferent signed publisher");
@@ -440,7 +441,15 @@ mod tests {
         assert!(source.can_pin());
 
         fs::write(record.0.join(fixture::HASH), fixture::HTML).unwrap();
-        let policy = read(&mut source, &address, Request::Pin);
+        let pinned = source.begin(&address, Request::Pin).unwrap();
+        let outcome = replay::resolve(&pinned.input, &pinned.directory, || false);
+        let (policy, decision) = source.finish(pinned.cancel, outcome).unwrap();
+        assert!(decision.contains("Same event as last selection"));
+        assert!(
+            source
+                .summary
+                .contains("Since last verified artifact · Different signed event")
+        );
         assert_eq!(policy.title, "Launch refused");
         assert!(policy.identity.contains("Verified artifact · 119 bytes"));
         assert!(

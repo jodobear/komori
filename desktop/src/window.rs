@@ -814,7 +814,7 @@ mod tests {
         assert_eq!(window.state.title(), "Launch refused");
         assert_eq!(
             window.state.timeline(),
-            "Pin: Verified artifact, required domains unavailable (Same signed event)   ·   \
+            "Pin: Verified artifact, required domains unavailable (Same event as last selection)   ·   \
              Resolve: Verified manifest, artifact refused (First signed event)"
         );
     }
