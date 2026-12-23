@@ -1374,10 +1374,16 @@ def compact_trial(press, tree, events, guard):
 
     def focused(expected):
         def selected():
-            focus = [(name, bounds(node)) for role, name, node in tree()
+            nodes = tree()
+            focus = [(name, bounds(node)) for role, name, node in nodes
                      if role in ('button', 'text box') and
                      dbus.Interface(node, 'org.a11y.atspi.Accessible').GetState(timeout=2)[0] & FOCUSED]
-            return len(focus) == 1 and focus[0][0] == expected and inside(focus[0][1], window)
+            if len(focus) != 1 or focus[0][0] != expected or not inside(focus[0][1], window):
+                return False
+            if expected == 'Show recording details':
+                viewport, = [bounds(node) for _, name, node in nodes if name == 'Inspection report']
+                return inside(viewport, window) and inside(focus[0][1], viewport)
+            return True
         wait_for(selected, f'missing visible focus on {expected}')
         print('VISIBLE_FOCUS', expected, flush=True)
 
