@@ -61,7 +61,7 @@ impl Window {
     }
 
     fn edit_address(&mut self, input: &str) {
-        if !self.state.can_edit_address() || input == self.state.phase.draft() {
+        if !self.state.can_edit_address() {
             return;
         }
         if input.is_empty() {
@@ -490,7 +490,9 @@ impl Component for Window {
                         set_editable: model.state.can_edit_address(),
                         #[watch]
                         set_sensitive: model.state.can_edit_address(),
-                        connect_changed => Action::AddressEdited,
+                        connect_changed[sender] => move |_| {
+                            sender.input(Action::AddressEdited);
+                        } @address_changed,
                     },
 
                     gtk::Button {
@@ -745,7 +747,11 @@ impl Component for Window {
                 if self.state.can_edit_address() {
                     self.edit_address(&entry.text());
                 } else if entry.text() != self.state.phase.draft() {
+                    // Only suppress our own restoration. Pasting the same
+                    // address is still an edit and must retire the pin.
+                    entry.block_signal(&widgets.address_changed);
                     entry.set_text(self.state.phase.draft());
+                    entry.unblock_signal(&widgets.address_changed);
                 }
             }
             Action::FocusAddress => {
@@ -932,6 +938,11 @@ mod tests {
             window.state.timeline(),
             "Resolve: Verified build (First signed event)"
         );
+        read(&mut window, Request::Pin);
+        window.edit_address(&draft);
+        assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
+        assert!(window.state.recording.summary.is_empty());
+        assert!(!window.state.recording.can_pin());
     }
 
     #[test]

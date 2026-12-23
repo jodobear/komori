@@ -2,7 +2,7 @@
 import hashlib
 import json
 import unittest
-from chooser import check_cancel_trace, verify
+from chooser import check_cancel_trace, verify, verify_recording_access
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
 from picker import check_held_folder_trace, check_recording_hold, check_recording_timeout
 from picker import POLICY, check_address_sockets, check_read_sample, check_read_states, check_restart
@@ -304,6 +304,45 @@ class ChooserTest(unittest.TestCase):
         self.assertNotIn('Open cancelled', current_labels([('label', 'Choosing files…'), *history]))
         self.assertEqual(current_labels([('label', 'Open cancelled'), *history]), ['Open cancelled'])
 
+    def test_recording_access_requires_only_complete_read_only_operations(self):
+        root = '/tmp/recording-a'
+        events = root + '/events'
+        directory = 'O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY'
+        listing = 'O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY'
+        regular = 'O_RDONLY|O_NOCTTY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC'
+
+        def opened(path, flags, fd):
+            return f'openat(AT_FDCWD</lab>, "{path}", {flags}) = {fd}'
+
+        def file(parent, path, name):
+            fd = f'9<{path}/{name}>'
+            return [opened(f'/proc/self/fd/{parent}/{name}', regular, fd),
+                    f'read({fd}, ""..., 32) = 5', f'read({fd}, "", 27) = 0', f'close({fd}) = 0']
+
+        calls = [opened(root, directory, f'5<{root}>'),
+                 opened('/proc/self/fd/5/events', directory, f'6<{events}>'),
+                 opened('/proc/self/fd/6', listing, f'7<{events}>'),
+                 f'getdents64(7<{events}>, 0xf0 /* 3 entries */, 32768) = 80',
+                 *file(6, events, 'a.json'),
+                 f'getdents64(7<{events}>, 0xf0 /* 0 entries */, 32768) = 0',
+                 f'close(7<{events}>) = 0', f'close(6<{events}>) = 0',
+                 *file(5, root, 'hash'), f'close(5<{root}>) = 0']
+
+        def check(rows):
+            verify_recording_access(rows, root, ('a.json', 5), ('hash', 5))
+
+        check(calls)
+        for index in range(len(calls)):
+            with self.subTest(omitted=index), self.assertRaises(ValueError):
+                check(calls[:index] + calls[index + 1:])
+        extra = opened(root + '/unrelated', 'O_WRONLY|O_CREAT', f'8<{root}/unrelated>')
+        for bad in [calls + [f'unlink("{events}/a.json") = 0'], calls[:1] + [extra] + calls[1:],
+                    [v.replace('27) = 0', '0) = 0') for v in calls],
+                    [v.replace('O_RDONLY', 'O_RDWR') for v in calls],
+                    [v.replace('close(6<', 'close(7<') for v in calls]]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check(bad)
+
     def test_cancelled_folder_read_requires_the_same_live_reader(self):
         fd = '12</tmp/recording-a/events/valid.json>'
         trace = '\n'.join([
@@ -353,6 +392,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 15 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 16 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

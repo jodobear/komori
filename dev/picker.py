@@ -1295,6 +1295,15 @@ def folder_trial(keypress, tree, send, folders, pending, closed, close_times, gu
             contains=(second['id'], ALTERNATE_PIN, 'Optional       shell', tags_b['x']),
             absent=(first['id'][:12], FIRST_PIN, 'Since last verified artifact'))
 
+    # Pasting identical text is an edit. The previous candidate must not survive it.
+    press('focus')
+    wait_for(lambda: focused(tree(), *entry), 'address focus')
+    press('copy')
+    press('paste')
+    capture('identical paste', 'Unverified address', history=first_decision, focus=entry,
+            contains=(local,), absent=(*no_previous, second['id'][:12]), resolve=True)
+    send('pin', expect_disabled=True)
+
     # A local directory with malformed contents still commits. Only Resolve inspects it.
     empty = request('malformed recording')
     reply(empty, 0, [folders['empty'].as_uri()])
@@ -1698,6 +1707,7 @@ def clean_exit(lines, tid):
 
 def check_folder_trial(lines, pid, mode, fixtures):
     import re
+    from chooser import verify_recording_access
 
     def records(tag):
         prefix = tag.encode() + b' '
@@ -1719,7 +1729,7 @@ def check_folder_trial(lines, pid, mode, fixtures):
             'first pending', 'first committed', 'first resolve', 'pin A', 'pinned report',
             'cancel pending', 'blocked shortcuts', 'portal cancelled', 'invalid pending', 'invalid rejected',
             'nonlocal rejected', 'escape pending', 'escape cancelled', 'loss pending', 'portal lost',
-            'stale reply ignored', 'replacement committed', 'replacement resolve', 'B details',
+            'stale reply ignored', 'replacement committed', 'replacement resolve', 'B details', 'identical paste',
             'malformed committed', 'malformed resolve', 'closing pending',
         ]
         requests = ['first folder', 'portal cancel', 'invalid response', 'nonlocal response', 'escape',
@@ -1796,26 +1806,12 @@ def check_folder_trial(lines, pid, mode, fixtures):
         worker = calls[0][0]
         require(clean_exit(trace.splitlines(), worker) <= end, 'folder worker outlived app')
         syscalls = [call for _, call in calls]
-        root_opens = [call for call in syscalls if call.startswith('openat(') and call.endswith(f'<{root}>')]
-        require(len(root_opens) == 1 and 'O_DIRECTORY' in root_opens[0] and 'O_RDONLY' in root_opens[0],
-                ('wrong root directory open', index))
         if index == len(names):
-            require(all(call.startswith(('openat(', 'close(')) for call in syscalls)
-                    and sum(call.startswith('close(') for call in syscalls) == 1,
-                    'malformed recording opened content')
-            continue
-        require(any(call.startswith('getdents64(') and f'<{root}/events>' in call for call in syscalls),
-                'missing event enumeration')
-        for path, size in [(f'{root}/events/{names[index]}', (fixtures / names[index]).stat().st_size),
-                           (f'{root}/{sha}', len(html))]:
-            opens = [call for call in syscalls if call.startswith('openat(') and call.endswith(f'<{path}>')]
-            require(len(opens) == 1 and 'O_RDONLY' in opens[0], ('missing read-only fixture open', path))
-            fd = opens[0].rpartition(' = ')[2]
-            pattern = rf'read\({re.escape(fd)}, ""(?:\.\.\.)?, (\d+)\) = (\d+)'
-            loaded = [re.fullmatch(pattern, call) for call in syscalls if call.startswith(f'read({fd},')]
-            require(loaded and all(loaded) and sum(int(match[2]) for match in loaded) == size
-                    and int(loaded[-1][2]) == 0 and all(0 <= int(m[2]) <= int(m[1]) for m in loaded)
-                    and syscalls.count(f'close({fd}) = 0') == 1, ('incomplete fixture read', path))
+            verify_recording_access(syscalls, root)
+        else:
+            event = names[index]
+            verify_recording_access(syscalls, root, (event, (fixtures / event).stat().st_size),
+                                    (sha, len(html)))
 
 
 def check_held_folder_trace(trace, pid, samples, size):

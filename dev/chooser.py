@@ -189,6 +189,61 @@ def verify(lines, inspector, intervals, sizes, held=None):
     require(max(exits.values()) == exits[inspector], 'worker exited after inspector')
 
 
+def verify_recording_access(calls, root, manifest=None, artifact=None):
+    """Check one worker's directory and file descriptors in observed order."""
+    calls = iter(calls)
+    directory = 'O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY'
+    listing = 'O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY'
+    regular = 'O_RDONLY|O_NOCTTY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC'
+
+    def take(pattern):
+        call = next(calls, '')
+        match = re.fullmatch(pattern, call)
+        require(match, ('unexpected recording access', call, pattern))
+        return match
+
+    def opened(source, flags, path):
+        prefix = f'openat(AT_FDCWD</lab>, "{source}", {flags}) = '
+        return take(re.escape(prefix) + r'(\d+)<' + re.escape(path) + '>')[1]
+
+    def close(number, path):
+        take(re.escape(f'close({number}<{path}>) = 0'))
+
+    def file(parent, folder, fixture):
+        name, size = fixture
+        path = f'{folder}/{name}'
+        number = opened(f'/proc/self/fd/{parent}/{name}', regular, path)
+        fd = re.escape(f'{number}<{path}>')
+        total = 0
+        while True:
+            call = take(rf'(?:statx\({fd}, "", AT_STATX_SYNC_AS_STAT\|AT_EMPTY_PATH, STATX_ALL, .*\) = 0'
+                        rf'|read\({fd}, ""(?:\.\.\.)?, ([1-9]\d*)\) = (\d+))')
+            if call[1] is None:
+                continue
+            requested, received = map(int, call.groups())
+            require(received <= requested, 'read exceeded request')
+            if received == 0:
+                break
+            total += received
+        require(total == size, 'incomplete recording file')
+        close(number, path)
+
+    source = opened(root, directory, root)
+    if manifest is not None:
+        events = root + '/events'
+        entries = opened(f'/proc/self/fd/{source}/events', directory, events)
+        scan = opened(f'/proc/self/fd/{entries}', listing, events)
+        enumerate_dir = rf'getdents64\({re.escape(f"{scan}<{events}>")}, 0x[0-9a-f]+ /\* '
+        take(enumerate_dir + r'3 entries \*/, \d+\) = [1-9]\d*')
+        file(entries, events, manifest)
+        take(enumerate_dir + r'0 entries \*/, \d+\) = 0')
+        close(scan, events)
+        close(entries, events)
+        file(source, root, artifact)
+    close(source, root)
+    require(next(calls, None) is None, 'extra recording access')
+
+
 def check_cancel_trace(lines, inspector, sizes):
     order = []
     for line in lines:
