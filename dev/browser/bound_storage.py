@@ -30,7 +30,7 @@ def split(case, output, log):
             logs.append([])
         elif logs:
             logs[-1].append(line)
-        elif any(marker in line for marker in ("KSTORE", "KFRAME", "KSESSION")):
+        elif re.search(r"K[A-Z]{2,}", line):
             raise ValueError("observations before storage phase")
     expected = 2 if case == "author-first" else 1
     if (len(outputs) != expected or len(logs) != expected
@@ -123,6 +123,13 @@ def check(case, phase, nonce, record, lines, start):
         dispatched = sent[generation - 1] // 1000
         if not (previous_edge < begin <= end < advance <= dispatched):
             raise ValueError("storage observation outside supervisor interval")
+        if generation == count:
+            # The supervisor records Close at the last capture, then emits the
+            # edge in microseconds just before sending the retirement key.
+            close = record["timeline"]["close"]
+            prior_ns = start * 1000 if count == 1 else sent[-2]
+            if type(close) is not int or close <= prior_ns or close // 1000 > advance:
+                raise ValueError("Close outside final storage interval")
         previous_edge = dispatched
         stores = json.loads(result_match[7])
         try:

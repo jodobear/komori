@@ -10,7 +10,7 @@ from test_replacement import recovery_trace
 NONCE = "0123456789abcdef" * 2
 CASE = "author-replacement"
 RECORD = {"storage_pid": 2, "storage_shortcuts": [14_000, 24_000, 34_000, 80_000],
-          "timeline": {"shortcut": 80_000}}
+          "timeline": {"close": 41_500, "shortcut": 80_000}}
 DENIALS = [
     ["cookie", "denied-sync", "denied-sync", "denied-sync"],
     ["local", "denied-sync", "denied-sync", "denied-sync"],
@@ -96,6 +96,10 @@ class StorageReceipt(unittest.TestCase):
                       [14_000, 34_000, 24_000, 80_000], [14_000, 24_000, 34_000, 79_000]):
             with self.subTest(times=times), self.assertRaises(ValueError):
                 self.check(trace(), dict(RECORD, storage_shortcuts=times))
+        for close in (13_999, 33_999, 34_000, 43_000, 79_999):
+            with self.subTest(close=close), self.assertRaisesRegex(ValueError, "Close"):
+                self.check(trace(), dict(RECORD, timeline=dict(RECORD["timeline"], close=close)))
+        self.check(trace(), dict(RECORD, timeline=dict(RECORD["timeline"], close=42_999)))
         for store in (0, 1):
             for operation in (1, 2, 3):
                 rows = deepcopy(DENIALS)
@@ -145,6 +149,9 @@ class StorageReceipt(unittest.TestCase):
         outputs, logs, starts = bound_storage.split("author-first", output, log)
         self.assertEqual([len(lines) for lines in outputs], [2, 2])
         self.assertEqual(logs, [["first"], ["restart"]])
+        for early in ("KNAV srcdoc", "KFILES inspect [(1, 1)]", "KSTORE edge 1 1", "KPIN forged"):
+            with self.subTest(early=early), self.assertRaisesRegex(ValueError, "before storage phase"):
+                bound_storage.split("author-first", output, [early, *log])
         first = {"kwin": 3, "client": 5, "renderer": 6, "owner": {"pid": 4, "exited": 32_000},
                  "timeline": {"close": 20_000, "disconnect": 30_000}}
         restart = {"kwin": 3, "client": 9, "renderer": 10, "owner": {"pid": 8, "exited": 70_000},
