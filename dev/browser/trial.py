@@ -319,7 +319,12 @@ def launch(case, disable, saved=None, storage=False):
                 keep(f"phase-{phase}-{name}", content)
 
             record = verify_run(case, directory.name, body, keep_image, stdout, stderr)
-            rows, gaps = bound_storage.check(case, phase, nonce, record, stderr, starts[phase - 1])
+            try:
+                rows, gaps = bound_storage.check(case, phase, nonce, record, stderr, starts[phase - 1])
+            except bound_storage.UnprovenStore as error:
+                print(f"Bound storage rejected attempt {error.attempt} {json.dumps(error.outcomes)}",
+                      file=sys.stderr)
+                raise
             observations.append(rows)
             unproven.extend(gaps)
             records.append(record)
@@ -328,6 +333,8 @@ def launch(case, disable, saved=None, storage=False):
         for phase, results in enumerate(observations, 1):
             for generation, rows in enumerate(results, 1):
                 print(f"Bound storage phase {phase}, generation {generation} {json.dumps(rows)}")
+        for phase, generation, outcomes in bound_storage.summarize(nonce, observations):
+            print(f"Bound storage outcomes phase {phase}, generation {generation} {json.dumps(outcomes)}")
     elif case in binding.RECOVERIES:
         outputs, logs, starts = recovery.split(output, log)
         live = verify_run(case, directory.name, body, keep, outputs[0], logs[0])

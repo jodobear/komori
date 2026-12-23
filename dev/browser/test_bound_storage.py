@@ -37,6 +37,47 @@ def trace():
     return log
 
 
+def readbacks(phase, generation, *names):
+    rows = deepcopy(DENIALS)
+    for row in rows:
+        name = row[0]
+        if name in names:
+            row[1:] = ["empty" if name == "cookie" else "absent", "done",
+                       f"{NONCE}-{phase}-{generation}-{name}"]
+    return rows
+
+
+def first_phase(phase, start, rows):
+    pid = phase + 1
+    sample = start + 150_010
+    identity = f"{NONCE}-{phase}-1 {pid} 7 11 1"
+    log = [
+        "KFRAME window 7 10 1",
+        "KFRAME window 7 11 0",
+        "KFRAME gate 11 observed",
+        "KSESSION open 1",
+        "KSESSION expired",
+        "KDIAG title probe",
+        f"KSTORE begin {identity} {sample} about:srcdoc null",
+        f"KSTORE result {identity} {sample + 1} " + json.dumps(rows),
+        "KPAINT /tmp/demo-1.png Saved start_us=1 end_us=3",
+        "KFILES 1 []",
+        f"KSTORE edge 1 {sample + 2}",
+        "KSESSION key retire",
+        "KSESSION disconnect 1",
+        "KFRAME release 7 11 0",
+    ]
+    dead = (sample + 9) * 1000
+    shortcut = (sample + 3) * 1000
+    record = {
+        "storage_pid": pid, "storage_shortcuts": [shortcut],
+        "kwin": 3, "client": phase * 10, "renderer": phase * 10 + 1,
+        "owner": {"pid": phase * 10 + 2, "exited": dead},
+        "timeline": {"close": sample * 1000 + 1500, "shortcut": shortcut, "disconnect": dead - 1000},
+    }
+    return record, log
+
+
 class StorageReceipt(unittest.TestCase):
     def check(self, log, record=RECORD, nonce=NONCE):
         bound_storage.check(CASE, 1, nonce, record, log, 5)
@@ -218,9 +259,74 @@ class StorageReceipt(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid storage phase"):
             bound_storage.split("author-first", output, log[:2] + log[:2])
 
+    def test_receipt_outcomes_keep_unavailable_and_contradictory_strict(self):
+        rows = deepcopy(DENIALS)
+        rows[0][1:] = ["empty", "done", "empty"]
+        rows[2][1:] = ["unavailable"] * 3
+        rows[3][1:] = [f"{NONCE}-1-1-cache", "done", f"{NONCE}-1-2-cache"]
+        log = trace()
+        result = next(i for i, line in enumerate(log) if line.startswith(f"KSTORE result {NONCE}-1-2 "))
+        log[result] = log[result].split("[", 1)[0] + json.dumps(rows)
+        with self.assertRaisesRegex(bound_storage.UnprovenStore, "unproven idb storage isolation") as error:
+            self.check(log)
+        self.assertEqual(error.exception.attempt, f"{NONCE}-1-2")
+        self.assertEqual(error.exception.outcomes, {
+            "cookie": "inconclusive-silent-cookie", "local": "denied",
+            "idb": "unavailable", "cache": "invalid",
+        })
+        rows[2] = deepcopy(DENIALS[2])
+        log[result] = log[result].split("[", 1)[0] + json.dumps(rows)
+        with self.assertRaisesRegex(ValueError, "unproven cache storage isolation"):
+            self.check(log)
+
+    def test_replacement_absence_requires_adjacent_positive_in_same_store(self):
+        rows = [
+            readbacks(1, 1, "cookie", "idb"),
+            readbacks(1, 2, "local", "idb"),
+            readbacks(1, 3, "cookie", "local", "cache"),
+            readbacks(1, 4, "cookie", "idb", "cache"),
+        ]
+        rows[1][0][1:] = ["empty", "done", "empty"]
+        log = trace()
+        results = [i for i, line in enumerate(log) if line.startswith("KSTORE result ")]
+        for index, stores in zip(results, rows, strict=True):
+            log[index] = log[index].split("[", 1)[0] + json.dumps(stores)
+        samples, gaps = bound_storage.check(CASE, 1, NONCE, RECORD, log, 5)
+        self.assertEqual(gaps, [(1, 2)])
+        summary = list(bound_storage.summarize(NONCE, [samples]))
+        self.assertEqual([(phase, generation) for phase, generation, _ in summary],
+                         [(1, 1), (1, 2), (1, 3), (1, 4)])
+        self.assertEqual([tuple(name for name, store in outcomes.items() if store["previous_marker"] == "absent")
+                          for _, _, outcomes in summary], [(), ("idb",), ("local",), ("cookie", "cache")])
+        self.assertEqual(summary[1][2]["cookie"]["observation"], "inconclusive-silent-cookie")
+        self.assertEqual(summary[2][2]["cookie"]["observation"], "write-readback")
+
+    def test_same_home_restart_requires_prior_readback_and_new_attempt(self):
+        starts = [5, 200_000]
+        first, first_log = first_phase(1, starts[0], readbacks(1, 1, "cookie", "idb"))
+        restart, restart_log = first_phase(2, starts[1], readbacks(2, 1, "cookie", "local"))
+        records = [first, restart]
+        bound_storage.check_restart(records, starts)
+        samples = []
+        for phase, record, log, start in zip((1, 2), records, (first_log, restart_log), starts, strict=True):
+            observed, gaps = bound_storage.check("author-first", phase, NONCE, record, log, start)
+            self.assertEqual(gaps, [])
+            samples.append(observed)
+        summary = list(bound_storage.summarize(NONCE, samples))
+        self.assertEqual([(phase, generation) for phase, generation, _ in summary], [(1, 1), (2, 1)])
+        self.assertEqual(summary[1][2], {
+            "cookie": {"observation": "write-readback", "previous_marker": "absent"},
+            "local": {"observation": "write-readback", "previous_marker": "unproven"},
+            "idb": {"observation": "denied", "previous_marker": "unproven"},
+            "cache": {"observation": "denied", "previous_marker": "unproven"},
+        })
+        stale = [line.replace(f"{NONCE}-2-1-cookie", f"{NONCE}-1-1-cookie") for line in restart_log]
+        with self.assertRaisesRegex(ValueError, "unproven cookie storage isolation"):
+            bound_storage.check("author-first", 2, NONCE, restart, stale, starts[1])
+
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 8 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 11 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete bound storage controls")
     print("Bound storage receipt controls passed")
