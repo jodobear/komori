@@ -17,7 +17,8 @@ cargo +1.100.1 clippy --all-targets --locked --offline -- -D warnings
 Press Ctrl+N or choose **New window** beside **Recording…**. The new window
 starts with a blank address. Each window keeps its own folder, pin, report
 and recent decisions. The number in the title distinguishes windows even
-when they show the same signed event. Numbers last for one session.
+when they show the same signed event. File and folder prompts carry the
+same window number. Numbers last for one session.
 
 Ctrl+W and the window close button close only that window. Closing the
 active window asks the desktop to focus the next numbered window or,

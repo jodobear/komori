@@ -86,6 +86,12 @@ pub(crate) fn run(start: Start) -> ExitCode {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct InstanceId(u64);
 
+impl InstanceId {
+    fn title(self) -> String {
+        format!("Komori #{}", self.0)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Session {
     last_id: Cell<u64>,
@@ -97,6 +103,20 @@ pub(super) struct Session {
 impl Session {
     pub(super) fn is_live(&self, id: InstanceId) -> bool {
         !self.stopping.get() && self.live.borrow().contains_key(&id)
+    }
+
+    // Relm4 shutdown is queued. Recheck ownership even between the two file prompts.
+    pub(super) fn chooser_owner(
+        self: &Rc<Self>,
+        id: InstanceId,
+    ) -> impl Fn() -> Option<String> + use<> {
+        let owner = Rc::downgrade(self);
+        move || {
+            owner
+                .upgrade()
+                .filter(|owner| owner.is_live(id))
+                .map(|_| id.title())
+        }
     }
 
     pub(super) fn open(self: &Rc<Self>, app: &gtk::Application, start: Start) {
@@ -117,7 +137,7 @@ impl Session {
             })
             .detach();
         let root = controller.widget().clone();
-        let title = format!("Komori #{next_id}");
+        let title = id.title();
         root.set_title(Some(&title));
         root.update_property(&[gtk::accessible::Property::Label(&title)]);
         root.connect_close_request({

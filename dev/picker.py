@@ -332,9 +332,9 @@ def report_bounds(stage, nodes, expected, *, prefix=False):
 
 def check_prompt(stage, title):
     expected = {
-        'choose manifest': 'Choose the signed manifest (1 of 2)',
-        'pending HTML': 'Choose the napplet HTML (2 of 2)',
-        'pending quit': 'Choose the signed manifest (1 of 2)',
+        'choose manifest': 'Choose the signed manifest (1 of 2) · Komori #1',
+        'pending HTML': 'Choose the napplet HTML (2 of 2) · Komori #1',
+        'pending quit': 'Choose the signed manifest (1 of 2) · Komori #1',
     }
     if stage in expected:
         require(title == expected[stage], (stage, title))
@@ -1259,7 +1259,7 @@ def folder_trial(keypress, tree, send, folders, pending, closed, close_times, gu
         wait_for(lambda: pending, f'missing recording chooser request {stage}')
         require(len(pending) == 1, 'concurrent chooser requests')
         sender, title, options, path = pending.pop()
-        require(pid_for(sender) == pid and title == 'Choose a recording folder', (stage, 'wrong chooser'))
+        require(pid_for(sender) == pid and title == 'Choose a recording folder · Komori #1', (stage, 'wrong chooser'))
         for name, wanted in [('directory', True), ('multiple', False), ('modal', True)]:
             require(type(options.get(name)) is dbus.Boolean and bool(options[name]) == wanted,
                     (stage, 'wrong chooser option', name, options))

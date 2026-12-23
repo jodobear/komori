@@ -892,8 +892,9 @@ impl Component for Window {
                     widgets.keys_button.popdown();
                     entry.set_text("");
                     let input = sender.input_sender().clone();
+                    let window = owner.chooser_owner(self.id);
                     gtk::glib::spawn_future_local(async move {
-                        let result = choose::open(&request).await;
+                        let result = choose::open(&request, window).await;
                         let _ = input.send(Action::Chosen(request, result));
                     });
                 }
@@ -907,8 +908,9 @@ impl Component for Window {
                 if let Some(request) = inspection.choose_recording() {
                     widgets.keys_button.popdown();
                     let input = sender.input_sender().clone();
+                    let window = owner.chooser_owner(self.id);
                     gtk::glib::spawn_future_local(async move {
-                        let result = choose::recording(&request).await;
+                        let result = choose::recording(&request, window).await;
                         let _ = input.send(Action::RecordingChosen(request, result));
                     });
                 }
