@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from binding import NO_PREVIEW
+from binding import INTERRUPTED, NO_PREVIEW, SHUTDOWNS
 
 
 def build():
@@ -42,7 +42,10 @@ def check(case, record):
     if before_preview:
         if not 0 < times["close"] < stop or owner["exited"] > times["close"] + 5_000_000_000:
             raise ValueError("owner exceeded Close budget")
-    elif case.startswith("author-") and case not in ("author-death", "author-suspend"):
+    elif case in SHUTDOWNS:
+        if not 0 < times["armed"] < stop or owner["exited"] > times["armed"] + 5_000_000_000:
+            raise ValueError("owner exceeded armed deadline")
+    elif case.startswith("author-") and case not in INTERRUPTED:
         close = times["close"]
         if not (type(close) is int and 0 < close < times["pending"]
                 and max(owner["exited"], times["disconnect"]) <= close + 5_000_000_000):

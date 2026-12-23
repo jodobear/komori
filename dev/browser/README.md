@@ -416,7 +416,7 @@ replacement trial has one live session at a time.
 
 Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
 toolchains and private setup. Start with a rejected reload and recovery in
-one window. The second command runs and replays all seventeen cases.
+one window. The second command runs and replays all 23 cases.
 
 ```sh
 python3 -B dev/browser/trial.py author-retry --replay
@@ -438,6 +438,7 @@ read observer leaves the installation gate and frame counts intact.
 | author-replacement | Inspect B during A's pending prompt, refuse Replace and two Retry actions, reopen A, then reload twice and close generation 4. |
 | author-replacement-close | Refuse the same replacement and retries, then close the blank preview. |
 | author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
+| author-quit, author-close, author-interrupt | Open a signed recording, Preview, then send Ctrl+Q, KWin close-request or SIGINT twice with work pending. Append `-once` for one request. Check prompt revocation, port and wrapper release, peer EOF and helper exit. |
 | author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |
 | author-ready | One module read in each of two fresh windows. Reject a held completion after reload. Deliver a fresh local completion once across two attempts. Close the second port and remove the frame. |
 | author-inert | Keep the same script text, heading, binding and reload. Set the script type to plain text. Require zero module reads. |
@@ -618,6 +619,35 @@ Each client acknowledges two quit requests. The first
 starts while an HTTP request is pending. Require disconnect, helper reaping and
 no surviving children. This tests the lab network session configuration.
 It excludes other stores, real user profiles and arbitrary napplet documents.
+
+## Stop a live workspace preview
+
+```sh
+python3 -B dev/browser/trial.py author-shutdown --replay
+python3 -B dev/browser/trial.py author-quit --verify DIRECTORY
+python3 -B dev/browser/test_shutdown.py
+```
+
+Use the original receipt directory for its specific case. The supervisor
+checks the signed fixture's live native prompt after capturing the preview
+and receiving the held loopback request. The group runs each stop action
+once in a fresh process and twice in another. Repeated stops wait for
+the first GTK acknowledgement before sending the second request.
+Quit uses the GTK app shortcut. Close uses the sole active window
+in the private compositor. Interrupt uses a pidfd tied to the verified demo
+process and its owner.
+
+On the first action, GTK stops admission and rejects the held decision as
+revoked. The parent closes its port, removes the frame and discards the
+held local completion. Replay matches both wrapper releases to their
+frame IDs. The Rust owner keeps its first five-second deadline through
+both actions and helper reaping. The loopback peer must see EOF before
+the owner exits. The offline controls reject altered receipts without
+opening a display.
+
+These six trials cover responsive renderer shutdown. The death and suspend
+trials exercise interruption and sibling progress separately. No SDK
+operation is approved or dispatched.
 
 ## Whole-process limits
 

@@ -47,7 +47,7 @@ def capture_count(case):
     if case in binding.REPLACEMENTS:
         return len(replacement.stages(case))
     if case in binding.WORKSPACE:
-        return {"author-idle": 1, "author-inspect": 2, "author-first": 3}.get(case, 9)
+        return 3 if case in binding.FIRST else {"author-idle": 1, "author-inspect": 2}.get(case, 9)
     return 3 if case in binding.RETRIES else 2
 
 
@@ -58,7 +58,8 @@ def resources(record, process="client", field="gtk_samples"):
         if record["case"] in binding.REPLACEMENTS:
             count -= 2
         else:
-            count = 0 if record["case"] in binding.NO_PREVIEW else 1 if record["case"] == "author-first" else 3
+            case = record["case"]
+            count = 0 if case in binding.NO_PREVIEW else 1 if case in binding.FIRST else 3
     if not isinstance(samples, list) or len(samples) != count:
         raise ValueError("wrong number of process samples")
     for row in samples:
@@ -105,7 +106,7 @@ def verify(keep, case, output, log):
         before = [("idle", []), ("inspect", [])]
         if case in binding.NO_PREVIEW:
             expected_frames = before[:capture_count(case)]
-        elif case == "author-first":
+        elif case in binding.FIRST:
             expected_frames = before + [(1, first)]
         else:
             expected_frames[:0] = [(name, []) for name in
@@ -197,10 +198,10 @@ def check_workspace_labels(text, case, stage):
         "idle": ["No host events"],
         "miss": prefix[:1],
         "unqualified": prefix[:3],
-        "inspect": [selected, inspected] if case in ("author-inspect", "author-first") else prefix,
+        "inspect": [selected, inspected] if case in ("author-inspect", *binding.FIRST) else prefix,
         "swapped": prefix + [preview_refused],
         "blocked": prefix + [preview_refused, selected, preview_refused],
-        1: [inspected if case == "author-first" else preview_refused,
+        1: [inspected if case in binding.FIRST else preview_refused,
             selected, "Preview admitted", first_open, pending, expired, pending, nav],
     }
     if case == "author-selection":
@@ -312,9 +313,11 @@ def check_keyboard(log, case="author-workspace"):
         steps = [("idle", "retire", 16, [], ["KSESSION empty"])]
     elif case == "author-inspect":
         steps = [opening, ("inspect", "retire", 16, [3, 1, 2], ["KSESSION empty"])]
-    elif case == "author-first":
+    elif case in binding.FIRST:
         steps = [opening, ("inspect", "preview", 28, [3, 1, 2], preview),
                  ("1", "retire", 16, [1, 2], ["KSESSION disconnect 1"])]
+        if case in binding.SHUTDOWNS:
+            steps[-1] = ("1", None, None, [1, 2], [])
     expected, edges = [], []
     alternate_order = {}
     effects = {effect for _, _, _, _, effects in steps for effect in effects}
@@ -329,8 +332,14 @@ def check_keyboard(log, case="author-workspace"):
             other = [4 if i == 1 else 1 if i == 4 else i for i in files]
             reversed_reads = [(i, mask) for i in other for mask in (1, 16)]
             alternate_order[f"KFILES {stage} {reversed_reads}"] = row
-        expected.extend([row, f"KSESSION key {action}", key, *events])
-        edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
+        expected.append(row)
+        if action is not None:
+            expected.extend([f"KSESSION key {action}", key, *events])
+            edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
+    if case in ("author-quit", "author-quit-once"):
+        count = 1 if case in binding.SINGLE else 2
+        expected.extend([16] * count)
+        edges.extend([(29, 1), (16, 1), (16, 0), (29, 0)] * count)
     actual, events = [], []
     for line in log.splitlines():
         if any(marker in line for marker in ("KFILES", "KBLANK", "KSELECT", "KBUILD", "KSESSION key")) or line in effects:

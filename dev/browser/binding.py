@@ -71,10 +71,14 @@ _REFUSALS = {
 INTERRUPTED = ("author-death", "author-suspend")
 FULL_WORKSPACE = ("author-workspace", "author-selection")
 REPLACEMENTS = ("author-replacement", "author-replacement-close")
+REPEATED = ("author-quit", "author-close", "author-interrupt")
+SINGLE = tuple(case + "-once" for case in REPEATED)
+SHUTDOWNS = (*REPEATED, *SINGLE)
 RETRIES = ("author-retry", *FULL_WORKSPACE)
 NO_PREVIEW = ("author-idle", "author-inspect")
-WORKSPACE = (*NO_PREVIEW, "author-first", *FULL_WORKSPACE, *REPLACEMENTS)
-PARSER = ("author-parser", *RETRIES, *INTERRUPTED, *NO_PREVIEW, "author-first", *REPLACEMENTS)
+FIRST = ("author-first", *SHUTDOWNS)
+WORKSPACE = (*NO_PREVIEW, *FIRST, *FULL_WORKSPACE, *REPLACEMENTS)
+PARSER = ("author-parser", *RETRIES, *INTERRUPTED, *NO_PREVIEW, *FIRST, *REPLACEMENTS)
 AUTHOR = (*PARSER, "author-ready", "author-inert", *_REFUSALS)
 CASES = BINDING + AUTHOR
 _MODULE = "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034"
@@ -99,7 +103,7 @@ for case in AUTHOR:
     end = ["closed"] if case in _REFUSALS else _FINISH
     if case in NO_PREVIEW:
         _TRIALS[case] = []
-    elif case == "author-first":
+    elif case in FIRST:
         _TRIALS[case] = _BOUND + ["observed-1"] + _RETIRE + ["late-discard"]
     elif case in REPLACEMENTS:
         _TRIALS[case] = (["invalidate-4", "close-4", "remove-4"]
@@ -157,6 +161,7 @@ def sibling(case, lines):
         "KSIBLING launch", "KFRAME init", "KNAV sibling", windows[3], *document(frame),
         "KSIBLING bound", "KFAULT terminate" if death else "KFAULT frozen",
         "KSESSION pending at stop", "KSESSION disconnect 2",
+        "KSIBLING original stale rejected",
         "KSIBLING release death" if death else "KSIBLING release quit",
         "KSIBLING refused", "KSIBLING resolved",
     ]
@@ -170,6 +175,7 @@ def sibling(case, lines):
     expected += [
         "KSIBLING pending at stop",
         "KSIBLING replacement disconnect" if death else "KSIBLING disconnect",
+        "KSIBLING final stale rejected",
         "KSESSION empty", f"KFRAME release {page} {frame} 0", closed,
     ]
     if overlap != expected:
@@ -236,11 +242,15 @@ def sessions(case, lines):
     if case in NO_PREVIEW:
         expected = inspect.copy() if case == "author-inspect" else []
         expected += ["KSESSION key retire", "KSESSION empty", "KSESSION stopped"]
-    elif case == "author-first":
+    elif case in FIRST:
         expected = inspect + ["KSESSION key preview", "KSESSION admitted 1", "KNAV start"] + launch
-        expected += ["KSESSION open 1", "KSESSION expired", "KNAV refused", "KSESSION key retire",
-                     "KSESSION disconnect 1", "KSESSION empty", "release",
-                     "KSESSION release confirmed", "KSESSION stopped"]
+        expected += ["KSESSION open 1", "KSESSION expired", "KNAV refused"]
+        if case == "author-first":
+            expected.append("KSESSION key retire")
+        expected += ["KSESSION disconnect 1", "KSESSION empty", "release"]
+        if case == "author-first":
+            expected.append("KSESSION release confirmed")
+        expected.append("KSESSION stopped")
     elif case in FULL_WORKSPACE:
         expected = ["KSESSION key open", "KSESSION address refused",
                     "KSESSION key open", "KSESSION unqualified"] + inspect + [
@@ -256,7 +266,7 @@ def sessions(case, lines):
         start = expected.index("KNAV start")
         expected[start:start + 1] = ["init", "KNAV start", "main"]
         # Match each admitted build after the native gate, before host.open.
-        for generation in (1,) if case == "author-first" else (1, 2):
+        for generation in (1,) if case in FIRST else (1, 2):
             opened = expected.index(f"KSESSION open {generation}")
             expected.insert(opened, f"KBUILD bind-{generation} {PREPARED_BUILD}")
     if trace != expected:
@@ -267,7 +277,7 @@ def timing(case, lines):
     if not all(isinstance(line, str) for line in lines):
         raise ValueError("invalid timing event")
     ids = [line.split()[3] for line in lines if line.startswith("KFRAME window ")][1:]
-    count = 0 if case in NO_PREVIEW else 1 if case in ("author-first", "author-replacement-close") else (
+    count = 0 if case in NO_PREVIEW else 1 if case in (*FIRST, "author-replacement-close") else (
         4 if case == "author-replacement" else 2
     )
     if len(ids) != count:
@@ -329,7 +339,7 @@ def _native(case, lines):
         count = 5
     elif nested or case in ("bind-sibling", "bind-progress"):
         count = 4
-    elif case in ("author-first", "author-replacement-close"):
+    elif case in (*FIRST, "author-replacement-close"):
         count = 2
     elif case == "author-replacement":
         count = 5
