@@ -1129,7 +1129,9 @@ impl Demo {
     }
 
     fn finish_shutdown(&mut self) {
-        if matches!(self.shutdown, Some((_, 2)))
+        let ready = matches!(self.shutdown, Some((_, 2)))
+            || (self.shutdown.is_some() && Path::new("/lab/stop-once").is_file());
+        if ready
             && matches!(
                 self.retirement,
                 Some(WorkspaceRetirement::Frame {

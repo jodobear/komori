@@ -187,6 +187,9 @@ def launch(case, disable, saved=None, storage=False):
     if case in binding.REPLACEMENTS:
         keep("replacement", b"recording replacement")
         files.extend([directory / "replacement", HERE / "test_replacement.py"])
+    if case in binding.SINGLE:
+        keep("stop-once", b"single stop")
+        files.append(directory / "stop-once")
     if storage:
         nonce_path = directory / "storage-nonce"
         nonce = nonce_path.read_text() if saved else secrets.token_hex(16)
@@ -405,10 +408,14 @@ def check(case, record):
     if record["hits"] != hits:
         raise ValueError("unexpected network or cookie observations")
     action = case.removeprefix("author-").removeprefix("bind-") if bound else case
+    if case in binding.SINGLE:
+        action = action.removesuffix("-once")
     samples = {"death": 3, "suspend": 5, "overdue": 6}.get(action, 4)
     if case == "bind-demo" or case in binding.AUTHOR:
         demo.resources(record)
         samples += demo.capture_count(case)
+        if case in binding.SINGLE:
+            samples -= 1  # Only one active-window check at shutdown.
         if case in binding.WORKSPACE:
             samples += demo.capture_count(case)  # check focus again immediately before input
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
@@ -417,7 +424,7 @@ def check(case, record):
         action if action in ("close", "interrupt", "death") else "quit"
     ):
         raise ValueError("wrong trial")
-    if record["stops"] != ["stop " + record["action"]] * (1 if action == "death" else 2):
+    if record["stops"] != ["stop " + record["action"]] * (1 if action == "death" or case in binding.SINGLE else 2):
         raise ValueError("wrong stops")
     timeline = record["timeline"]
     fields = {"stop"} if before_preview else {"pending", "stop", "disconnect"}
@@ -429,6 +436,8 @@ def check(case, record):
             raise ValueError("unexpected TCP contact or missing positive control")
         if case in binding.SHUTDOWNS:
             fields.update(shutdown.TIMES)
+            if case in binding.REPEATED:
+                fields.update(shutdown.REPEAT_TIMES)
         elif case not in binding.INTERRUPTED:
             fields.add("close")
         if case in binding.WORKSPACE and case not in binding.SHUTDOWNS:

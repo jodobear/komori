@@ -336,9 +336,10 @@ def check_keyboard(log, case="author-workspace"):
         if action is not None:
             expected.extend([f"KSESSION key {action}", key, *events])
             edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
-    if case == "author-quit":
-        expected.extend([16, 16])
-        edges.extend([(29, 1), (16, 1), (16, 0), (29, 0)] * 2)
+    if case in ("author-quit", "author-quit-once"):
+        count = 1 if case in binding.SINGLE else 2
+        expected.extend([16] * count)
+        edges.extend([(29, 1), (16, 1), (16, 0), (29, 0)] * count)
     actual, events = [], []
     for line in log.splitlines():
         if any(marker in line for marker in ("KFILES", "KBLANK", "KSELECT", "KBUILD", "KSESSION key")) or line in effects:

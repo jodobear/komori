@@ -34,7 +34,8 @@ def receipt(action):
         "KSTOP owner repeat 11 30 4999999970 40", f"KSTOP intent {action} 2 12 11 50",
         f"KSTOP dispatched {action} 2 55",
         f"KSTOP ack {action} 2", f"KSTOP seen {action} 2 60",
-        "KSTOP retired 70", "KSTOP peer-disconnect 80", "KSTOP owner-exit 11 90 0",
+        "KFRAME release 7 11 0", "KSESSION stopped", "KSTOP retired 70",
+        "KSTOP peer-disconnect 80", "KFRAME release 7 10 1", "KSTOP owner-exit 11 90 0",
         "KSTOP owner-reaped [[15, 0], [17, 0]]",
     ]
     event = {"close": "xdg_toplevel#40.close()", "quit": "wl_keyboard#18.key(9, 0, 16, 1)"}
@@ -45,6 +46,24 @@ def receipt(action):
 
 
 class ShutdownTest(unittest.TestCase):
+    def test_one_request_is_sufficient_only_in_the_single_stop_trials(self):
+        for action in ("close", "quit", "interrupt"):
+            record, log = receipt(action)
+            case = record["case"] + "-once"
+            record["case"] = case
+            record["shutdown_targets"].pop()
+            record["stops"].pop()
+            record["focus"].pop()
+            for key in shutdown.REPEAT_TIMES:
+                del record["timeline"][key]
+            del log[log.index("KSTOP owner repeat 11 30 4999999970 40"):log.index("KFRAME release 7 11 0")]
+            trial.check(case, record)
+            shutdown.check(case, record, log)
+            with self.assertRaises(ValueError):
+                shutdown.check(case.removesuffix("-once"), record, log)
+            with self.assertRaises(ValueError):
+                shutdown.check(case, record, log + [f"KSTOP ack {action} 2"])
+
     def test_each_intent_needs_native_ack_and_paired_witnesses(self):
         for action in ("close", "quit", "interrupt"):
             record, log = receipt(action)
@@ -80,6 +99,24 @@ class ShutdownTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.check(case, forced)
 
+    def test_release_and_repeat_match_the_observed_shutdown_interval(self):
+        record, log = receipt("interrupt")
+        case = record["case"]
+        for row, after in (("KFRAME release 7 11 0", "KSTOP retired 70"),
+                           ("KFRAME release 7 10 1", "KSTOP owner-exit 11 90 0")):
+            wrong = log.copy()
+            wrong.remove(row)
+            wrong.insert(wrong.index(after) + 1, row)
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                shutdown.check(case, record, wrong)
+        bad_clock = [line.replace("30 4999999970", "31 4999999969") for line in log]
+        with self.assertRaises(ValueError):
+            shutdown.check(case, record, bad_clock)
+        late = dict(record, owner=dict(record["owner"], exited=5_000_000_011))
+        late_log = [line.replace("11 90 0", "11 5000000011 0") for line in log]
+        with self.assertRaises(ValueError):
+            shutdown.check(case, late, late_log)
+
     def test_ack_without_request_or_dispatch_and_late_delivery(self):
         record, log = receipt("close")
         case = record["case"]
@@ -109,6 +146,6 @@ class ShutdownTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 3 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete shutdown controls")
     print("Shutdown controls passed")

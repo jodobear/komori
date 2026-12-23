@@ -150,13 +150,14 @@ fn main() -> io::Result<()> {
         writeln!(input, "quit")?;
     }
 
+    let repeated = pending_shutdown && !std::path::Path::new("/lab/stop-once").is_file();
     let finish = move || {
-        if (quit || pending_shutdown) && command()? != "again\n" {
+        if (quit || repeated) && command()? != "again\n" {
             return Err(io::Error::other("expected again"));
         }
         if quit {
             writeln!(input, "quit")?;
-        } else if pending_shutdown {
+        } else if repeated {
             let now = Instant::now();
             println!(
                 "repeat {owner_pid} {} {}",

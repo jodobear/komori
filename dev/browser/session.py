@@ -20,7 +20,7 @@ from pathlib import Path
 import sys
 
 case = os.environ["CASE"]
-pending_shutdown = case in ("author-quit", "author-close", "author-interrupt")
+pending_shutdown = case.removesuffix("-once") in ("author-quit", "author-close", "author-interrupt")
 storage = Path("/lab/storage-nonce").is_file()
 if storage and "KOMORI_STORAGE_PHASE" not in os.environ:
     # Restart inside the same private home, namespace, origin and compositor.
@@ -63,9 +63,11 @@ blank = ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")
 workspace = case in sequences
 before_preview = case in ("author-idle", "author-inspect")
 client_case = "author-workspace" if workspace and not replacement and not pending_shutdown else case
+if pending_shutdown:
+    client_case = case.removesuffix("-once")
 paired = case in ("author-death", "author-suspend")
 bound = Path("bind.html").is_file()
-mode = case.removeprefix("author-").removeprefix("bind-") if bound else case
+mode = case.removeprefix("author-").removeprefix("bind-").removesuffix("-once") if bound else case
 if Path("plans.json").is_file():
     host = "bind.html" if bound else "guarded.html"
     page = Path("shell.html" if case == "guard-shell" else host).read_text().replace(
@@ -194,7 +196,8 @@ def shutdown_pending(client, owner_pid, client_fd):
     shutdown_log("owner", armed, timeline["armed"])
 
     reports, stops, retirement = [], [], {}
-    for attempt in (1, 2):
+    attempts = (1,) if case.endswith("-once") else (1, 2)
+    for attempt in attempts:
         if attempt == 2:
             write("again")
             # Repeat and WebKit disposal reports can arrive in either order.

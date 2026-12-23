@@ -150,7 +150,8 @@ class BindingTest(unittest.TestCase):
         }
         self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-selection", "author-death", "author-suspend",
                           "author-idle", "author-inspect", "author-first", "author-quit",
-                          "author-close", "author-interrupt", "author-replacement",
+                          "author-close", "author-interrupt", "author-quit-once",
+                          "author-close-once", "author-interrupt-once", "author-replacement",
                           "author-replacement-close", *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")

@@ -438,7 +438,7 @@ read observer leaves the installation gate and frame counts intact.
 | author-replacement | Inspect B during A's pending prompt, refuse Replace and two Retry actions, reopen A, then reload twice and close generation 4. |
 | author-replacement-close | Refuse the same replacement and retries, then close the blank preview. |
 | author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
-| author-quit, author-close, author-interrupt | Open a signed recording, Preview, then send Ctrl+Q, KWin close-request or SIGINT twice with work pending. Check prompt revocation, port and wrapper release, peer EOF and helper exit. |
+| author-quit, author-close, author-interrupt | Open a signed recording, Preview, then send Ctrl+Q, KWin close-request or SIGINT twice with work pending. Append `-once` for one request. Check prompt revocation, port and wrapper release, peer EOF and helper exit. |
 | author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |
 | author-ready | One module read in each of two fresh windows. Reject a held completion after reload. Deliver a fresh local completion once across two attempts. Close the second port and remove the frame. |
 | author-inert | Keep the same script text, heading, binding and reload. Set the script type to plain text. Require zero module reads. |
@@ -630,9 +630,10 @@ python3 -B dev/browser/test_shutdown.py
 
 Use the original receipt directory for its specific case. The supervisor
 checks the signed fixture's live native prompt after capturing the preview
-and receiving the held loopback request. Each case sends the same stop
-action twice and waits for the first GTK acknowledgement before sending the
-second. Quit uses the GTK app shortcut. Close uses the sole active window
+and receiving the held loopback request. The group runs each stop action
+once in a fresh process and twice in another. Repeated stops wait for
+the first GTK acknowledgement before sending the second request.
+Quit uses the GTK app shortcut. Close uses the sole active window
 in the private compositor. Interrupt uses a pidfd tied to the verified demo
 process and its owner.
 
