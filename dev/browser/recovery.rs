@@ -55,8 +55,7 @@ pub(super) struct Flow {
     view: u8,
     first_reason: Option<Reason>,
     armed: Option<Instant>,
-    held_completion: Option<u8>,
-    delivered: bool,
+    held_report: Option<Action>,
     navigation_denied: bool,
     opening_report: Option<String>,
     details: gtk::Expander,
@@ -88,8 +87,7 @@ impl Flow {
             view: 1,
             first_reason: None,
             armed: None,
-            held_completion: None,
-            delivered: false,
+            held_report: None,
             navigation_denied: false,
             opening_report: None,
             details,
@@ -238,28 +236,16 @@ impl Flow {
             .expect("live prompt");
         if self.view == 1 {
             assert_eq!(report, FIRST);
-            self.held_completion = Some(self.view);
+            // Hold a duplicate of this actual report across view replacement.
+            self.held_report = Some(Action::ReplacementReport(report.clone()).from_view(self.view));
         } else {
             assert_eq!(report, FRESH);
-            let old = self.held_completion.take().unwrap();
-            self.complete(old);
-            self.complete(self.view);
-            self.complete(self.view);
+            assert!(self.held_report.is_none());
         }
         self.phase = Phase::Live;
         demo.view.as_ref().unwrap().widget().set_focusable(true);
         demo.close.set_sensitive(true);
         self.capture(demo, &format!("demo-{}", self.view), true, &report);
-    }
-
-    fn complete(&mut self, generation: u8) {
-        if generation != self.view {
-            observe!("KRECOVER stale completion {generation}");
-        } else if std::mem::replace(&mut self.delivered, true) {
-            observe!("KRECOVER duplicate completion {generation}");
-        } else {
-            observe!("KRECOVER delivered {generation}");
-        }
     }
 
     fn progress(&mut self, demo: &mut Demo) {
@@ -301,7 +287,11 @@ impl Flow {
                 Action::Bound(1) => {
                     assert!(matches!(self.phase, Phase::Opening));
                     observe!("KRECOVER bound view {id} local 1");
-                    return Some(Action::Bound(id));
+                    demo.dispatch(Action::Bound(id), sender.clone());
+                    if id == 2 {
+                        let stale = self.held_report.take().expect("first view report");
+                        assert!(self.dispatch(demo, stale, sender).is_none());
+                    }
                 }
                 Action::NavigationBlocked => {
                     assert!(matches!(self.phase, Phase::Opening));
@@ -347,7 +337,7 @@ impl Flow {
                     .host
                     .inspect(session.held.as_ref().unwrap())
                     .expect("live at interruption");
-                assert_eq!(self.held_completion, Some(1));
+                assert!(self.held_report.is_some());
                 assert!(self.armed.replace(Instant::now()).is_none());
                 if env::var("CASE").as_deref() == Ok("author-recover-delay") {
                     glib::timeout_add_local_once(DELAY, move || {

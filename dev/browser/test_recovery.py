@@ -19,6 +19,10 @@ class PreviewRecoveryControls(unittest.TestCase):
 
     def test_death_needs_pending_signal_exit_and_peer_clearance(self):
         recovery.check_times("author-recover-death", self.record)
+        recovery.check_durations(self.record, 6, None)
+        for elapsed in (1, 11):
+            with self.assertRaises(ValueError):
+                recovery.check_durations(self.record, elapsed, None)
         for key, wrong in (("pending", 47), ("signal", 45), ("exited", 52), ("disconnect", 51),
                            ("cleared", 51)):
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -45,6 +49,10 @@ class PreviewRecoveryControls(unittest.TestCase):
         )
         self.record["timeline"]["pending"] = t + 50
         recovery.check_times("author-recover-delay", self.record)
+        recovery.check_durations(self.record, t + 6, t)
+        for elapsed, timer in ((1, t), (t + 4, t), (t + 11, t), (t + 6, t - 1), (t + 6, t + 1)):
+            with self.assertRaises(ValueError):
+                recovery.check_durations(self.record, elapsed, timer)
         for key, wrong in (("frozen", 41), ("revoked", 39+t), ("resumed", 39+t),
                            ("disconnect", 39+t), ("cleared", 40+recovery.BUDGET)):
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -75,6 +83,20 @@ class PreviewRecoveryControls(unittest.TestCase):
             with self.assertRaises(ValueError):
                 recovery.check_window(dict(self.record, window_ids=[identity, wrong]), log)
 
+    def test_navigation_precedes_binding_and_retirement_precedes_release(self):
+        windows = ["KFRAME window 7 10 1", "KFRAME window 7 11 0"]
+        release = "KFRAME release 7 11 0"
+        for view, retired in [(1, "KRECOVER revoked 1 deadline"), (2, "KSESSION empty")]:
+            rows = [f"KSESSION admitted {view}", "KFRAME init", "KNAV start", windows[0],
+                    "KNAV srcdoc", windows[1], "KFRAME gate 11 observed", f"KRECOVER bound view {view} local 1",
+                    retired, release, f"KRECOVER wrapper {view} 1"]
+            recovery.check_frame_order(rows, view, windows, release)
+            for index in (*range(7), 8, 9):
+                changed = rows.copy()
+                changed.insert(index + 1, changed.pop(index))
+                with self.subTest(view=view, index=index), self.assertRaises(ValueError):
+                    recovery.check_frame_order(changed, view, windows, release)
+
     def test_blank_refusal_keeps_native_reason_and_expanded_history(self):
         body = ("Retry refused Preview deadline expired HTML differs from the signed hash "
                 "No bound document No grant Ctrl+R verifies the pinned event and signed HTML again.")
@@ -91,6 +113,6 @@ class PreviewRecoveryControls(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 7 or result.skipped or result.expectedFailures:
         raise SystemExit(1)
     print("Recovery controls passed")

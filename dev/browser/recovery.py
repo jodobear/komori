@@ -169,13 +169,27 @@ def files(stage, *paths):
     return f"KFILES {stage} {reads}"
 
 
+def check_frame_order(section, view, windows, child_release):
+    index = section.index
+    child = windows[1].split()[3]
+    if not (index(f"KSESSION admitted {view}") < index("KFRAME init")
+            < index("KNAV start") < index(windows[0]) < index("KNAV srcdoc") < index(windows[1])
+            < index(f"KFRAME gate {child} observed") < index(f"KRECOVER bound view {view} local 1")):
+        raise ValueError("preview binding outside native frame lifetime")
+    if child_release in section:
+        retired = "KRECOVER revoked 1 deadline" if view == 1 else "KSESSION empty"
+        if not (index(retired) < index(child_release) < index(f"KRECOVER wrapper {view} 1")):
+            raise ValueError("wrapper release outside retirement")
+
+
 def check_native_frames(case, log):
     starts = [i for i, row in enumerate(log) if row == "KFRAME init"]
     if len(starts) != 2 or frames.records(log[:starts[0]]):
         raise ValueError("missing distinct native preview observations")
     pages = []
     timing = []
-    for index, section in enumerate((log[:starts[1]], log[starts[1]:])):
+    retry = log.index("KSESSION admitted 2")
+    for index, section in enumerate((log[:retry], log[retry:])):
         rows = frames.records(section)
         windows = [row for row in rows if row.startswith("KFRAME window ")]
         parsed = [re.fullmatch(r"KFRAME window ([1-9]\d*) ([1-9]\d*) ([01])", row) for row in windows]
@@ -192,21 +206,26 @@ def check_native_frames(case, log):
             expected = expected[:-1] if case.endswith("delay") else expected[:-2]
         if rows != expected:
             raise ValueError("wrong frame handoff or wrapper release")
-        view = index + 1
-        gate = f"KFRAME gate {parsed[1][2]} observed"
-        if not (log.index(f"KSESSION admitted {view}") < starts[index]
-                < log.index(gate, starts[index]) < log.index(f"KRECOVER bound view {view} local 1")):
-            raise ValueError("preview binding outside native frame lifetime")
-        if release[1] in rows and not (
-            log.index(f"KSESSION disconnect {view}") < log.index(release[1])
-            < log.index(f"KRECOVER wrapper {view} 1")
-        ):
-            raise ValueError("wrapper release outside retirement")
+        check_frame_order(section, index + 1, windows, release[1])
+        if index and section.index(release[0]) < section.index("KSESSION stopped"):
+            raise ValueError("main frame released before stop")
         # The timing checker expects one parent followed by both child frames.
         timing.extend(row for row in section if not index or row != windows[0])
     if len(set(pages)) != 2:
         raise ValueError("reused WebKit page")
     binding.timing(case, timing)
+
+
+def check_durations(record, owner_ns, timer_ns):
+    old = record["recovery"]
+    if timer_ns is None:
+        minimum = old["cleared"] - old["signal"]
+    else:
+        if not DEADLINE <= timer_ns <= old["revoked"] - old["armed"]:
+            raise ValueError("timer outside observed freeze")
+        minimum = timer_ns + old["cleared"] - old["revoked"]
+    if not minimum <= owner_ns <= record["timeline"]["pending"] - old["armed"] or owner_ns >= BUDGET:
+        raise ValueError("owner duration contradicts observed recovery")
 
 
 def check(case, record, log):
@@ -232,11 +251,11 @@ def check(case, record, log):
         return [row, "KNAV refused"]
 
     deadline_rows = frames.records(log, "KRECOVER deadline ")
+    timer_ns = None
     if delayed:
         if len(deadline_rows) != 1 or not (m := re.fullmatch(r"KRECOVER deadline 1 ([0-9]+)", deadline_rows[0])):
             raise ValueError("missing generation timer")
-        if not DEADLINE <= int(m[1]) < BUDGET:
-            raise ValueError("wrong generation timer duration")
+        timer_ns = int(m[1])
         retired = [report(1, DRAINED), "KRECOVER wrapper 1 1"]
         retired.sort(key=actual.index)
         fault = [deadline_rows[0], "KSESSION disconnect 1", "KRECOVER revoked 1 deadline", *retired,
@@ -246,8 +265,9 @@ def check(case, record, log):
     owner_rows = frames.records(log, "KRECOVER owner ")
     if len(owner_rows) != 1 or not (m := re.fullmatch(r"KRECOVER owner recovery-cleared (\d+) (\d+)", owner_rows[0])):
         raise ValueError("missing recovery owner deadline")
-    if int(m[1]) != record["owner"]["pid"] or not 0 < int(m[2]) < BUDGET:
-        raise ValueError("late or wrong recovery owner")
+    if int(m[1]) != record["owner"]["pid"]:
+        raise ValueError("wrong recovery owner")
+    check_durations(record, int(m[2]), timer_ns)
     closing = [report(2, RETIRED), "KRECOVER wrapper 2 1"]
     closing.sort(key=actual.index)
     # GTK and the supervisor both receive the owner's acknowledgement.
@@ -273,8 +293,8 @@ def check(case, record, log):
         "/tmp/recovery-refused.png", files("recovery-refused", 1, 2),
         f"KRECOVER edit {identity.split()[2]}", *retry, f"KBUILD reload {identity}", "KSESSION admitted 2",
         "KNAV start", "KNAV srcdoc", "KRECOVER bound view 2 local 1", f"KBUILD bind-2 {identity}",
-        "KSESSION open 2", "KSESSION stale rejected", *ready(2, FRESH), "KRECOVER stale completion 1",
-        "KRECOVER delivered 2", "KRECOVER duplicate completion 2", capture("demo-2", True),
+        "KSESSION open 2", "KSESSION stale rejected", "KRECOVER stale view 1",
+        *ready(2, FRESH), capture("demo-2", True),
         "/tmp/demo-2.png", files("2", 1, 2), "KSESSION key retire", 16,
         "KSESSION disconnect 2", "KSESSION empty", *closing, "KSESSION release confirmed", "KSESSION stopped",
     ]

@@ -639,7 +639,9 @@ The owner allows five seconds to detach the old view and observe renderer exit
 and peer EOF. GTK keeps the original window, exact pin and native reason.
 F12 expands the host history. Ctrl+R reads the signed selection and HTML again.
 The supervisor changes one byte for the first retry and restores it before the
-second. The fresh view opens its local frame 1 as host generation 2. The receipt
+second. The fresh view opens its local frame 1 as host generation 2. GTK
+replays a held copy of the first view's report through the same dispatcher.
+The old generation must be ignored before the fresh report. The receipt
 requires stale decision rejection, one fresh local completion across two
 release attempts, and no grant. The death case uses process exit and EOF as its
 cleanup evidence. The delay case also observes the resumed page's release.
