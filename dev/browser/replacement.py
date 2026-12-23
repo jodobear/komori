@@ -112,6 +112,8 @@ def check(case, lines):
             keys.append((code, state))
             if state and code != 29:
                 actual.append(code)
+        elif line.startswith("KPAINT ") and " Saved " in line:
+            actual.append(line.split()[1])
         elif line.startswith("KFRAME window "):
             actual.append("main" if line.endswith(" 1") else "window")
         elif line.startswith("KFRAME release ") and line.endswith(" 0"):
@@ -119,7 +121,7 @@ def check(case, lines):
         elif line.startswith("KFRAME gate "):
             actual.append("gate")
         elif line == "KFRAME init" or any(marker in line for marker in (
-            "KBLANK", "KFILES", "KSELECT", "KBUILD", "KPIN", "KNAV", "KSESSION", "KREPLACE",
+            "KBLANK", "KFILES", "KSELECT", "KBUILD", "KPIN", "KNAV", "KSESSION", "KREPLACE", "KIDENTITY",
         )):
             actual.append(line)
         if "org_kde_kwin_fake_input" in line:
@@ -127,6 +129,16 @@ def check(case, lines):
 
     expected_keys = []
     for stage, key, events in effects(case):
+        path = f"/tmp/{capture(stage)[0]}.png"
+        take(actual, path)
+        # Read GTK text from the saved snapshot callback, independently of OCR.
+        if stage == "idle" or stage.startswith("refused-"):
+            digest = "" if stage == "idle" else UNPREPARED
+            publisher = "No bound document    ·    No grant"
+        else:
+            digest = "Verified fixture   ·   SHA-256  13fc55bcceac…4163"
+            publisher = f"Publisher   {A.split()[1]}    ·    No grant"
+        take(actual, f'KIDENTITY {path} "{digest}" "{publisher}"')
         if stage in ("idle", "inspect"):
             take(actual, f"KBLANK {stage}")
         verify_reads(stage, actual.pop(0) if actual else "")
@@ -199,12 +211,15 @@ def check_labels(text, stage):
     preview_button = "Replace" if stage == "candidate" else "Preview"
     reload_button = "Retry" if refused_stage else "Reload"
     toolbar = f"Open {preview_button} {reload_button} Close"
-    # Compare the whole panel in reading order. OCR sometimes drops or
-    # substitutes a separator and misreads two glyphs in the hex strings.
-    # The native trace separately checks the complete IDs and digest.
+    # Compare the whole panel in reading order. At 2× OCR also splits
+    # the publisher before its last eight characters. Only accept the
+    # observed readings here. KIDENTITY above requires exact GTK text.
     body = re.sub(r" (?:·|-|[|]) ", " ", body.strip())
-    body = body.replace("13fc5Sbcceac", "13fc55bcceac").replace("…", "...")
+    body = body.replace("…", "...")
+    for reading in ("13fc5Sbcceac", "13fcS5bcceac"):
+        body = body.replace(reading, "13fc55bcceac")
     publisher = A.split()[1]
+    body = body.replace(publisher[:-8] + " 8e4ceddd", publisher)
     body = body.replace(publisher[:-3] + "ddd", publisher)
     build = f"Verified fixture SHA-256 13fc55bcceac...4163 No domains Publisher {publisher} No grant"
     blank = "No domains No bound document No grant"

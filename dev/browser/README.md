@@ -473,9 +473,11 @@ in the printed directory. The supervisor captures the refusal before it
 activates Retry. Both successful launches use the fixed prepared original.
 Only the native verifier receives the changed copy. This tests the admission
 decision and recovery with two prepared documents. It cannot show containment
-of an arbitrary replacement. The [checker](binding.py) requires release of the
-first frame before the refusal capture and fresh verification before the next
-frame navigation.
+of an arbitrary replacement. The [session checker](binding.py) requires release
+of the first frame before the supervisor confirms the refusal image. GTK can
+save that image before or after release. The [image checker](demo.py) requires
+the save after rejection and before confirmation. The next frame navigation
+requires fresh verification.
 
 For both interruptions, the supervisor pins the original renderer before
 opening a second, offscreen WebKit view. Each has a separate ephemeral

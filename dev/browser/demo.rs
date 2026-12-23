@@ -873,6 +873,7 @@ impl Demo {
         let path = path.into();
         let window = self.root.clone();
         let view = view.clone();
+        let labels = replacement::active().then(|| (self.identity.clone(), self.publisher.clone()));
         let started = std::time::Instant::now();
         // Negative control before each live capture, including refusals.
         assert!(matches!(
@@ -899,6 +900,13 @@ impl Demo {
             );
             match paint.complete(after) {
                 Ok(true) => {
+                    if let Some((identity, publisher)) = &labels {
+                        observe!(
+                            "KIDENTITY {path} {:?} {:?}",
+                            identity.text().as_str(),
+                            publisher.text().as_str()
+                        );
+                    }
                     println!("title {title}");
                     glib::ControlFlow::Break
                 }

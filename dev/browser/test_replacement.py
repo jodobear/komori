@@ -22,7 +22,15 @@ REFUSAL = [
 
 def step(stage, key, code, files):
     inputs = [(path, event) for path in files for event in (1, 16)]
+    path = f"/tmp/{'demo-' if stage.isdigit() else ''}{stage}.png"
+    digest = "Verified fixture   ·   SHA-256  13fc55bcceac…4163"
+    publisher = f"Publisher   {A.split()[1]}    ·    No grant"
+    if stage == "idle" or stage.startswith("refused-"):
+        digest = "" if stage == "idle" else "No prepared preview for this event."
+        publisher = "No bound document    ·    No grant"
     return [
+        f"KPAINT {path} Saved start_us=1 end_us={3 if stage.isdigit() else 1}",
+        f'KIDENTITY {path} "{digest}" "{publisher}"',
         *(["KBLANK " + stage] if stage in ("idle", "inspect") else []),
         f"KFILES {stage} {inputs}",
         f"KSESSION key {key}",
@@ -76,7 +84,7 @@ def trace():
 
 def recovery_trace():
     initial = trace()
-    repaired = next(index for index, row in enumerate(initial) if row.startswith("KFILES refused-3 "))
+    repaired = next(index for index, row in enumerate(initial) if row.startswith("KPAINT /tmp/refused-3.png "))
     rows = initial[:repaired] + step("refused-3", "open", 24, [1, 4]) + [
         "KSELECT 2 OnlyMatch", f"KBUILD inspect {BUILD}", f"KPIN candidate {A}",
         *step("repaired", "preview", 28, [3, 4, 1, 2]),
@@ -140,7 +148,19 @@ class ReplacementReplay(unittest.TestCase):
         )
         text = text.replace("Host history ", "Host history Preview admitted ", 1)
         replacement.check_labels(text, "candidate")
+        split = text.replace("8318e4ce0dd", "831 8e4ceddd")
+        for reading in ("13fc5Sbcceac", "13fcS5bcceac"):
+            replacement.check_labels(split.replace("13fc55bcceac", reading), "candidate")
+        rows = trace()
+        index = next(i for i, line in enumerate(rows) if line.startswith("KIDENTITY /tmp/candidate.png"))
+        label = rows[index]
+        for bad in ("", label.replace("0dd", "ddd"), label.replace("8318", "831 8"),
+                    label.replace("13fc55", "13fcS5"), label.replace("candidate", "inspect")):
+            with self.subTest(label=bad), self.assertRaises(ValueError):
+                replacement.check(CASE, rows[:index] + [bad] + rows[index + 1:])
         for wrong in (text.replace("Frame1bound", "Frame2bound"),
+                      split.replace("8e4ceddd", "8e4cedde"),
+                      text.replace("13fc55", "13fc56"),
                       text.replace("No prepared build", "Open refused"),
                       text.replace("No domains", "Domains enabled"),
                       text.replace("Host history", "Untrusted title marker Host history"),
@@ -194,6 +214,12 @@ class ReplacementReplay(unittest.TestCase):
         good = recovery_trace()
         case = "author-replacement"
         replacement.check(case, good)
+        for i, row in enumerate(good):
+            if row.startswith("KPAINT ") and i:
+                early = good.copy()
+                early.insert(i - 1, early.pop(i))
+                with self.subTest(early=row), self.assertRaises(ValueError):
+                    replacement.check(case, early)
         index = next(i for i, row in enumerate(good) if '"late-discard-1"' in row)
         report = good[index]
         for wrong in (report.replace('"late-discard-1",', ""),

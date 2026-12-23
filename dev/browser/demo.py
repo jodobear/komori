@@ -103,6 +103,17 @@ def check_paint(lines, expected):
         raise ValueError("missing successful capture")
 
 
+def check_retry_capture(log):
+    # The standalone retry has no keyboard trace. The frame release
+    # can race the save. binding.sessions checks it before acknowledgement.
+    rejection = "KSESSION rejected bytes"
+    receipt = "KSESSION refusal captured"
+    events = [line.split()[1] if line.startswith("KPAINT ") else line for line in log
+              if line in (rejection, receipt) or line.startswith("KPAINT /tmp/refusal.png Saved ")]
+    if events != [rejection, "/tmp/refusal.png", receipt]:
+        raise ValueError("misplaced refusal image")
+
+
 def verify(keep, case, output, log):
     if case in binding.RECOVERIES:
         return recovery.verify_images(keep, case, output, log, check_paint)
@@ -132,6 +143,8 @@ def verify(keep, case, output, log):
         else:
             paints.append((n or "refusal", False))
     check_paint(log, paints)
+    if case == "author-retry":
+        check_retry_capture(log)
     if case in binding.WORKSPACE and case not in binding.REPLACEMENTS:
         check_title_probe(log, case not in binding.NO_PREVIEW)
     if len(frames) != 2 * len(expected_frames):
@@ -303,7 +316,8 @@ def check_keyboard(log, case="author-workspace"):
     no_match = ["KSELECT 1 missing"]
     pinned = [f"KSELECT {count} Exact"]
     inspected = [f"KSELECT {count} OnlyMatch", "KBUILD inspect " + identity, "KSESSION inspected"]
-    preview = pinned + ["KBUILD preview " + identity, "KSESSION admitted 1", "KBUILD bind-1 " + identity]
+    preview = pinned + ["KBUILD preview " + identity, "KSESSION admitted 1", "KBUILD bind-1 " + identity,
+                        "KSESSION open 1", "KSESSION expired"]
     opening = ("idle", "open", 24, [], inspected)
     steps = [
         ("idle", "open", 24, [], no_match + ["KSESSION address refused"]),
@@ -317,7 +331,8 @@ def check_keyboard(log, case="author-workspace"):
             else pinned + ["KSESSION rejected bytes"]
         )),
         ("refusal", "retry", 19, [4] if multiple else reads,
-         pinned + ["KBUILD reload " + identity, "KSESSION admitted 2", "KBUILD bind-2 " + identity]),
+         pinned + ["KBUILD reload " + identity, "KSESSION admitted 2", "KBUILD bind-2 " + identity,
+                   "KSESSION open 2", "KSESSION stale rejected"]),
         ("2", "retire", 16, reads, ["KSESSION disconnect 2"]),
     ]
     if case == "author-idle":
@@ -333,8 +348,12 @@ def check_keyboard(log, case="author-workspace"):
     alternate_order = {}
     effects = {effect for _, _, _, _, effects in steps for effect in effects}
     for stage, action, key, files, events in steps:
+        image = f"demo-{stage}" if stage.isdigit() else stage
+        expected.append(f"/tmp/{image}.png")
         if stage in ("idle", "miss", "unqualified", "inspect", "swapped", "blocked"):
             expected.append(f"KBLANK {stage}")
+        elif stage == "refusal":
+            expected.append("KSESSION refusal captured")
         observed = [(i, event) for i in files for event in (1, 16)]
         row = f"KFILES {stage} {observed}"
         if 1 in files and 4 in files:
@@ -353,7 +372,11 @@ def check_keyboard(log, case="author-workspace"):
         edges.extend([(29, 1), (16, 1), (16, 0), (29, 0)] * count)
     actual, events = [], []
     for line in log.splitlines():
-        if any(marker in line for marker in ("KFILES", "KBLANK", "KSELECT", "KBUILD", "KSESSION key")) or line in effects:
+        if line.startswith("KPAINT ") and " Saved " in line:
+            actual.append(line.split()[1])
+        if line in effects or any(marker in line for marker in (
+            "KFILES", "KBLANK", "KSELECT", "KBUILD", "KSESSION key", "KSESSION refusal captured",
+        )):
             actual.append(alternate_order.get(line, line))
         match = re.search(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)$", line)
         if match:

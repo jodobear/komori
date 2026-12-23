@@ -18,6 +18,20 @@ BYTES = "HTML differs from the signed hash"
 REFUSAL = f"KRECOVER refused {BYTES}. Select the exact build."
 EDITED_HASH = "edd2bdb8fb80bbf186e47e50489c8c710d8df2f14fa638c1bc8c71ea4ede0835"
 
+# GTK retains eight events. A refused retry evicts the first selection
+# and admission. The next successful retry keeps the refusal in history.
+CLOSED = (
+    "Generation 1 open", "Test prompt pending", "Test prompt expired",
+    "Test prompt pending", "Navigation denied", "Generation 1 closed",
+)
+REFUSED = ("Event selected", "Reload refused")
+HISTORIES = {
+    "recovery-details": ("Event selected", "Preview admitted", *CLOSED),
+    "recovery-refused": (*CLOSED, *REFUSED),
+    "demo-2": (*REFUSED, "Event selected", "Reload admitted", "Generation 2 open",
+               "Test prompt pending", "Stale prompt rejected", "Navigation denied"),
+}
+
 
 def split(output, log):
     ends = [index + 1 for index, row in enumerate(output) if row.startswith("RESULT ")]
@@ -36,41 +50,47 @@ def split(output, log):
 
 
 def labels(case, stage, text):
-    body, heading, details = " ".join(text.split()).partition("Host history")
-    if not heading or body.count("No grant") != 1:
-        raise ValueError(f"missing host authority label for {stage}: {text!r}")
+    panel = " ".join(text.split())
+    body, heading, details = panel.partition("Host history")
+    paused = stage.startswith("recovery")
+    refused = stage == "recovery-refused"
+    if paused:
+        title = "Retry refused" if refused else "Preview paused"
+    else:
+        title = "Workspace" if stage == "idle" else "napplet-web"
+    action = "Retry" if paused else "Reload"
+    toolbar = f"{title} Open Preview {action} Close "
+    if not heading or body.count("No grant") != 1 or not body.startswith(toolbar):
+        raise ValueError(f"wrong recovery title, actions or authority for {stage}: {text!r}")
+    reason = "Preview deadline expired" if case.endswith("delay") else "Preview process exited"
+    expected_states = [title, reason] if paused else []
+    if refused:
+        expected_states.append(BYTES)
+    # History may say Reload refused after a successful retry. Current
+    # recovery titles, reasons and byte refusals belong only in the panel.
+    markers = rf"Preview (?:paused|deadline expired|process exited)|Retry refused|{BYTES}"
+    if re.findall(markers, body) != expected_states or "Reload refused" in body:
+        raise ValueError(f"missing or conflicting recovery state for {stage}: {text!r}")
+    frames = re.findall(r"\bFrame *(\d+) *bound\b", body)
+    if frames != ([stage[-1]] if stage.startswith("demo-") else []):
+        raise ValueError(f"wrong recovery frame for {stage}: {text!r}")
     if stage == "idle":
         expected = ["Open staged build", "Workspace", "No bound document"]
     elif stage == "inspect":
         expected = ["Ready to preview", "Verified fixture", "Publisher", "No bound document"]
     elif stage in ("demo-1", "demo-2"):
-        frame = stage[-1]
-        body = re.sub(r"\bFrame *(\d+) *bound\b", r"Frame \1 bound", body)
         expected = [
-            f"Frame {frame} bound", "Host test prompt pending", "Publisher", "Verified fixture",
+            "Host test prompt pending", "Publisher", "Verified fixture",
             "Conformant napplet fixture", "Host navigation blocked", "Only the local preview is allowed",
         ]
     else:
-        expected = [
-            "Preview deadline expired" if case.endswith("delay") else "Preview process exited",
-            "Retry", "No bound document", "Ctrl+R", "pinned event", "signed HTML",
-        ]
-        if stage == "recovery-refused":
-            expected += [BYTES, "Retry refused"]
-        elif BYTES in body:
-            raise ValueError(f"premature byte refusal for {stage}: {text!r}")
-        if re.search(r"Conformant napplet fixture|Verified fixture|Publisher|Frame [12] bound|Host test prompt pending", body):
+        expected = ["No bound document", "Ctrl+R verifies the pinned event and signed HTML again."]
+        if re.search(r"Conformant napplet fixture|Verified fixture|Publisher|Host test prompt pending", body):
             raise ValueError(f"stale preview during {stage}: {text!r}")
     if any(label not in body for label in expected):
         raise ValueError(f"wrong recovery labels for {stage}: {text!r}")
-    if stage in ("recovery-details", "recovery-refused"):
-        if "Generation 1 closed" not in details:
-            raise ValueError(f"missing expanded retirement history for {stage}: {text!r}")
-    elif stage == "demo-2":
-        if "Generation 2 open" not in details:
-            raise ValueError(f"missing expanded binding history for {stage}: {text!r}")
-    elif details.strip():
-        raise ValueError(f"history should be collapsed for {stage}: {text!r}")
+    if details.strip() != " ".join(HISTORIES.get(stage, ())):
+        raise ValueError(f"wrong host history for {stage}: {text!r}")
 
 
 def verify_images(keep, case, output, log, check_paint):
