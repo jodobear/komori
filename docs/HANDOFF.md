@@ -8,6 +8,10 @@ Deliver the [offline author workflow](PRODUCT.md#3-first-useful-workflow) on Deb
 
 Own the Komori repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
 
+For desktop UX, follow the [design principles](DESIGN.md) and use the
+[Aurora Black study](VISUAL_DESIGN.md) as a visual reference. The study
+does not change the execution milestones below.
+
 ## Product roadmap
 
 Use U0–U7 for delivery. C numbers record containment investigations within
