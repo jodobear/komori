@@ -199,42 +199,26 @@ def check_labels(text, stage):
     preview_button = "Replace" if stage == "candidate" else "Preview"
     reload_button = "Retry" if refused_stage else "Reload"
     toolbar = f"Open {preview_button} {reload_button} Close"
-    if body.count(toolbar) != 1:
-        raise ValueError(f"incorrect replacement controls at {stage}: {text!r}")
-    body = body.replace(toolbar, "", 1)
-    build = ["napplet-web", "Verified fixture", "SHA-256", "4163", "Publisher 68da9b00a6aaf3d5"]
+    # Compare the whole panel in reading order. OCR sometimes drops or
+    # substitutes a separator and misreads two glyphs in the hex strings.
+    # The native trace separately checks the complete IDs and digest.
+    body = re.sub(r" (?:·|-|[|]) ", " ", body.strip())
+    body = body.replace("13fc5Sbcceac", "13fc55bcceac").replace("…", "...")
+    publisher = A.split()[1]
+    body = body.replace(publisher[:-3] + "ddd", publisher)
+    build = f"Verified fixture SHA-256 13fc55bcceac...4163 No domains Publisher {publisher} No grant"
+    blank = "No domains No bound document No grant"
     if generation is not None:
-        required = [*build,
-                    "Conformant napplet fixture",
-                    f"Frame {generation} bound", "Host test prompt pending"]
+        expected = (f"napplet-web {toolbar} Frame {generation} bound Host test prompt pending "
+                    f"{build} Conformant napplet fixture")
         if stage == "candidate":
-            active, _, candidate = body.partition("Candidate unprepared")
-            if build[-1] not in active or "Event 146fbedb0360" not in candidate:
-                raise ValueError("active and inspected identities do not match their panels")
-            required.extend(["Candidate unprepared", "Event 146fbedb0360", "Publisher 9dccc293d56c"])
+            expected += " Candidate unprepared Event 146fbedb0360 Publisher 9dccc293d56c"
     elif refused_stage:
-        required = ["Replace refused", "Preview blank", "No bound document", UNPREPARED]
+        expected = (f"Replace refused {toolbar} Preview blank {UNPREPARED} {blank} "
+                    "Choose another event or retry this one.")
     elif stage == "idle":
-        required = ["Open staged build", "No bound document"]
+        expected = f"Workspace {toolbar} Open staged build {blank}"
     else:
-        required = [*build, "Ready to preview", READY, "Event 871792cc4026"]
-    if any(body.count(word) != 1 for word in [*required, "No grant"]):
-        raise ValueError(f"missing replacement labels at {stage}: {text!r}")
-    status = ("No code ran", "Replace refused", "Preview blank", "No bound document", "Ready to preview",
-              "Candidate unprepared", "Candidate refused", READY, "Host test prompt pending", "Conformant napplet fixture",
-              "Open staged build", "Starting preview", "Reloading fixture", "Open refused",
-              "Preview refused", "Reload refused", UNPREPARED)
-    if any((word in body) != (word in required) for word in status):
-        raise ValueError(f"conflicting replacement status at {stage}: {text!r}")
-    frames = re.findall(r"\bFrame (\d+) bound\b", body)
-    if frames != ([generation] if generation else []):
-        raise ValueError(f"incorrect active generation at {stage}: {text!r}")
-    for label in [*required, "No grant"]:
-        body = body.replace(label, "", 1)
-    if any(word in body for word in ("napplet-web", "Verified fixture", "SHA-256", "Publisher", "Event ",
-                                     "146fbedb0360", "9dccc293d56c", "871792cc4026", "68da9b00a6aa")):
-        raise ValueError(f"unexpected build identity at {stage}")
-    if (re.search(r"\b(?:grant\w*|permissions?|approv\w*|authoriz\w*|prompt|"
-                  r"(?:frame|generation) *\d+\w*|admitted|navigation denied)\b", body, re.IGNORECASE)
-            or re.search(r"\b(?:Open|Close|Preview|Replace|Reload|Retry)\b", body)):
-        raise ValueError(f"contradictory replacement decision at {stage}: {text!r}")
+        expected = f"napplet-web {toolbar} Ready to preview {build} {READY} Event 871792cc4026"
+    if body != expected:
+        raise ValueError(f"wrong replacement panel at {stage}: {text!r}")

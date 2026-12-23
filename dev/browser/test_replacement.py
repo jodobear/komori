@@ -7,6 +7,8 @@ import replacement
 A = "871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20 68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd"
 B = "146fbedb03603bff82cdebb5167c412ab42181ead591d264ff7df6ca0393cbf0 9dccc293d56c8d53c992895de13565b32d72ddfd5d70d600a75b68cd6ef45d7c"
 BUILD = A + " 13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163 694"
+VERIFIED = ("Verified fixture SHA-256 13fc55bcceac...4163 No domains "
+            "Publisher 68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd No grant")
 CASE = "author-replacement-close"
 REMOVE = 'KREPLACE renderer ["invalidate-1","close-1","remove-1"]'
 WRAPPER = "KFRAME release 7 11 0"
@@ -131,8 +133,8 @@ class ReplacementReplay(unittest.TestCase):
 
     def test_candidate_labels_keep_native_active_identity(self):
         text = (
-            "napplet-web Open Replace Reload Close Verified fixture SHA-256 4163 Publisher 68da9b00a6aaf3d5 No grant "
-            "Conformant napplet fixture Frame1bound Host test prompt pending Candidate unprepared "
+            f"napplet-web Open Replace Reload Close Frame1bound Host test prompt pending {VERIFIED} "
+            "Conformant napplet fixture Candidate unprepared "
             "Event 146fbedb0360 Publisher 9dccc293d56c Host history Generation 1 open Test prompt pending "
             "Test prompt expired Test prompt pending Navigation denied Event selected No prepared build"
         )
@@ -140,6 +142,10 @@ class ReplacementReplay(unittest.TestCase):
         replacement.check_labels(text, "candidate")
         for wrong in (text.replace("Frame1bound", "Frame2bound"),
                       text.replace("No prepared build", "Open refused"),
+                      text.replace("No domains", "Domains enabled"),
+                      text.replace("Host history", "Untrusted title marker Host history"),
+                      text.replace(" Publisher 9dccc293d56c", "")
+                          .replace("No grant", "Publisher 9dccc293d56c No grant"),
                       text.replace("68da9b00a6aaf3d5", "other", 1)
                           .replace("9dccc293d56c", "68da9b00a6aaf3d5").replace("other", "9dccc293d56c"),
                       text.replace("Event 146fbedb0360 Publisher 9dccc293d56c",
@@ -159,19 +165,24 @@ class ReplacementReplay(unittest.TestCase):
     def test_blank_refusal_has_no_verified_build(self):
         text = (
             "Replace refused Open Preview Retry Close Preview blank No prepared preview for this event. "
-            "No bound document No grant Host history Test prompt expired Test prompt pending "
+            "No domains No bound document No grant Choose another event or retry this one. "
+            "Host history Test prompt expired Test prompt pending "
             "Navigation denied Event selected No prepared build Generation 1 closed Event selected Replace refused"
         )
         replacement.check_labels(text, "refused-1")
-        for leaked in ("Verified fixture", "napplet-web", "SHA-256", "Publisher", "871792cc4026",
+        for missing in ("Choose another event or retry this one.", "No domains"):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                replacement.check_labels(text.replace(missing, ""), "refused-1")
+        for leaked in ("Waiting for supervisor", "Cannot read the signed HTML.", "Build inspected",
+                       "No prepared build", "HTML differs from the signed hash", "Verified fixture", "napplet-web", "SHA-256", "Publisher", "871792cc4026",
                        "68da9b00a6aaf3d5", "146fbedb0360", "9dccc293d56c"):
             with self.subTest(leaked=leaked), self.assertRaises(ValueError):
                 replacement.check_labels(leaked + " " + text, "refused-1")
 
     def test_prepared_candidate_has_one_publisher(self):
         text = (
-            "napplet-web Open Preview Reload Close Ready to preview Verified fixture SHA-256 4163 "
-            "Publisher 68da9b00a6aaf3d5 No grant Candidate prepared Event 871792cc4026 "
+            f"napplet-web Open Preview Reload Close Ready to preview {VERIFIED} "
+            "Candidate prepared Event 871792cc4026 "
             "Host history Event selected Build inspected"
         )
         replacement.check_labels(text, "inspect")
