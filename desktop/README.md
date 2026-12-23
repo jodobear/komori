@@ -20,6 +20,12 @@ and recent decisions. The number in the title distinguishes windows even
 when they show the same signed event. File and folder prompts carry the
 same window number. Numbers last for one session.
 
+Choose **Sessions** or press Ctrl+Shift+S to list the windows in this
+session. **Active** marks the focused inspector. Tab from **New window**
+to **Show** or **Close** in each numbered row. **Show** asks the desktop
+to focus that inspector. **Close** closes only the chosen window. Press
+Escape to dismiss the list and return to the control you were using.
+
 When the same signed event is already open in another window, Komori asks
 before replacing your inspection. **Show Komori #N** asks the desktop to
 focus that window. **Cancel** or Escape keeps your current inspection.
@@ -290,6 +296,24 @@ SIGINT, process exit and no remaining children. It records startup through
 focus, RSS and one second of idle CPU ticks. Those measurements omit actual
 paint, keyboard interaction and renderer cost. Never substitute a live session.
 
+### Sessions
+
+1. Open a signed pair. Press Ctrl+L, then Ctrl+Shift+S. Check that the
+   list opens over the report and **New window** has focus. Press Escape.
+   The address should regain focus without changing the report.
+2. Open the list again. Use **New window** twice, reopening the list in
+   the second window. Check that window 3 lists all three inspectors and
+   marks itself active.
+3. In window 3, choose **Show** for window 1. Reopen the list. Tab through
+   the controls. Check that a screen reader names both the action and its
+   target, for example **Close Komori #2**.
+4. Close window 2 from the list. Windows 1 and 3 should remain, with the
+   original report intact in window 1. Close window 1 from its own list.
+   Check that window 3 remains usable and Ctrl+W ends the session.
+5. Start again with two windows. Open **Sessions** and press Ctrl+W.
+   Only that inspector should close. Open the list in the remaining
+   window and press F12. The session should exit.
+
 ### Duplicate choice
 
 In window 1, open the signed pair from `dev/admission/valid.json` and
@@ -399,11 +423,12 @@ client fits the output, focused controls are visible and the new refusal
 and recovery text appear inside the report. This checks accessible bounds.
 Inspect the painted focus indicator separately.
 
-Repeat with a guide option in place of `--compact`. Each trial checks
+Repeat with a popup option in place of `--compact`. Each trial checks
 the popup parent, keyboard delivery, focus and unchanged selected event.
 
 | Option | Expected result |
 | --- | --- |
+| `--sessions` | Ctrl+Shift+S focuses **New window**. Tab reaches **Show Komori #1** and **Close Komori #1**. Escape restores the address. The report keeps its size. |
 | `--guide` | F6 opens the guide. Tab and Shift+Tab move between buttons. Escape returns to the address. |
 | `--guide-toggle` | A second F6 closes the guide and restores address focus. |
 | `--guide-details` | Escape returns to the recording details button. |
