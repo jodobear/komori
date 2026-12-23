@@ -91,9 +91,21 @@ and run the [isolated browser matrix](../dev/browser/README.md#guarded-fixtures)
 and [author trials](../dev/browser/README.md#offline-author-trial) separately. Local CI requires synthetic frame, containment, binding and ownership controls. It grants no
 browser or Lean credit.
 
+## Hosted CI
+
+[CI](../.github/workflows/ci.yml) runs on every PR. It covers the release,
+synthetic, native and desktop checks and every named mutation. A new push cancels
+the older PR run. Hosted jobs check release, runtime and mutation logs for missing
+or repeated results. Each job checks out the PR head and verifies that the
+checkout stays clean. After a merge, master repeats the checks unless the same
+files passed all four jobs on that PR's latest run. Dependency and workflow changes always run in
+full, and so do release candidates. Run focused checks before pushing and
+leave the full gate to CI.
+
 ## Before pushing
 
-Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. The native log must contain each of the ten required focused passes exactly once. Challenge substitutions and duplicates with `python3 -B dev/test_ci.py`. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.
+Run this full local gate when hosted CI is unavailable or to reproduce its
+failure. Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. The native log must contain each of the ten required focused passes exactly once. Challenge substitutions and duplicates with `python3 -B dev/test_ci.py`. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.
 
 Full CI checks the pinned toolchain and complete GTK compiler/linker flags
 before starting its stages. A GTK version lookup alone does not qualify.
@@ -109,9 +121,9 @@ env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked --manifest-path desktop/C
 dev/ci
 ```
 
-The gate runs release fixtures, both U1 selections, desktop checks and the 17 [workflow](../.github/workflows/grant-contract.yml) mutations plus a local session teardown mutation. Removing cancellation before disconnect must reverse the observed order and fail the replacement test. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Komori package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
+The gate runs release fixtures, both U1 selections, desktop checks and 18 mutations. The [workflow](../.github/workflows/grant-contract.yml) runs these and the eight remaining ones. Removing cancellation before disconnect must reverse the observed order and fail the replacement test. It builds locked dependencies once per mutation group and copies only that dependency target. Each mutant must compile its own Komori package and run its own test binary. Without `--warm-deps`, the mutation runner builds each copy from scratch.
 
-Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the gate, release, native, desktop and mutation logs plus the commit marker. Verify older receipts with their original checkout. Use `dev/ci --verify DIRECTORY` on the same clean revision to reject incomplete or changed records. This checks consistency only. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
+Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the gate, release, native, desktop and mutation logs plus the commit marker. Verify older receipts with their original checkout. Use `dev/ci --verify DIRECTORY` on the same clean revision to reject incomplete or changed records. This checks consistency only. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately.
 
 Under `dev/agent-work`, CI keeps top-level stage logs and full-CI receipts in
 `KOMORI_EVIDENCE_DIR`, separate from disposable builds and child scratch.
@@ -125,28 +137,12 @@ Run `dev/ci --controls` locally with Bash, Git and Python 3. The same selection
 runs on Fleet. It checks the CI harness, frame, chooser and storage trace parsers, grant and headless
 observers. It runs the last two under normal and optimized Python. A pass
 creates no full CI receipt. Rust, GTK, actual browser trials and mutations
-remain separate. Always run full local CI before pushing.
+remain separate.
 
-After full local CI and independent review, push the reviewed commit and
-open the PR against master. Check private repository visibility, trusted
-writers, workflow contents and runner enrollment. Only the owner may
-dispatch [Fleet controls](../.github/workflows/fleet-controls.yml). Dispatch
-on the reviewed same-repository branch so GitHub records the check on its
-head. Use the full lowercase SHA and the open PR number.
-
-```sh
-gh workflow run fleet-controls.yml --ref "$branch" -f pr="$number" -f revision="$sha" -f target=fleet-sam
-```
-
-Check that the sole worker labelled `fleet-sam` for this repository is
-online and idle. If unavailable, hold dispatch. A repository rename preserves
-the repository ID and the registration name. Verify both before dispatch.
-Never retry a queued, failed or uncertain job on another worker.
-Confirm the run and job succeeded, the worker and checked-out SHA match,
-and the log shows completed controls. Recheck the PR head, base and
-review feedback before merging. A moved head requires fresh checks.
-A missing or skipped job blocks merge. For a separate master check,
-select master and omit `pr`. That run cannot qualify a PR.
+[Hosted CI](#hosted-ci) runs this selection on every PR. The manual
+[Fleet controls](../.github/workflows/fleet-controls.yml) workflow accepts only
+a private repository, so it skips while this one is public. Merging does not
+need it.
 
 ## Independent acceptance
 
