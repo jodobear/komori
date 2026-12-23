@@ -440,6 +440,7 @@ read observer leaves the installation gate and frame counts intact.
 | author-retry | Bind the signed original. Reload a copy with one changed byte. Require a blank preview, no bound document or grant, no stale identity and a hash mismatch. Retry the original. Reject the stale decision and close the fresh binding. |
 | author-quit, author-close, author-interrupt | Open a signed recording, Preview, then send Ctrl+Q, KWin close-request or SIGINT twice with work pending. Append `-once` for one request. Check prompt revocation, port and wrapper release, peer EOF and helper exit. |
 | author-death, author-suspend | Repeat parser launch and reload, then bind a sibling. Terminate the first renderer or stop it through the owner deadline and both quit acknowledgments. Require sibling progress before shutdown. |
+| author-recover-death, author-recover-delay | Keep the GTK window and exact pin after process loss or a preview deadline. Require old renderer exit and peer EOF, refuse changed bytes, and bind the restored build on Ctrl+R. |
 | author-ready | One module read in each of two fresh windows. Reject a held completion after reload. Deliver a fresh local completion once across two attempts. Close the second port and remove the frame. |
 | author-inert | Keep the same script text, heading, binding and reload. Set the script type to plain text. Require zero module reads. |
 | author-missing | Run the first module. Omit the bootstrap on reload. Require a timeout, removal and no second read. |
@@ -619,6 +620,37 @@ Each client acknowledges two quit requests. The first
 starts while an HTTP request is pending. Require disconnect, helper reaping and
 no surviving children. This tests the lab network session configuration.
 It excludes other stores, real user profiles and arbitrary napplet documents.
+
+## Retry an interrupted workspace preview
+
+```sh
+python3 -B dev/browser/test_recovery.py
+python3 -B dev/browser/trial.py author-recovery --replay
+```
+
+`author-recover-death` terminates the original renderer with SIGTERM.
+`author-recover-delay` stops the renderer while a local operation is pending.
+GTK's generation timer revokes the old session after 500 ms. The supervisor
+observes the renderer still stopped before it resumes. The resumed page closes
+the port and removes the frame. The native extension observes wrapper release
+before GTK terminates the retired renderer.
+
+The owner allows five seconds to detach the old view and observe renderer exit
+and peer EOF. GTK keeps the original window, exact pin and native reason.
+F12 expands the host history. Ctrl+R reads the signed selection and HTML again.
+The supervisor changes one byte for the first retry and restores it before the
+second. The fresh view opens its local frame 1 as host generation 2. GTK
+replays a held copy of the first view's report through the same dispatcher.
+The old generation must be ignored before the fresh report. The receipt
+requires stale decision rejection, one fresh local completion across two
+release attempts, and no grant. The death case uses process exit and EOF as its
+cleanup evidence. The delay case also observes the resumed page's release.
+
+The saved directory contains both the recovery run and an empty restart in
+the same sandbox and compositor. It includes seven workspace images and
+`restart-demo-1.png`. Check either case without launching a browser by passing
+its saved directory to `--verify`. The observations cover rendered pixels and
+Wayland keyboard input. An accessibility tree requires a separate check.
 
 ## Stop a live workspace preview
 

@@ -21,6 +21,7 @@ pub mod address;
 mod history;
 #[path = "../../desktop/src/pair.rs"]
 pub mod pair;
+mod recovery;
 mod replacement;
 mod workspace;
 use history::{Event, History};
@@ -48,6 +49,8 @@ fn main() -> io::Result<()> {
                 | "author-replacement-close"
                 | "author-death"
                 | "author-suspend"
+                | "author-recover-death"
+                | "author-recover-delay"
                 | "author-inert"
                 | "author-missing"
                 | "author-frame"
@@ -108,6 +111,7 @@ mod webkit {
         fn webkit_permission_request_deny(request: Ptr);
         fn webkit_web_view_load_uri(view: Ptr, uri: *const c_char);
         fn webkit_web_view_stop_loading(view: Ptr);
+        fn webkit_web_view_terminate_web_process(view: Ptr);
         fn webkit_user_message_new(name: *const c_char, parameters: Ptr) -> Ptr;
         fn webkit_web_view_send_message_to_page(
             view: Ptr,
@@ -132,6 +136,14 @@ mod webkit {
 
     impl View {
         pub(super) fn new(sender: ComponentSender<Demo>, sibling: bool) -> Self {
+            Self::with_generation(sender, sibling, if recovery::active() { 1 } else { 0 })
+        }
+
+        pub(super) fn with_generation(
+            sender: ComponentSender<Demo>,
+            sibling: bool,
+            generation: u8,
+        ) -> Self {
             // SAFETY: GTK main thread. Session constructor transfers ownership.
             // Set the extension directory before constructing the first WebView.
             let (session, ty): (glib::Object, glib::Type) = unsafe {
@@ -172,7 +184,7 @@ mod webkit {
                 Some(true.to_value())
             });
             if env::var("CASE").as_deref() != Ok("bind-demo") {
-                result.restrict_navigation(sender.clone(), sibling);
+                result.restrict_navigation(sender.clone(), sibling, generation);
             }
             if Path::new("/lab/parser").is_file() {
                 let binding = sender.clone();
@@ -181,7 +193,7 @@ mod webkit {
                     .connect_local("user-message-received", false, move |args| {
                         let message = args[1].get::<glib::Object>().expect("WebKitUserMessage");
                         let name = message.property::<String>("name");
-                        let action = if replacement::active() {
+                        let action = if replacement::active() || generation != 0 {
                             replacement::notice(&name, &message)
                         } else {
                             match name.as_str() {
@@ -198,15 +210,21 @@ mod webkit {
                                 _ => Action::Invalid,
                             }
                         };
-                        binding.input(action);
+                        binding.input(action.from_view(generation));
                         Some(true.to_value())
                     });
             }
             let input = sender.clone();
             result
                 .0
-                .connect_local("web-process-terminated", false, move |_| {
-                    input.input(if sibling {
+                .connect_local("web-process-terminated", false, move |args| {
+                    input.input(if generation != 0 {
+                        // SAFETY: the signal's second argument is a WebKit termination enum.
+                        let reason = unsafe {
+                            glib::gobject_ffi::g_value_get_enum(args[1].to_glib_none().0)
+                        };
+                        Action::RendererTerminated(reason).from_view(generation)
+                    } else if sibling {
                         Action::Invalid
                     } else {
                         Action::Stop("death")
@@ -229,14 +247,19 @@ mod webkit {
                         sender.input(if sibling {
                             Action::SiblingClosed(title)
                         } else {
-                            Action::Title(title)
+                            Action::Title(title).from_view(generation)
                         });
                     }
                 });
             result
         }
 
-        fn restrict_navigation(&self, sender: ComponentSender<Demo>, sibling: bool) {
+        fn restrict_navigation(
+            &self,
+            sender: ComponentSender<Demo>,
+            sibling: bool,
+            generation: u8,
+        ) {
             let step = std::cell::Cell::new(0);
             let ticket = self.1.clone();
             self.0.connect_local("decide-policy", false, move |args| {
@@ -311,7 +334,7 @@ mod webkit {
                             sender.input(Action::SiblingProgress);
                         } else {
                             observe!("KNAV refused");
-                            sender.input(Action::NavigationBlocked);
+                            sender.input(Action::NavigationBlocked.from_view(generation));
                         }
                     }
                 }
@@ -403,6 +426,11 @@ mod webkit {
             // SAFETY: stop precedes unparenting the live WebView.
             unsafe { webkit_web_view_stop_loading(self.0.as_ptr().cast()) }
         }
+
+        pub(super) fn terminate(&self) {
+            // SAFETY: the caller still owns the live WebView on GTK's thread.
+            unsafe { webkit_web_view_terminate_web_process(self.0.as_ptr().cast()) }
+        }
     }
 }
 
@@ -428,8 +456,24 @@ enum Action {
     Reload,
     Retire,
     InspectStop,
+    FromView(u8, Box<Action>),
+    RendererTerminated(i32),
+    ArmRecovery,
+    RecoveryDeadline,
+    RecoveryPeerGone,
+    RecoveryDetails,
     Stop(&'static str),
     Invalid,
+}
+
+impl Action {
+    fn from_view(self, generation: u8) -> Self {
+        if generation == 0 {
+            self
+        } else {
+            Self::FromView(generation, Box::new(self))
+        }
+    }
 }
 
 // Only native WebKit messages from the fixed extension can open a session.
@@ -486,7 +530,11 @@ impl FixtureSessions {
         if generation == 1 {
             self.held = Some(self.pending(Duration::from_millis(150)));
             glib::timeout_add_local_once(Duration::from_millis(175), move || {
-                sender.input(Action::Expire);
+                sender.input(Action::Expire.from_view(if recovery::active() {
+                    generation
+                } else {
+                    0
+                }));
             });
         } else {
             let fresh = self.pending(Duration::from_secs(20));
@@ -499,6 +547,8 @@ impl FixtureSessions {
             view.observe_storage(generation);
             if replacement::active() {
                 replacement::script(view, "confirmFixture", generation);
+            } else if recovery::active() {
+                view.evaluate(c"globalThis.confirmFixture(1, true)");
             } else {
                 view.evaluate(c"globalThis.confirmFixture(2)");
             }
@@ -587,6 +637,8 @@ struct Demo {
     root: gtk::ApplicationWindow,
     workspace: Option<workspace::Controls>,
     replacement: Option<replacement::Flow>,
+    recovery: Option<recovery::Flow>,
+    preview: Option<gtk::Frame>,
     retirement: Option<WorkspaceRetirement>,
     shutdown: Option<(&'static str, u8)>,
     reload: gtk::Button,
@@ -657,7 +709,18 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
                 ("quit", Action::Stop("quit")),
             ][..]
         };
-        let commands = commands.chain(stop.iter().cloned());
+        let recovery_commands = [
+            ("arm-recovery", Action::ArmRecovery),
+            ("recovery-cleared", Action::RecoveryPeerGone),
+        ];
+        let commands = commands
+            .chain(
+                recovery::active()
+                    .then_some(recovery_commands)
+                    .into_iter()
+                    .flatten(),
+            )
+            .chain(stop.iter().cloned());
         for (expected, action) in commands {
             if !matches!(lines.next(), Some(Ok(line)) if line == expected) {
                 let _ = input.send(Action::Invalid);
@@ -797,9 +860,19 @@ fn capture(
 
 impl Demo {
     fn snapshot(&self, view: &webkit::View, heading: bool, path: impl Into<String>, title: String) {
+        self.snapshot_widget(view.widget(), heading, path, title);
+    }
+
+    fn snapshot_widget(
+        &self,
+        view: &gtk::Widget,
+        heading: bool,
+        path: impl Into<String>,
+        title: String,
+    ) {
         let path = path.into();
         let window = self.root.clone();
-        let view = view.widget().clone();
+        let view = view.clone();
         let started = std::time::Instant::now();
         // Negative control before each live capture, including refusals.
         assert!(matches!(
@@ -992,20 +1065,25 @@ impl SimpleComponent for Demo {
             decision.set_wrap(true);
         }
         body.append(&decision);
-        body.append(&label(
-            if launch.is_some() {
-                "Host history"
-            } else {
-                "Fixture timeline"
-            },
-            "section",
-        ));
         let history = label("", "events");
         if launch.is_some() {
             history.set_label(&History::default().label());
         }
         history.set_wrap(true);
-        body.append(&history);
+        let recovery = if recovery::active() {
+            Some(recovery::Flow::new(&body, &history, &sender))
+        } else {
+            body.append(&label(
+                if launch.is_some() {
+                    "Host history"
+                } else {
+                    "Fixture timeline"
+                },
+                "section",
+            ));
+            body.append(&history);
+            None
+        };
         page.append(&body);
         root.set_child(Some(&page));
 
@@ -1031,6 +1109,8 @@ impl SimpleComponent for Demo {
             }),
             workspace: launch,
             replacement: replacement::active().then(replacement::Flow::default),
+            recovery,
+            preview: recovery::active().then_some(preview),
             retirement: None,
             shutdown: None,
             sibling: None,
@@ -1059,7 +1139,12 @@ impl SimpleComponent for Demo {
         {
             return;
         }
-        if let Some(mut flow) = self.replacement.take() {
+        if let Some(mut flow) = self.recovery.take() {
+            if let Some(message) = flow.dispatch(self, message, sender.clone()) {
+                self.dispatch(message, sender);
+            }
+            self.recovery = Some(flow);
+        } else if let Some(mut flow) = self.replacement.take() {
             if let Some(message) = flow.dispatch(self, message, sender.clone()) {
                 self.dispatch(message, sender);
             }
@@ -1149,6 +1234,9 @@ impl Demo {
 
     fn dispose_view(&mut self) {
         self.view.as_ref().unwrap().stop();
+        if let Some(preview) = &self.preview {
+            preview.set_child(gtk::Widget::NONE);
+        }
         self.root.set_child(gtk::Widget::NONE);
         // Drop the view while GTK can still report main-frame disposal.
         self.view.take();
@@ -1602,7 +1690,14 @@ impl Demo {
                 self.dispose_view();
                 println!("stop {reason}");
             }
-            Action::Invalid | Action::ReplacementReport(_) => {
+            Action::Invalid
+            | Action::ReplacementReport(_)
+            | Action::FromView(..)
+            | Action::RendererTerminated(_)
+            | Action::ArmRecovery
+            | Action::RecoveryDeadline
+            | Action::RecoveryPeerGone
+            | Action::RecoveryDetails => {
                 eprintln!("invalid fixture control sequence");
                 std::process::exit(1)
             }

@@ -152,7 +152,8 @@ class BindingTest(unittest.TestCase):
                           "author-idle", "author-inspect", "author-first", "author-quit",
                           "author-close", "author-interrupt", "author-quit-once",
                           "author-close-once", "author-interrupt-once", "author-replacement",
-                          "author-replacement-close", *cases), AUTHOR)
+                          "author-replacement-close", "author-recover-death", "author-recover-delay",
+                          *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
         for case, (tail, verdict) in cases.items():

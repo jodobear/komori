@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from binding import INTERRUPTED, NO_PREVIEW, SHUTDOWNS
+from binding import INTERRUPTED, NO_PREVIEW, RECOVERIES, SHUTDOWNS
 
 
 def build():
@@ -47,7 +47,8 @@ def check(case, record):
             raise ValueError("owner exceeded armed deadline")
     elif case.startswith("author-") and case not in INTERRUPTED:
         close = times["close"]
-        if not (type(close) is int and 0 < close < times["pending"]
+        if not (type(close) is int
+                and (0 < times["pending"] < close if case in RECOVERIES else 0 < close < times["pending"])
                 and max(owner["exited"], times["disconnect"]) <= close + 5_000_000_000):
             raise ValueError("owner exceeded Close budget")
     if suspended and not (times["pending"] < owner["frozen"] <= stop - 500_000_000
@@ -64,13 +65,26 @@ def check(case, record):
                 or {peer, helper} & (seen | {parent})):
             raise ValueError("ambiguous sibling")
         seen.add(peer)
+    if case in RECOVERIES:
+        old = record["recovery"]
+        if (type(old["renderer"]) is not int or old["renderer"] <= 1
+                or old["renderer"] in (seen | {parent, old["parent"]})
+                or old["parent"] in (seen | {parent})):
+            raise ValueError("ambiguous retired renderer")
+        seen.add(old["renderer"])
     if type(owner["reaped"]) is not list or (owner["reaped"] == []) != before_preview:
         raise ValueError("unexpected helper count for shutdown phase")
     for child, status in owner["reaped"]:
         expected = 143 if case in ("bind-death", "author-death") and child == parent else 0
+        if case in RECOVERIES and child == old["parent"]:
+            # The supervisor sends SIGTERM on loss. After a deadline and
+            # wrapper release, WebKit terminates its old process with SIGKILL.
+            expected = 143 if case == "author-recover-death" else 137
         if (type(child) is not int or child <= 1 or child in seen or type(status) is not int
                 or status != expected):
             raise ValueError("unexpected helper exit")
         seen.add(child)
     if (not before_preview and parent not in seen) or (paired and helper not in seen):
         raise ValueError("renderer parent not reaped")
+    if case in RECOVERIES and old["parent"] not in seen:
+        raise ValueError("retired renderer parent not reaped")

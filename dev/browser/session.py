@@ -2,6 +2,7 @@
 
 import base64
 import ctypes
+from functools import partial
 import hashlib
 import http.server
 import json
@@ -20,6 +21,14 @@ from pathlib import Path
 import sys
 
 case = os.environ["CASE"]
+recovery = case in ("author-recover-death", "author-recover-delay")
+restart = os.environ.get("KOMORI_RECOVERY_PHASE")
+if recovery and restart is None:
+    for phase, selected in ((1, case), (2, "author-idle")):
+        print("KRECOVERY phase", phase, time.monotonic_ns(), file=sys.stderr, flush=True)
+        sp.run([sys.executable, "-IB", __file__], check=True,
+               env=dict(os.environ, CASE=selected, KOMORI_RECOVERY_PHASE=str(phase)))
+    raise SystemExit(0)
 pending_shutdown = case.removesuffix("-once") in ("author-quit", "author-close", "author-interrupt")
 storage = Path("/lab/storage-nonce").is_file()
 if storage and "KOMORI_STORAGE_PHASE" not in os.environ:
@@ -34,6 +43,9 @@ if storage and "KOMORI_STORAGE_PHASE" not in os.environ:
 
 sys.path.insert(0, "/lab")
 from kwin import focus, owner, verify
+window_ids = []
+if recovery:
+    verify = partial(verify, identities=window_ids)
 
 # Only the supervisor knows which keys and file edits are coming.
 sequences = {
@@ -47,6 +59,12 @@ sequences = {
 sequences["author-selection"] = sequences["author-workspace"]
 if pending_shutdown:
     sequences[case] = [("idle", "open"), ("inspect", "preview"), ("1", "shutdown")]
+if recovery:
+    sequences[case] = [
+        ("idle", "open"), ("inspect", "preview"), ("1", "fault"),
+        ("recovery", "history"), ("recovery-details", "retry"),
+        ("recovery-refused", "retry"), ("2", "retire"),
+    ]
 replacement = case in ("author-replacement", "author-replacement-close")
 if replacement:
     sequences[case] = [
@@ -62,7 +80,7 @@ full_workspace = case in ("author-workspace", "author-selection")
 blank = ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")
 workspace = case in sequences
 before_preview = case in ("author-idle", "author-inspect")
-client_case = "author-workspace" if workspace and not replacement and not pending_shutdown else case
+client_case = "author-workspace" if workspace and not replacement and not pending_shutdown and not recovery else case
 if pending_shutdown:
     client_case = case.removesuffix("-once")
 paired = case in ("author-death", "author-suspend")
@@ -93,6 +111,9 @@ barrier = threading.Event()
 armed = threading.Event()
 pending = threading.Event()
 disconnected = threading.Event()
+old_pending = threading.Event()
+old_disconnected = threading.Event()
+interrupted = {}
 connections = []
 
 
@@ -104,7 +125,7 @@ class Connection(socketserver.BaseRequestHandler):
 class Sink(socketserver.TCPServer):
     # The control connection can still be in TIME_WAIT when the next
     # supervisor starts in the same private network namespace.
-    allow_reuse_address = storage or pending_shutdown
+    allow_reuse_address = storage or pending_shutdown or restart is not None
 
 
 class Witness(http.server.BaseHTTPRequestHandler):
@@ -125,6 +146,14 @@ class Witness(http.server.BaseHTTPRequestHandler):
                 raise ValueError("unreleased load barrier")
         if self.path == "/resume":
             barrier.set()
+        if self.path == "/pending-old":
+            require(recovery and not old_pending.is_set(), "unexpected old preview peer")
+            interrupted["pending"] = time.monotonic_ns()
+            old_pending.set()
+            if self.connection.recv(1) == b"":
+                interrupted["disconnect"] = time.monotonic_ns()
+                old_disconnected.set()
+            return
         if self.path == "/pending":
             timeline["pending"] = time.monotonic_ns()
             if pending_shutdown:
@@ -272,6 +301,56 @@ def sample(pid):
     return [pid, int(rss[1]), len(list(Path(f"/proc/{pid}/fd").iterdir()))]
 
 
+def interrupt_preview(client, client_fd):
+    require(old_pending.wait(3), "old preview peer never opened")
+    shutdown_target(client, p.pid, client_fd)
+    verify(client)
+    pid = renderer()
+    parent = parent_of(pid)
+    require(Path(f"/proc/{parent}/comm").read_text().strip() == "bwrap",
+            "unexpected old preview parent")
+    status = Path(f"/proc/{pid}/status")
+    delayed = case == "author-recover-delay"
+    fd = os.pidfd_open(pid)
+    try:
+        interrupted.update(renderer=pid, parent=parent)
+        if delayed:
+            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            limit = time.monotonic() + 2
+            while "State:\tT" not in status.read_text():
+                require(time.monotonic() < limit, "renderer still running")
+                time.sleep(.01)
+            interrupted["frozen"] = time.monotonic_ns()
+        interrupted["armed"] = time.monotonic_ns()
+        write("arm-recovery")
+        require(read() == "recovery-armed", "old decision not live")
+        if delayed:
+            require(read() == "deadline-revoked", "native deadline missing")
+            interrupted["revoked"] = time.monotonic_ns()
+            require("State:\tT" in status.read_text(), "old renderer resumed during revocation")
+            interrupted["resumed"] = time.monotonic_ns()
+            signal.pidfd_send_signal(fd, signal.SIGCONT)
+        else:
+            interrupted["signal"] = time.monotonic_ns()
+            signal.pidfd_send_signal(fd, signal.SIGTERM)
+        require(read() == "detached", "old view still attached")
+        interrupted["detached"] = time.monotonic_ns()
+        require(select.select([fd], [], [], 2)[0] == [fd], "old renderer survived")
+        interrupted["exited"] = time.monotonic_ns()
+        require(old_disconnected.wait(2) and not renderers_except(), "old actor survived retirement")
+        verify(client)
+        interrupted["cleared"] = time.monotonic_ns()
+        print("KRECOVER observer", json.dumps(interrupted), file=sys.stderr, flush=True)
+        write("recovery-cleared")
+        report = read()
+        owner_row = report.split()
+        require(len(owner_row) == 3 and owner_row[:2] == ["recovery-cleared", str(p.pid)]
+                and 0 < int(owner_row[2]) < 5_000_000_000, "owner did not clear recovery")
+        print("KRECOVER owner", report, file=sys.stderr, flush=True)
+    finally:
+        os.close(fd)
+
+
 # Linux subreaper. After direct child exit ECHILD must hold, including helper orphans.
 require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -287,7 +366,7 @@ if workspace:
     from picker import keyboard
     recording = Path("/tmp/recording")
     events = recording / "events"
-    events.mkdir(parents=True, exist_ok=storage and os.environ["KOMORI_STORAGE_PHASE"] == "2")
+    events.mkdir(parents=True, exist_ok=restart == "2" or (storage and os.environ["KOMORI_STORAGE_PHASE"] == "2"))
     manifest = events / "original"
     alternative = events / "substitute"
     held = recording / "held"
@@ -300,7 +379,7 @@ if workspace:
     original = Path("input.html").read_bytes()
     if full_workspace or replacement:
         substitute = Path("substitute.json").read_bytes()
-    if full_workspace:
+    if full_workspace or recovery:
         changed = Path("changed.html").read_bytes()
         require(changed == original[:-1] + bytes([original[-1] ^ 1]), "wrong edit")
     signed_hash, = [value for key, value in json.loads(signed)["tags"] if key == "x"]
@@ -367,16 +446,19 @@ if Path("demo").is_file():
         verify(client)
         samples.append(sample(client))
         before_start = number in (("idle", "inspect") if replacement else blank)
-        if case.startswith("author-") and not before_start:
+        recovery_blank = recovery and number.startswith("recovery")
+        if case.startswith("author-") and not (before_start or recovery_blank):
             web_samples.append(sample(renderer()))
         print("STATE", line[6:])
         path = f"/tmp/demo-{number}.png" if number.isdigit() else f"/tmp/{number}.png"
         image = Path(path).read_bytes()
         require(0 < len(image) < 2 << 20, "invalid capture size")
         print("PNG", base64.b64encode(image).decode("ascii"))
-        if action == "retry" and not replacement:
+        if action == "retry" and not replacement and not recovery:
             print("KSESSION refusal captured", file=sys.stderr, flush=True)
         if action == "retire" and case.startswith("author-"):
+            if recovery:
+                require(pending.wait(3), "fresh preview peer never opened")
             timeline["close"] = time.monotonic_ns()
         if paired and action == "hold":
             pid = renderer()
@@ -391,6 +473,12 @@ if Path("demo").is_file():
                     "candidate": [3, 1, 4], "repaired": [3, 1, 4, 2],
                     "refused-1": [1, 4], "refused-2": [1, 4], "refused-3": [1, 4],
                     "2": [1, 4, 2], "3": [1, 4, 2], "4": [1, 4, 2],
+                }[number]
+            elif recovery:
+                files = {
+                    "idle": [], "inspect": [3, 1, 2], "1": [1, 2],
+                    "recovery": [], "recovery-details": [], "recovery-refused": [1, 2],
+                    "2": [1, 2],
                 }[number]
             elif multiple:
                 if number == "inspect":
@@ -413,7 +501,19 @@ if Path("demo").is_file():
                 require(not hits and not renderers_except(), "navigation or renderer before Preview")
                 print("KBLANK", number, file=sys.stderr, flush=True)
             print("KFILES", number, [(i, mask) for i, mask, _, _ in accessed], file=sys.stderr, flush=True)
-            if replacement:
+            if recovery:
+                if recovery_blank:
+                    require(not renderers_except(), "renderer during blank recovery")
+                if action == "fault":
+                    interrupt_preview(client, client_fd)
+                    continue
+                if number == "recovery-details":
+                    html.write_bytes(changed)
+                    print("KRECOVER edit", hashlib.sha256(changed).hexdigest(), file=sys.stderr, flush=True)
+                if number == "recovery-refused":
+                    html.write_bytes(original)
+                    print("KRECOVER edit", signed_hash, file=sys.stderr, flush=True)
+            elif replacement:
                 if number in ("1", "repaired"):
                     address.write_bytes(other)
                 elif number == "candidate":
@@ -454,7 +554,8 @@ if Path("demo").is_file():
             if storage and number.isdigit():
                 print("KSTORE edge", number, time.monotonic_ns() // 1000, file=sys.stderr, flush=True)
             print("KSESSION key", action, file=sys.stderr, flush=True)
-            sent = press({"replace": "preview", "retry": "reload", "retire": "quit"}.get(action, action))
+            sent = press({"replace": "preview", "retry": "reload", "retire": "quit",
+                          "history": "f12"}.get(action, action))
             if storage and number.isdigit():
                 storage_shortcuts.append(sent)
             if action == "retire":
@@ -663,6 +764,7 @@ print(
             "children": 0,
             "timeline": timeline,
             **({"shutdown_targets": targets} if pending_shutdown else {}),
+            **({"recovery": interrupted, "window_ids": window_ids} if recovery else {}),
             "case": case,
             "run": os.environ["RUN"],
             "input": hashlib.sha256(Path("input.html").read_bytes()).hexdigest(),

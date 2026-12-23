@@ -42,7 +42,7 @@ observer = Observer(dbus.service.BusName(interface, bus), "/observer")
 focus = []
 
 
-def windows(*, close_pid=None):
+def windows(*, close_pid=None, identify=False):
     # Cross-check the Wayland listener against the compositor's private bus owner.
     with socket.socket(socket.AF_UNIX) as display:
         display.connect("/run/test/koodu-test")
@@ -55,6 +55,8 @@ def windows(*, close_pid=None):
         callDBus("org.komori.Observer", "/observer", "org.komori.Observer", "Sample",
                  JSON.stringify(workspace.windowList().map(w => [w.pid, w === workspace.activeWindow, w.caption])));
     """
+    if identify:
+        command = command.replace("w.caption]", "w.caption, String(w.internalId)]")
     if close_pid is not None:
         command += f"""
         const list = workspace.windowList();
@@ -78,12 +80,18 @@ def windows(*, close_pid=None):
     return observer.current
 
 
-def verify(pid, *, close=False, waiting=False):
-    current = [[target, active] for target, active, _ in windows(close_pid=pid if close else None)]
+def verify(pid, *, close=False, waiting=False, identities=None):
+    rows = windows(close_pid=pid if close else None, identify=identities is not None)
+    current = [row[:2] for row in rows]
     if waiting and current == []:
         return False
     if current != [[pid, True]]:
         raise ValueError((pid, current))
+    if identities is not None:
+        identity = rows[0][3]
+        if not identity or (identities and identity != identities[0]):
+            raise ValueError("GTK window changed")
+        identities.append(identity)
 
     focus.append(current)
     return True
