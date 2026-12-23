@@ -231,6 +231,84 @@ class AgentWork(unittest.TestCase):
         self.assertIn("1 passed", detail.read_text())
         self.assertFalse((run / "tmp").exists())
 
+    def test_ci_evidence_survives_disposable_run(self):
+        ci = self.repo / "dev/ci"
+        shutil.copyfile(TOOL.with_name("ci"), ci)
+        rows = runpy.run_path(str(TOOL.with_name("test_ci.py")))["CONTROL_ROWS"]
+        controls = self.repo / "dev/check-u1"
+        controls.write_text("#!/bin/sh\ncat <<'ROWS'\n" + "\n".join(rows) + "\nROWS\n"
+                            'touch "$TMPDIR/scratch-marker" "$CARGO_TARGET_DIR/build-marker"\n')
+        gate = self.repo / "dev/test_ci.py"
+        for exit_code in (0, 67):
+            gate.write_text("print('Ran 10 tests in 0.1s\\nOK')\n"
+                            f"raise SystemExit({exit_code})\n")
+            self.git("add", ".")
+            self.git("commit", "-m", f"CI retention fixture {exit_code}")
+            result = self.call("run", "ci", "--", sys.executable, str(ci), "--controls",
+                               code=0 if exit_code == 0 else 1)
+            run = Path(json.loads(result.stdout)["evidence"]).parent
+            retained = list((run / "evidence").glob("komori-ci-*"))
+            self.assertEqual(len(retained), 1, "CI logs lost during wrapper cleanup")
+            self.assertIn("Ran 10 tests", (retained[0] / "gate.log").read_text())
+            self.assertEqual((retained[0] / "controls.log").exists(), exit_code == 0)
+            self.assertFalse((retained[0] / "passed").exists())
+            self.assertFalse((retained[0] / "SHA256SUMS").exists())
+            self.assertFalse(list(retained[0].rglob("*-marker")))
+            self.assertFalse((run / "tmp").exists())
+            self.assertFalse((run / "target").exists())
+
+    def test_full_ci_receipt_and_late_failure_survive_disposable_run(self):
+        ci = self.repo / "dev/ci"
+        shutil.copyfile(TOOL.with_name("ci"), ci)
+        runner = self.repo / "retention.py"
+        runner.write_text('''import os, pathlib, runpy, sys
+ci = runpy.run_path('dev/ci')
+namespace = ci['main'].__globals__
+stage = ci['stage']
+failure = sys.argv.pop()
+# Synthetic producers exercise retention only, never product validation.
+def validate(name, log):
+    if log != 'retention observation\\n':
+        raise ValueError('unexpected retention fixture output')
+namespace['validate'] = validate
+def produce(dest, name, command, env):
+    code = ("import os,pathlib; print('retention observation'); "
+            "pathlib.Path(os.environ['TMPDIR'],'scratch-marker').touch(); "
+            "p=pathlib.Path(os.environ['CARGO_TARGET_DIR']); "
+            "p.mkdir(parents=True,exist_ok=True); (p/'build-marker').touch(); "
+            + ('raise SystemExit(67)' if name == failure else ''))
+    return stage(dest, name, [sys.executable, '-c', code], env)
+namespace['stage'] = produce
+ci['main']()
+''')
+        self.git("add", ".")
+        self.git("commit", "-m", "Synthetic CI retention producers")
+        for failure in ("none", "desktop"):
+            result = self.call("run", "ci-full", "--", sys.executable, str(runner), failure,
+                               code=0 if failure == "none" else 1)
+            run = Path(json.loads(result.stdout)["evidence"]).parent
+            retained = list((run / "evidence").glob("komori-ci-*"))
+            self.assertEqual(len(retained), 1)
+            dest = retained[0]
+            expected = ("gate", "release", "native", "desktop")
+            if failure == "none":
+                expected += ("mutations",)
+            self.assertEqual(sorted(p.name for p in dest.glob("*.log")),
+                             sorted(name + ".log" for name in expected))
+            for name in expected:
+                self.assertEqual((dest / (name + ".log")).read_text(), "retention observation\n")
+            if failure == "none":
+                verified = subprocess.run([sys.executable, str(ci), "--verify", str(dest)],
+                                          cwd=self.repo, env=self.env, text=True, capture_output=True)
+                self.assertEqual(verified.returncode, 0, verified.stderr)
+                self.assertIn(self.git("rev-parse", "HEAD"), verified.stdout)
+            else:
+                self.assertFalse((dest / "passed").exists())
+                self.assertFalse((dest / "SHA256SUMS").exists())
+            self.assertFalse(list(dest.rglob("*-marker")))
+            self.assertFalse((run / "tmp").exists())
+            self.assertFalse((run / "target").exists())
+
     def test_seed_eviction_obeys_live_lock(self):
         run = self.new()
         base = run.parent.parent

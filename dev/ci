@@ -227,12 +227,14 @@ def main():
     controls_only = sys.argv[1:] == ["--controls"]
     if len(sys.argv) != 1 and not controls_only:
         raise SystemExit("usage: dev/ci [--controls | --verify DIRECTORY]")
-    dest = Path(tempfile.mkdtemp(prefix="komori-ci-"))
+    scratch = Path(tempfile.mkdtemp(prefix="komori-ci-"))
+    evidence = os.environ.get("KOMORI_EVIDENCE_DIR")
+    dest = Path(tempfile.mkdtemp(prefix="komori-ci-", dir=evidence)) if evidence else scratch
     print(f"Checking {head}  {dest}", flush=True)
-    target = Path(os.environ.get("CARGO_TARGET_DIR", dest / "targets"))
+    target = Path(os.environ.get("CARGO_TARGET_DIR", scratch / "targets"))
     if not target.is_absolute() or target.resolve().is_relative_to(ROOT) or dest.is_relative_to(ROOT):
         raise SystemExit("keep TMPDIR and absolute CARGO_TARGET_DIR outside the checkout")
-    env = dict(os.environ, TMPDIR=str(dest), PYTHONDONTWRITEBYTECODE="1",
+    env = dict(os.environ, TMPDIR=str(scratch), PYTHONDONTWRITEBYTECODE="1",
                CARGO_NET_OFFLINE="true", CARGO_TERM_COLOR="never", CARGO_TERM_QUIET="false",
                CARGO_TERM_VERBOSE="false", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
     env.pop("KOMORI_MUTATION_ROOT", None)

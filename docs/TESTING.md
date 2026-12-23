@@ -99,6 +99,12 @@ The gate runs release fixtures, both U1 selections, desktop checks and the 17 [w
 
 Inspect the printed private directory. A complete run writes `passed` with the commit and `SHA256SUMS` for the gate, release, native, desktop and mutation logs plus the commit marker. Verify older receipts with their original checkout. Use `dev/ci --verify DIRECTORY` on the same clean revision to reject incomplete or changed records. This checks consistency only. Retain failed runs. No log proves independent review or real UI behavior. Run affected platform and SDK checks separately. Push only after review. Automatic GitHub runs are disabled.
 
+Under `dev/agent-work`, CI keeps top-level stage logs and full-CI receipts in
+`KOMORI_EVIDENCE_DIR`, separate from disposable builds and child scratch.
+Failed stages retain their logs. Controls-only runs create no full-CI receipt.
+U1, mutation and SDK replay raw observations still need explicit export from
+scratch before cleanup when required for review.
+
 ## Fleet controls
 
 Run `dev/ci --controls` locally with Bash, Git and Python 3. The same selection
