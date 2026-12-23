@@ -472,7 +472,11 @@ def keyboard_edges(case, log):
     return pressed
 
 
-def check_review(case, client, log):
+def check_review(case, client, log, edges, close_ns):
+    check(type(edges) is list and len(edges) == (4 if case == REVIEW_CASE else 3)
+          and all(type(t) is int for t in edges) and 0 < edges[0] < edges[1] < edges[2],
+          "missing client start, Open or Preview dispatch")
+    started, opened, preview = edges[:3]
     if case == RED:
         expected = [("baseline", 1)]
         actions = iter(())
@@ -494,13 +498,13 @@ def check_review(case, client, log):
                if line.startswith(OBS)]
     check(len(indexed) == len(expected), "missing or extra request UI evidence")
     positions, deadlines, samples, times = {}, {}, {}, {}
-    last_time = 0
+    last_time = preview
     window = None
     for (index, row), (stage, generation) in zip(indexed, expected, strict=True):
         check(type(row) is list and len(row) == 6, "invalid request observation")
         action, gen, timestamp, pid, identity, data = row
         check(action == stage and type(gen) is int and gen == generation
-              and type(timestamp) is int and last_time < timestamp
+              and type(timestamp) is int and last_time < timestamp < close_ns
               and pid == client and type(pid) is int and type(identity) is str and identity
               and (window is None or window == identity), "wrong request observation order or owner")
         window, last_time = identity, timestamp
@@ -533,6 +537,8 @@ def check_review(case, client, log):
         return
 
     first = deadlines[(1, "shown")]
+    check(20 * NS <= first <= 20 * NS + times[1, "pending"] - started,
+          "first deadline outside the host lifetime")
     # GTK compares the same widget at the synchronous marker update. The
     # owner-checked AT-SPI sample corroborates focus after it becomes visible.
     first_focus = focus_record(1, samples[(1, "pending")], log)
@@ -543,8 +549,8 @@ def check_review(case, client, log):
         check(len(starts) == 1 and starts[0][0] < pressed[(0, "preview")],
               "expected one supervisor timestamp before Preview")
         stamp = re.fullmatch(r"KREQSTART ([1-9][0-9]*)", starts[0][1])
-        check(stamp and int(stamp[1]) < times[1, "pending"]
-              and int(stamp[1]) + 20 * NS <= times[1, "expired"] < times[1, "pending"] + 22 * NS,
+        check(stamp and opened < int(stamp[1]) <= preview
+              and preview + 20 * NS <= times[1, "expired"] < times[1, "pending"] + 22 * NS,
               "supervisor did not observe the request deadline")
         expected_native = [
             f"KREQUEST pending 1 {first}", first_focus, f"KREQUEST review 1 1 {first}",
@@ -567,6 +573,9 @@ def check_review(case, client, log):
         return
 
     second = deadlines[(2, "shown")]
+    check(times[1, "stale"] < edges[3] < times[2, "pending"]
+          and second <= 20 * NS + times[2, "pending"] - started,
+          "second deadline outside the reload interval")
     check(first == deadlines[(1, "reopened")] == deadlines[(1, "stale")]
           and second == deadlines[(2, "stale")] and 0 < second - first < 20 * NS,
           "invalid generation-bound request deadline")
@@ -621,7 +630,7 @@ def verify(case, record, log):
     if case == REVIEW_CASE:
         nav.append("KNAV srcdoc")
     check(frames.records(log, "KNAV") == nav, "request navigation policy changed")
-    check_review(case, record["client"], log)
+    check_review(case, record["client"], log, record["request_edges"], record["timeline"]["close"])
 
     expected = [
         "KBLANK idle", "KFILES idle []",

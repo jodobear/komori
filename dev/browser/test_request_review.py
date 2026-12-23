@@ -43,7 +43,7 @@ def ui(stage, generation, deadline):
 
 
 def transcript(case=review.REVIEW_CASE):
-    lines, stamp = [], 0
+    lines, stamp = [], 2 * review.NS
 
     def keys(*codes):
         for state in (1, 0):
@@ -59,8 +59,7 @@ def transcript(case=review.REVIEW_CASE):
 
     keys(29, 24)
     if case == review.EXPIRY:
-        lines.append("KREQSTART 1")
-        stamp = review.NS
+        lines.append("KREQSTART 2000000000")
     keys(29, 28)
     lines.append("KSESSION expired")
     if case == review.RED:
@@ -78,7 +77,7 @@ def transcript(case=review.REVIEW_CASE):
         observe("shown", 1)
     if case == review.EXPIRY:
         lines.extend(["KREQUEST expired 1", "KREQUEST deadline 1 20000000000 20000100000"])
-        stamp = 20 * review.NS
+        stamp = 22 * review.NS
         observe("expired", 1)
     elif case == review.REVIEW_CASE:
         observe("activate", 1, [review.DISMISS, "/dismiss"])
@@ -95,6 +94,7 @@ def transcript(case=review.REVIEW_CASE):
         keys(29, 19)
         lines.extend(["KSESSION disconnect 1", "KSESSION open 2",
                       "KREQUEST pending 2 23000000000", 'KREQUEST focus 2 unchanged "Close" "Close"'])
+        stamp = 5 * review.NS
         observe("pending", 2)
         observe("activate", 2, [review.REVIEW, "/review"])
         lines.append("KREQUEST review 2 3 23000000000")
@@ -118,6 +118,13 @@ def transcript(case=review.REVIEW_CASE):
     return lines
 
 
+def check_record(case, client, lines, close=23 * review.NS):
+    edges = [1, review.NS, 2 * review.NS]
+    if case == review.REVIEW_CASE:
+        edges.append(5 * review.NS)
+    review.check_review(case, client, lines, edges, close)
+
+
 class RequestReview(unittest.TestCase):
     def test_only_resample_retiring_controls(self):
         driver = object.__new__(review.Driver)
@@ -131,15 +138,25 @@ class RequestReview(unittest.TestCase):
             driver.sample("stale", 1)
 
     def test_supervisor_must_observe_the_decision_window(self):
-        for start in ("KREQSTART 2", "KREQSTART 0", "KREQSTART 1\nKREQSTART 2"):
+        for start in ("KREQSTART 99", "KREQSTART 2000000001", "KREQSTART 0", "KREQSTART 1\nKREQSTART 2"):
             lines = transcript(review.EXPIRY)
-            lines[lines.index("KREQSTART 1")] = start
+            lines[lines.index("KREQSTART 2000000000")] = start
             with self.subTest(start=start), self.assertRaises(ValueError):
-                review.check_review(review.EXPIRY, 40, lines)
+                check_record(review.EXPIRY, 40, lines)
+
+    def test_samples_after_close_and_impossible_host_deadlines(self):
+        for case in review.CASES:
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                check_record(case, 40, transcript(case), close=2 * review.NS + 1)
+        for case in (review.EXPIRY, review.REVIEW_CASE):
+            lines = [line.replace("20000000000", "11000000000").replace("20000100000", "11000100000")
+                     .replace("20.000000000 s", "11.000000000 s") for line in transcript(case)]
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                check_record(case, 40, lines)
 
     def test_accepts_exact_review_baseline_and_expiry_records(self):
         for case in review.CASES:
-            review.check_review(case, 40, transcript(case))
+            check_record(case, 40, transcript(case))
 
     def test_rejects_wrong_native_effects(self):
         for old, changed in (
@@ -158,7 +175,7 @@ class RequestReview(unittest.TestCase):
                 lines = transcript()
                 lines[lines.index(old)] = changed
                 with self.assertRaises(ValueError):
-                    review.check_review(review.CASES[0], 40, lines)
+                    check_record(review.CASES[0], 40, lines)
 
     def test_rejects_early_or_unbound_expiry(self):
         old = "KREQUEST deadline 1 20000000000 20000100000"
@@ -170,7 +187,7 @@ class RequestReview(unittest.TestCase):
             lines = transcript(review.EXPIRY)
             lines[lines.index(old)] = changed
             with self.subTest(changed=changed), self.assertRaises(ValueError):
-                review.check_review(review.EXPIRY, 40, lines)
+                check_record(review.EXPIRY, 40, lines)
 
     def test_requires_reload_and_retire_after_keyboard_delivery(self):
         for code, affected in ((19, "KSESSION disconnect 1"), (16, "KSESSION disconnect 2")):
@@ -179,7 +196,7 @@ class RequestReview(unittest.TestCase):
             key = f"[0] wl_keyboard#4.key(1, 1, {code}, 1)"
             lines.insert(lines.index(key), affected)
             with self.subTest(affected=affected), self.assertRaises(ValueError):
-                review.check_review(review.REVIEW_CASE, 40, lines)
+                check_record(review.REVIEW_CASE, 40, lines)
 
     def test_collapsed_preview_really_leaves_accessible_tree(self):
         nodes = ui("collapsed", 1, 20)
@@ -254,6 +271,6 @@ class RequestReview(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 11 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 12 or result.skipped or result.expectedFailures:
         raise SystemExit(1)
     print("Request review controls passed")

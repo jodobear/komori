@@ -423,6 +423,7 @@ if workspace:
         return list(struct.iter_unpack("iIII", os.read(watch, 4096)))
 
 registry, client_env = request_review.registry() if request else (None, os.environ)
+request_edges = [time.monotonic_ns()] if request else []
 p = sp.Popen(
     ["/lab/owner"] if bound else ["/usr/bin/python3", "-IB", "/lab/probe.py"],
     env=dict(client_env, CASE=client_case),
@@ -580,6 +581,8 @@ if Path("demo").is_file():
                 print("KREQSTART", time.monotonic_ns(), file=sys.stderr, flush=True)
             sent = press({"replace": "preview", "retry": "reload", "retire": "quit",
                           "history": "f12"}.get(action, action))
+            if request and action in ("open", "preview", "reload"):
+                request_edges.append(sent)
             if storage and number.isdigit():
                 storage_shortcuts.append(sent)
             if action == "retire":
@@ -804,7 +807,8 @@ print(
             "run": os.environ["RUN"],
             "input": hashlib.sha256(Path("input.html").read_bytes()).hexdigest(),
             "port_times": port_times,
-            **({"request_accepts": request_accepts, "request_exit": request_exit} if request else {}),
+            **({"request_accepts": request_accepts, "request_exit": request_exit,
+                "request_edges": request_edges} if request else {}),
         }
     ),
     flush=True,
