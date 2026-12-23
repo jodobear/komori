@@ -7,7 +7,7 @@ use gtk::{gio, prelude::*};
 use komori::admission::VerifiedManifest;
 use std::{collections::BTreeSet, path::PathBuf};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Recording {
     pub directory: Option<PathBuf>,
     pending: Option<(gio::Cancellable, Request)>,
@@ -53,6 +53,12 @@ impl Recording {
 
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    pub fn accepts(&self, ticket: &gio::Cancellable) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|(active, _)| active == ticket && !ticket.is_cancelled())
     }
 
     pub fn cancelling(&self) -> bool {
@@ -203,6 +209,7 @@ fn short_id(manifest: &VerifiedManifest) -> String {
     format!("{}…", &manifest.manifest_id()[..12])
 }
 
+#[derive(Clone)]
 struct Observation {
     manifest: VerifiedManifest,
     eligibility: Eligibility,

@@ -112,6 +112,7 @@ fn artifact_reason(failure: &Failure) -> String {
 pub(super) struct Selected {
     pub manifest: VerifiedManifest,
     pub pin: String,
+    event: EventId,
     reason: SelectionReason,
     artifact: Result<CheckedArtifact, Failure>,
 }
@@ -199,6 +200,7 @@ fn select_artifact(
     Ok(Selected {
         manifest: manifest.clone(),
         pin,
+        event: id,
         reason,
         artifact,
     })
@@ -233,6 +235,10 @@ impl Outcome {
             .ok()
     }
 
+    pub fn selected_event(&self) -> Option<EventId> {
+        self.selected().map(|selected| selected.event)
+    }
+
     pub fn report(&self) -> (inspect::Report, String) {
         let decoded = match &self.0 {
             Ok(decoded) => decoded,
@@ -243,6 +249,7 @@ impl Outcome {
                         identity: String::new(),
                         domains: String::new(),
                         verified: false,
+                        selected_event: None,
                     },
                     format!("{reason} Copy the original bare naddr or nevent."),
                 );
@@ -305,6 +312,7 @@ impl Outcome {
                 identity: identity.join("\n"),
                 domains,
                 verified,
+                selected_event: self.selected_event(),
             },
             recovery,
         )
