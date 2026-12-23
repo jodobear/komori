@@ -220,6 +220,16 @@ impl State {
             .map_or("", |report| report.identity.as_str())
     }
 
+    fn show_identity(&self) -> bool {
+        self.recording.summary.is_empty() || self.recording.details_expanded
+    }
+
+    fn toggle_recording_details(&mut self) {
+        if !self.recording.summary.is_empty() {
+            self.recording.details_expanded = !self.recording.details_expanded;
+        }
+    }
+
     fn timeline(&self) -> String {
         self.history
             .iter()
@@ -274,6 +284,7 @@ impl State {
 enum Action {
     AddressEdited,
     Replay(Request),
+    ToggleRecordingDetails,
     FocusAddress,
     Open,
     Chosen(gio::Cancellable, choose::Selection),
@@ -436,9 +447,32 @@ impl Component for Window {
                             set_label: POLICY,
                         },
 
+                        gtk::Label {
+                            set_wrap: true,
+                            set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                            set_xalign: 0.0,
+                            #[watch]
+                            set_visible: !model.state.recording.summary.is_empty(),
+                            #[watch]
+                            set_label: &model.state.recording.summary,
+                        },
+
+                        gtk::Button {
+                            set_halign: gtk::Align::Start,
+                            #[watch]
+                            set_visible: !model.state.recording.summary.is_empty(),
+                            #[watch]
+                            set_label: if model.state.recording.details_expanded {
+                                "Hide recording details"
+                            } else {
+                                "Show recording details"
+                            },
+                            connect_clicked => Action::ToggleRecordingDetails,
+                        },
+
                         gtk::Frame {
                             #[watch]
-                            set_visible: !model.state.identity().is_empty(),
+                            set_visible: model.state.show_identity() && !model.state.identity().is_empty(),
                             gtk::Label {
                                 add_css_class: "monospace",
                                 set_margin_all: 16,
@@ -455,6 +489,8 @@ impl Component for Window {
                             set_wrap: true,
                             set_wrap_mode: gtk::pango::WrapMode::WordChar,
                             set_xalign: 0.0,
+                            #[watch]
+                            set_visible: model.state.show_identity(),
                             #[watch]
                             set_label: model.state.current.as_ref().map_or("", |v| v.domains.as_str()),
                         },
@@ -579,6 +615,7 @@ impl Component for Window {
                     });
                 }
             }
+            Action::ToggleRecordingDetails => self.state.toggle_recording_details(),
             Action::Reload => {
                 if let Some(pair) = &self.pair
                     && self.state.begin()
@@ -625,6 +662,52 @@ mod tests {
     use crate::pointers::{EVENT_ID, PUBLISHER, encode, exact, named, tlv};
 
     #[test]
+    fn recording_details_share_the_summary_without_retaining_a_replaced_selection() {
+        let fixture = fixture::Recording::new("summary");
+        let mut window = Window {
+            pair: None,
+            state: State {
+                phase: Phase::Empty(ADDRESS_PROMPT),
+                ..State::default()
+            },
+        };
+        window.state.recording.directory = Some(fixture.0.clone());
+        let address = encode("naddr", &named(PUBLISHER, b"koodu-test"));
+        window.edit_address(&address);
+        let resolve = |state: &mut State| {
+            let read = state.recording.begin(&address, Request::Resolve).unwrap();
+            let outcome = crate::replay::resolve(&read.input, &read.directory, || false);
+            state.replayed(read.cancel, outcome);
+        };
+        resolve(&mut window.state);
+        assert_eq!(window.state.title(), "Verified build");
+        assert_eq!(
+            window.state.recording.summary,
+            "Selected event eb0e03ae3dc7… · No active build",
+        );
+        assert!(!window.state.show_identity());
+        window.state.toggle_recording_details();
+        assert!(window.state.show_identity());
+        assert!(window.state.identity().contains(EVENT_ID));
+
+        std::fs::remove_file(fixture.0.join("events/valid")).unwrap();
+        resolve(&mut window.state);
+        assert!(window.state.show_identity());
+        assert_eq!(window.state.title(), "No matching manifest");
+        let refusal = "No selected event · No active build\nCheck the recording or request a different address.";
+        assert_eq!(window.state.recording.summary, refusal);
+        window.state.toggle_recording_details();
+        assert!(!window.state.show_identity());
+        assert_eq!(window.state.recording.summary, refusal);
+
+        window.state.toggle_recording_details();
+        window.edit_address(&encode("nevent", &exact(fixture::OTHER)));
+        assert!(window.state.recording.summary.is_empty());
+        assert!(!window.state.recording.details_expanded);
+        assert!(!window.state.identity().contains(EVENT_ID));
+    }
+
+    #[test]
     fn replacement_discards_a_completed_replay_before_presenting_the_new_pin() {
         let record = fixture::Recording::new("held");
         record.add("optional");
@@ -647,12 +730,12 @@ mod tests {
                 .unwrap();
             let outcome =
                 crate::replay::resolve(&read.input, &read.directory, || read.cancel.is_cancelled());
-            assert!(outcome.report().verified);
+            assert!(outcome.report().0.verified);
             (read.cancel, outcome)
         };
 
         let (old, held) = resolve(&mut window, &address);
-        assert!(held.report().identity.contains(EVENT_ID));
+        assert!(held.report().0.identity.contains(EVENT_ID));
         let replacement = encode("nevent", &exact(fixture::OTHER));
         window.edit_address(&replacement);
         assert!(old.is_cancelled());

@@ -14,6 +14,8 @@ pub(super) struct Recording {
     pin_candidate: Option<String>,
     last_checked: Option<Observation>,
     pinned: bool,
+    pub summary: String,
+    pub details_expanded: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +57,8 @@ impl Recording {
         self.pin_candidate = None;
         self.last_checked = None;
         self.pinned = false;
+        self.summary.clear();
+        self.details_expanded = false;
     }
 
     pub fn begin(&mut self, address: &str, request: Request) -> Option<Read> {
@@ -75,6 +79,7 @@ impl Recording {
         };
         let cancel = gio::Cancellable::new();
         self.pending = Some(cancel.clone());
+        self.summary.clear();
         Some(Read {
             directory,
             input,
@@ -94,12 +99,25 @@ impl Recording {
         if cancel.is_cancelled() {
             return None;
         }
-        let mut report = outcome.report();
+        let (mut report, recovery) = outcome.report();
         let selected = outcome.selected();
+        self.summary = match selected {
+            Some(selected) => format!(
+                "Selected event {}… · No active build",
+                &selected.manifest.manifest_id()[..12],
+            ),
+            None => "No selected event · No active build".into(),
+        };
+        if !recovery.is_empty() {
+            self.summary.push('\n');
+            self.summary.push_str(&recovery);
+        }
         if let Some(selected) = selected {
             self.pin_candidate = Some(selected.pin.clone());
             if let Some(last) = &self.last_checked {
-                Comparison::between(last, selected).append_to(&mut report.identity);
+                let comparison = Comparison::between(last, selected);
+                comparison.append_to(&mut report.identity, inspect::domains);
+                comparison.append_to(&mut self.summary, compact_domains);
             }
         } else if !self.pinned {
             self.pin_candidate = None;
@@ -151,7 +169,7 @@ impl Comparison {
         }
     }
 
-    fn append_to(&self, identity: &mut String) {
+    fn append_to(&self, identity: &mut String, domains: fn(&[String]) -> String) {
         identity.push_str(match (self.event_changed, self.hash_changed) {
             (false, _) => "\nSame signed event",
             (true, false) => "\nDifferent signed event · same HTML hash",
@@ -160,8 +178,10 @@ impl Comparison {
         if self.publisher_changed {
             identity.push_str("\nDifferent signed publisher");
         }
-        self.required.append_to(identity, "Required declarations");
-        self.optional.append_to(identity, "Optional declarations");
+        self.required
+            .append_to(identity, "Required declarations", domains);
+        self.optional
+            .append_to(identity, "Optional declarations", domains);
         match self.eligibility {
             Some((before, after)) if before != after => {
                 identity.push_str(&format!(
@@ -173,6 +193,15 @@ impl Comparison {
             None => identity.push_str("\nDomain check    Unchecked for this read"),
             Some(_) => {}
         }
+    }
+}
+
+fn compact_domains(names: &[String]) -> String {
+    let text = inspect::domains(names);
+    if text.len() > 48 {
+        format!("{} domains", names.len())
+    } else {
+        text
     }
 }
 
@@ -204,12 +233,12 @@ impl DomainChanges {
         }
     }
 
-    fn append_to(&self, identity: &mut String, label: &str) {
+    fn append_to(&self, identity: &mut String, label: &str, domains: fn(&[String]) -> String) {
         if !self.added.is_empty() || !self.removed.is_empty() {
             identity.push_str(&format!(
                 "\n{label}    Added {} · Removed {}",
-                inspect::domains(&self.added),
-                inspect::domains(&self.removed),
+                domains(&self.added),
+                domains(&self.removed),
             ));
         }
     }
@@ -330,7 +359,8 @@ mod tests {
         );
         let next = replay::resolve(&other, &record.0, || false);
         let mut text = String::new();
-        Comparison::between(&before, next.selected().unwrap()).append_to(&mut text);
+        Comparison::between(&before, next.selected().unwrap())
+            .append_to(&mut text, inspect::domains);
         assert!(text.contains("Different signed event · different HTML hash"));
         assert!(text.contains("Different signed publisher"));
         assert!(text.contains("Unchecked for this read"));

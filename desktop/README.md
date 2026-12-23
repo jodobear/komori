@@ -56,10 +56,12 @@ reading the recording. Use these actions to check versions.
 | Refresh | Ctrl+R or F5 | Drop the pin and reread the original address. A pasted `nevent` still requests its exact event. |
 | Clear address | Escape | Cancel pending work and clear the address, report and pin. |
 
-The report explains why the event won. It compares the event ID, publisher,
-HTML hash, domain declarations and domain check with the previous checked
-artifact. Optional declarations grant no domains. A failed read keeps the
-last checked artifact separate from the current result.
+The summary shows a short selected event ID, what changed since the last
+checked artifact and how to recover from a refusal. The inspector has no
+active build. To see the full verified identity, exact pin, selection reason
+and domain declarations, Tab to **Show recording details** and press Space.
+Press Space again to collapse the details. The summary and recovery controls
+stay available. Optional declarations grant no domains.
 
 A missing pin stays pinned. Use Refresh to check the original address.
 A verified manifest remains available to pin after an artifact refusal.
@@ -284,7 +286,9 @@ socket or connect calls in the inspector trace.
 Run `python3 -B dev/picker.py "$binary" --recording` and repeat with
 `--recording-2x`. Check Resolve before and after pasting, select the signed
 event, pin it, remove it and retry. Refresh should select the other event
-with the same HTML hash and a different optional request. File watches
+with the same HTML hash and a different optional request. The trial uses Tab
+and Space to expand and collapse details, checks focus and report bounds,
+and retries with details collapsed. File watches
 require no recording files to open on paste and no artifact to open on a
 pin miss. They cannot identify the reader. Damage the HTML, Pin, restore
 and retry. Repeat the damage and repair on the same pin. F5 checks the

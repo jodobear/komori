@@ -3,6 +3,7 @@ import argparse
 from contextlib import contextmanager
 import ctypes
 import hashlib
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ RECORDING_CASES = ('recording', 'recording-2x', *HELD_CASES)
 ENTRY_CASES = (*ADDRESS_CASES, *RECORDING_CASES)
 KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12', *ENTRY_CASES)
 SENSITIVE = 1 << 24  # AT-SPI reports sensitivity for GTK controls.
+FOCUSED = 1 << 12
 NAMED_ADDRESS = (
     'naddr1qq9xkmm0v36j6ar9wd6qygxlcy27a4t0clnweksqywgmeh37hdrurtw8ejygk6sqwr9ftzp3hypsgqqq3yus'
     'zythwden5te0dahx2tn90psk6urvv5q3zamnwvaz7tm5wahjuetcv9khqmr929zypd'
@@ -114,7 +116,8 @@ def keyboard(owner, clock=time.monotonic_ns):
             return clock()
         keys = {
             'focus': (29, 38), 'select': (29, 30), 'copy': (29, 46), 'paste': (29, 47),
-            'backspace': (14,), 'f5': (63,), 'enter': (28,), 'open': (29, 24), 'preview': (29, 28),
+            'backspace': (14,), 'tab': (15,), 'space': (57,), 'f5': (63,), 'enter': (28,),
+            'open': (29, 24), 'preview': (29, 28),
             'reload': (29, 19), 'pin': (29, 25), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,),
         }[name]
         started = clock()
@@ -263,7 +266,7 @@ def check_reports(lines, stages):
     require(waiting is None and seen == [s for s in stages if s in reports], 'missing report bounds')
 
 
-def report_bounds(stage, nodes, expected):
+def report_bounds(stage, nodes, expected, *, prefix=False):
     import dbus
 
     def bounds(node):
@@ -283,6 +286,8 @@ def report_bounds(stage, nodes, expected):
         samples = [(i, list(map(int, api.GetCharacterExtents(i, dbus.UInt32(1), timeout=2))))
                    for i in sample_offsets(text)]
         rows.append((text, bounds(node), samples))
+        if prefix and len(rows) == len(expected):
+            break
     size = bounds(window)
     viewport, = [bounds(node) for _, name, node in nodes if name == 'Inspection report']
     check_bounds(size, rows, expected, viewport)
@@ -1019,6 +1024,17 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
     tied = 'Lowest signed event ID at newest timestamp'
     named = 'Only matching signed event'
     exact = 'Matched the exact signed event ID'
+    show = 'Show recording details'
+    hide = 'Hide recording details'
+    same = 'Same signed event'
+    changed = ('Different signed event · same HTML hash\n'
+               'Optional declarations    Added shell · Removed None')
+    miss_recovery = 'Check the recording or request a different address.'
+    damage_recovery = 'HTML differs from the signed hash. Select the exact build.'
+    unchecked = 'Domain check    Unchecked for this read'
+
+    def selected(event):
+        return f"Selected event {event['id'][:12]}… · No active build"
 
     def last_checked(event):
         return f"Last checked artifact    {event['id']} · No required domains"
@@ -1038,17 +1054,25 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
             f"Created at     {event['created_at']}",
             f"SHA-256        {fields['x']}",
             f'Pin            {pin}',
-            ('HTML differs from the signed hash. Select the exact build.'
-             if damaged else 'Verified artifact · 119 bytes'),
         ]
+        if not damaged:
+            identity.append('Verified artifact · 119 bytes')
         if comparison:
             identity.append(comparison)
         if damaged:
-            identity.extend(['Domain check    Unchecked for this read', last_checked(event)])
+            identity.extend([unchecked, last_checked(event)])
         return '\n'.join(identity), f'Required       None\nOptional       {optional}'
 
-    def capture(stage, title, detail, report, *, address=NAMED_ADDRESS, enabled=None, files=()):
-        expected = [title, detail, POLICY, *report]
+    def capture(stage, title, detail, report, *, address=NAMED_ADDRESS, enabled=None, files=(),
+                summary=None, expanded=False, focused=False):
+        expected = [title, detail, POLICY]
+        if summary is None:
+            expected.extend(report)
+        else:
+            toggle = hide if expanded else show
+            expected.extend([summary, toggle])
+            if expanded:
+                expected.extend(report)
 
         def matches():
             nodes = tree()
@@ -1060,6 +1084,12 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
             require(current.count(POLICY) == 1, (stage, 'wrong policy'))
             require(not any('wss://' in name or 'ws://' in name for _, name, _ in nodes),
                     (stage, 'disclosed relay hint'))
+            if summary is not None:
+                button, = [node for role, name, node in nodes if role == 'button' and name == toggle]
+                state = dbus.Interface(button, 'org.a11y.atspi.Accessible').GetState(timeout=2)[0]
+                require(state & SENSITIVE and (not focused or state & FOCUSED),
+                        (stage, 'details button state', state))
+                report_bounds(f'recording {stage}', nodes, expected[:5], prefix=True)
             if enabled is not None:
                 button, = [node for role, name, node in nodes if role == 'button' and name == 'Resolve']
                 state = dbus.Interface(button, 'org.a11y.atspi.Accessible').GetState(timeout=2)
@@ -1079,6 +1109,22 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
             return True
 
         wait_for(matches, stage, timeout=10)
+
+    def focus_details(wanted=show):
+        def focus():
+            return [(role, name) for role, name, node in tree() if role in ('button', 'text box', 'group')
+                    and dbus.Interface(node, 'org.a11y.atspi.Accessible').GetState(timeout=2)[0] & FOCUSED]
+
+        press('focus')
+        wait_for(lambda: focus() == [('text box', 'Napplet address')], 'address focus')
+        focused = focus()
+        for _ in range(8):
+            press('tab')
+            wait_for(lambda: focus() not in ([], focused), 'Tab focus')
+            focused = focus()
+            if focused == [('button', wanted)]:
+                return
+        raise RuntimeError(('details unreachable by Tab', focused))
 
     empty = 'Paste an naddr or nevent. Press Ctrl+Enter to check the local recording.'
     requested = (f"Requested identifier    {tags['d']}\nRequested publisher     {first['pubkey']}\n"
@@ -1112,46 +1158,79 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
             capture('drained', 'Unverified address', local, replacement, address=ALTERNATE_PIN, enabled=True)
             Path('/tmp/retired.json').rename(recording / 'events' / 'optional.json')
             press('preview')
-            capture('retried', 'Verified build', local, verified(alternate, ALTERNATE_PIN, 'shell', 2, exact),
-                    address=ALTERNATE_PIN, files=(5, 6, 7))
+            retried = verified(alternate, ALTERNATE_PIN, 'shell', 2, exact)
+            capture('retried', 'Verified build', local, retried, address=ALTERNATE_PIN,
+                    summary=selected(alternate), files=(5, 6, 7))
+            focus_details()
+            press('space')
+            capture('retry expanded', 'Verified build', local, retried, address=ALTERNATE_PIN,
+                    summary=selected(alternate), expanded=True, focused=True)
             send('close')
         else:
             send('close')
             print('HELD', before, time.time_ns(), *tasks, flush=True)
         return
-    capture('verified', 'Verified build', local, verified(first, FIRST_PIN, 'None', 2, tied), files=(5, 6, 7))
+    first_report = verified(first, FIRST_PIN, 'None', 2, tied)
+    capture('verified', 'Verified build', local, first_report, summary=selected(first), files=(5, 6, 7))
+    focus_details()
+    press('space')
+    capture('verified expanded', 'Verified build', local, first_report, summary=selected(first),
+            expanded=True, focused=True)
     press('pin')
     capture('pinned', 'Verified build', pinned,
-            verified(first, FIRST_PIN, 'None', 2, exact, 'Same signed event'), files=(5, 6, 7))
+            verified(first, FIRST_PIN, 'None', 2, exact, same),
+            summary=f'{selected(first)}\n{same}', expanded=True, files=(5, 6, 7))
     # Keep the inode watched after removing it from the recording.
     (recording / 'events' / 'valid.json').rename('/tmp/retired.json')
     press('preview')
-    miss = '\n'.join([*replay_header(1), 'Selection      Exact event ID',
-                      'Check the recording or request a different address.', last_checked(first)])
-    capture('pinned miss', 'No matching manifest', pinned, [miss, ''], files=(6,))
+    miss = '\n'.join([*replay_header(1), 'Selection      Exact event ID', last_checked(first)])
+    no_selection = f'No selected event · No active build\n{miss_recovery}'
+    capture('pinned miss', 'No matching manifest', pinned, [miss, ''],
+            summary=no_selection, expanded=True, files=(6,))
+    focus_details(hide)
+    press('space')
+    capture('miss collapsed', 'No matching manifest', pinned, [miss, ''],
+            summary=no_selection, focused=True)
     press('reload')
-    capture('alternate', 'Verified build', local,
-            verified(alternate, ALTERNATE_PIN, 'shell', 1, named,
-                     'Different signed event · same HTML hash\n'
-                     'Optional declarations    Added shell · Removed None'),
-            files=(6, 7))
+    alternate_report = verified(alternate, ALTERNATE_PIN, 'shell', 1, named, changed)
+    alternate_summary = f'{selected(alternate)}\n{changed}'
+    capture('alternate', 'Verified build', local, alternate_report,
+            summary=alternate_summary, files=(6, 7))
+    focus_details()
+    press('space')
+    capture('alternate expanded', 'Verified build', local, alternate_report,
+            summary=alternate_summary, expanded=True, focused=True)
     original = Path('index.html').read_bytes()
     artifact = recording / tags['x']
+    damaged_report = verified(alternate, ALTERNATE_PIN, 'shell', 1, exact, same, damaged=True)
+    damaged_summary = f'{selected(alternate)}\n{damage_recovery}\n{same}\n{unchecked}'
+    repaired_report = verified(alternate, ALTERNATE_PIN, 'shell', 1, exact, same)
+    repaired_summary = f'{selected(alternate)}\n{same}'
     for attempt in range(2):
         artifact.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
         require(events() == [7], 'expected one supervisor edit')
         press('pin' if not attempt else 'preview')
-        capture('damaged', 'Artifact refused', pinned,
-                verified(alternate, ALTERNATE_PIN, 'shell', 1, exact, 'Same signed event', damaged=True),
-                files=(6, 7))
+        capture('damaged', 'Artifact refused', pinned, damaged_report,
+                summary=damaged_summary, expanded=True, files=(6, 7))
+        if not attempt:
+            focus_details(hide)
+            press('space')
+            capture('damaged collapsed', 'Artifact refused', pinned, damaged_report,
+                    summary=damaged_summary, focused=True)
         artifact.write_bytes(original)
         require(events() == [7], 'expected one supervisor repair')
         press('preview')
-        capture('repaired', 'Verified build', pinned,
-                verified(alternate, ALTERNATE_PIN, 'shell', 1, exact, 'Same signed event'), files=(6, 7))
+        capture('repaired', 'Verified build', pinned, repaired_report,
+                summary=repaired_summary, expanded=bool(attempt), files=(6, 7))
+        if not attempt:
+            focus_details()
+            press('space')
+            capture('repair expanded', 'Verified build', pinned, repaired_report,
+                    summary=repaired_summary, expanded=True, focused=True)
     press('f5')
     capture('refreshed', 'Verified build', local,
-            verified(alternate, ALTERNATE_PIN, 'shell', 1, named, 'Same signed event'), files=(6, 7))
+            verified(alternate, ALTERNATE_PIN, 'shell', 1, named, same),
+            summary=repaired_summary, expanded=True, files=(6, 7))
     send('close')
 
 
@@ -1361,7 +1440,8 @@ def launch():
                  'Unverified address', 'Unverified address'], 'incomplete address observations')
     else:
         require(stages == expected, ('incomplete run', stages))
-        check_reports(result.stdout.splitlines(), expected)
+        check_reports([line for line in result.stdout.splitlines()
+                       if not line.startswith(b'BOUNDS ["recording ')], expected)
     if mode in RECORDING_CASES:
         lines = result.stdout.splitlines()
         steps = ['empty', 'typed', 'cleared', 'address']
@@ -1371,15 +1451,31 @@ def launch():
             steps.append('reading')
             sensitivity.append('reading 0 0')
             if mode == 'recording-cancel':
-                steps += ['cancelled', 'replaced', 'drained', 'retried']
+                steps += ['cancelled', 'replaced', 'drained', 'retried', 'retry expanded']
                 sensitivity += ['cancelled 0 0', 'replaced 0 0', 'drained 1 1']
-                keys += ['cancel', 'typed fixture', 'preview']
+                keys += ['cancel', 'typed fixture', 'preview', 'focus', 'tab', 'space']
         else:
-            steps += ['verified', 'pinned', 'pinned miss', 'alternate'] + ['damaged', 'repaired'] * 2 + ['refreshed']
-            keys += ['pin', 'preview', 'reload', 'pin', 'preview', 'preview', 'preview', 'f5']
-        for tag, wanted in [('REPLAY ', steps), ('RESOLVE ', sensitivity), ('KEY ', keys)]:
+            steps += ['verified', 'verified expanded', 'pinned', 'pinned miss', 'miss collapsed',
+                      'alternate', 'alternate expanded', 'damaged', 'damaged collapsed', 'repaired',
+                      'repair expanded', 'damaged', 'repaired', 'refreshed']
+            details = ['focus', 'tab', 'space']
+            keys += [*details, 'pin', 'preview', *details, 'reload', *details, 'pin', *details,
+                     'preview', *details, 'preview', 'preview', 'f5']
+        for tag, wanted in [('REPLAY ', steps), ('RESOLVE ', sensitivity)]:
             require([line[len(tag):].decode() for line in lines if line.startswith(tag.encode())] == wanted,
                     ('incomplete recording observations', tag))
+        actual_keys = [line[4:].decode() for line in lines if line.startswith(b'KEY ')]
+        observed = []
+        for key, group in groupby(actual_keys):
+            if key == 'tab':
+                require(1 <= len(list(group)) <= 8, 'unexpected Tab count')
+                observed.append(key)
+            else:
+                observed.extend(group)
+        require(observed == keys, ('incomplete recording keyboard observations', observed))
+        bounds = [json.loads(line[7:])[0] for line in lines if line.startswith(b'BOUNDS ["recording ')]
+        require(bounds == [f'recording {stage}' for stage in steps[len(sensitivity):]],
+                ('incomplete recording bounds', bounds))
     if mode == 'cancel-read':
         check_read_states(result.stdout.splitlines(), json.loads((dev / 'admission/optional.json').read_bytes()))
         sizes = {name: (dev / 'admission' / name).stat().st_size
