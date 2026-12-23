@@ -219,7 +219,8 @@ for name, old, new, selected, *location in MUTANTS:
     path=copy/source
     text=path.read_text()
     path.write_text(mutate(text, old, new, name))
-    env=dict(os.environ, CARGO_TARGET_DIR=str(run_dir/(name+'-target')), CARGO_BUILD_JOBS='2', CARGO_NET_OFFLINE='true')
+    env=dict(os.environ, CARGO_TARGET_DIR=str(run_dir/(name+'-target')), CARGO_NET_OFFLINE='true')
+    env.setdefault('CARGO_BUILD_JOBS', '2')
     if warm:
         shutil.copytree(seed, env['CARGO_TARGET_DIR'])
     command = ['cargo', '+1.100.1', 'test', '--offline', '--locked', '--test', suite,
@@ -240,4 +241,6 @@ for name, old, new, selected, *location in MUTANTS:
             raise SystemExit(f'unexpected mutation or control result: {name}; see {evidence}')
     if run_revision() != revision:
         raise SystemExit('checkout changed during mutation checks')
+    # Keep logs and source. Twenty-six built targets would need about 10 GB.
+    shutil.rmtree(env['CARGO_TARGET_DIR'])
     print(f'killed {name}: regression failed, clean control passed; evidence {run_dir}', flush=True)

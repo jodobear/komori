@@ -8,14 +8,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Synthetic grant and headless controls
-        run: dev/check-u1 controls
+      - name: Check when CI may reuse a PR result
+        run: python3 -B dev/test-passed-pr.py
+      - name: CI gate, synthetic grant and headless controls
+        run: python3 -B dev/ci --controls
 
   hosted-slice:
     runs-on: ubuntu-latest
     env:
       PYTHONDONTWRITEBYTECODE: 1
-      CARGO_BUILD_JOBS: 2
+      CARGO_BUILD_JOBS: 4
       CARGO_TERM_COLOR: never
       CARGO_TERM_QUIET: "false"
       CARGO_TERM_VERBOSE: "false"
@@ -26,6 +28,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Install pinned Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # PRs read the shared cache. Only master and manual runs write it.
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Release candidate controls
         run: python3 -B dev/test-release.py
       - name: Fetch locked dependencies before offline verification
@@ -35,24 +41,34 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: dev/check-u1 runtime
 
-      - name: Loss and cross-grant regression sensitivity
+  # Dependencies build once. Each mutation still compiles its own Komori.
+  mutations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: 1
+      CARGO_BUILD_JOBS: 4
+      CARGO_TERM_COLOR: never
+      CARGO_TERM_QUIET: "false"
+      CARGO_TERM_VERBOSE: "false"
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Fetch locked dependencies before offline verification
+        run: cargo +1.100.1 fetch --locked
+      - name: Every mutation must fail its named test
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py loss-stop success-after-loss cross-grant-suppression overflow overflow-turn
-
-      - name: Lifecycle clock, permission and stale capability mutations
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py lifecycle-clock lifecycle-permission lifecycle-deny lifecycle-suspend lifecycle-active-allow lifecycle-active-reconnect incarnation
-
-      - name: Finite approval boundary and authority sensitivity
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: python3 dev/mutate-host.py approval-expiry-boundary approval-expiry-install approval-expiry-deadline approval-expiry-invalidate approval-expiry-replacement
+        run: python3 -B dev/mutate-host.py --warm-deps
 
   offline-inspector:
     runs-on: ubuntu-24.04
     env:
+      CARGO_BUILD_JOBS: 4
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
@@ -62,6 +78,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libgtk-4-dev
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop -> ${{ runner.temp }}/inspector-target
+          # PRs read the shared cache. Only master and manual runs write it.
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Fetch both locked graphs for offline build and source binding
         run: |
           cargo +1.100.1 fetch --locked

@@ -34,7 +34,7 @@ controls and checkout provenance checks in development tooling.
 
 ## Checks
 
-Run [native and focused checks](docs/TESTING.md#local-checks). Run [local CI](dev/ci) on the committed head before pushing. Require independent review of that head, base and evidence. Recheck after changes. Automatic GitHub runs are off. Require successful [manual Fleet controls](docs/TESTING.md#fleet-controls) on the reviewed PR head before merge. Keep publication separate. Apply every relevant row.
+Run [native and focused checks](docs/TESTING.md#local-checks). Then push and let [hosted CI](.github/workflows/ci.yml) run the full gate on the PR head. Require it to pass before merging, along with independent review of that head, base and evidence. Recheck after changes. Use [local CI](dev/ci) when hosted CI is unavailable or you need to reproduce a failure. Keep publication separate. Apply every relevant row.
 
 | Change | Additional evidence |
 |---|---|

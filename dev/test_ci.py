@@ -65,12 +65,15 @@ class Gate(unittest.TestCase):
     def test_selection(self):
         workflow = (DEV.parent / ".github/workflows/grant-contract.yml").read_text()
         self.assertEqual(workflow.split("on:\n", 1)[1].split("permissions:", 1)[0], "  workflow_call:\n")
-        expected = []
-        for line in workflow.splitlines():
-            if "run: python3 dev/mutate-host.py " in line:
-                expected.extend(line.split("mutate-host.py ")[1].split())
-        self.assertEqual(len(set(expected)), 17)
-        self.assertEqual(["late-disconnect-cancel", *expected], ci["FAULTS"])
+        # Hosted CI names no mutation, so it runs every one, including FAULTS.
+        self.assertEqual([line.strip() for line in workflow.splitlines() if "mutate-host.py" in line],
+                         ["run: python3 -B dev/mutate-host.py --warm-deps"])
+        self.assertEqual(len(set(ci["FAULTS"])), 18)
+        source = (DEV / "mutate-host.py").read_text()
+        for name in ci["FAULTS"]:
+            self.assertEqual(source.count(f"('{name}',"), 1, name)
+        caller = (DEV.parent / ".github/workflows/ci.yml").read_text()
+        self.assertIn("uses: ./.github/workflows/grant-contract.yml", caller)
 
     def test_missing_repeated_or_wrong_mutations(self):
         rows = [f"killed {name}: regression failed, clean control passed; evidence dir\n"
