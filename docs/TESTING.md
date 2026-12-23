@@ -115,11 +115,11 @@ on the reviewed same-repository branch so GitHub records the check on its
 head. Use the full lowercase SHA and the open PR number.
 
 ```sh
-gh workflow run fleet-controls.yml --ref "$branch" -f pr="$number" -f revision="$sha" -f target=fleet-poi
+gh workflow run fleet-controls.yml --ref "$branch" -f pr="$number" -f revision="$sha" -f target=fleet-sam
 ```
 
-Check that the registered worker for the current repository is online
-and idle. If unavailable, hold dispatch. A repository rename preserves
+Check that the sole worker labelled `fleet-sam` for this repository is
+online and idle. If unavailable, hold dispatch. A repository rename preserves
 the repository ID and the registration name. Verify both before dispatch.
 Never retry a queued, failed or uncertain job on another worker.
 Confirm the run and job succeeded, the worker and checked-out SHA match,

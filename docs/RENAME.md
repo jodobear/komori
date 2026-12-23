@@ -64,8 +64,8 @@ observer control](../dev/browser/README.md) after changes to this prefix.
 
 [Fleet controls](../.github/workflows/fleet-controls.yml) checks repository
 ID, owner and visibility. It reads the current repository name at run time.
-The workflow expects a registration ending in `-nappr`. Keep the exact registration
-check. The owner verifies [runner enrollment and dispatch](TESTING.md#fleet-controls)
+The workflow checks the exact runner registration before checkout.
+The owner verifies [runner enrollment and dispatch](TESTING.md#fleet-controls)
 before and after a repository rename. Changing registration would require
 separate coordination with the owner.
 
