@@ -46,6 +46,25 @@ class SourceIsolation(unittest.TestCase):
     def checkout(self):
         return self.ci['frozen_checkout'](self.head, self.scratch, self.dest)
 
+    def test_hosted_checkout_requires_exact_clean_source(self):
+        def check(revision):
+            with patch.object(sys, 'argv', ['dev/ci', '--check-source', revision]):
+                self.ci['main']()
+        check(self.head)
+        with self.assertRaises(SystemExit):
+            check('0' * 40)
+        for name in ('input', 'ignored-marker', 'untracked'):
+            path = self.repo / name
+            original = path.read_bytes() if path.exists() else None
+            path.write_text('changed')
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                check(self.head)
+            if original is None:
+                path.unlink()
+            else:
+                path.write_bytes(original)
+        check(self.head)
+
     def test_caller_edit_and_new_commit_do_not_mix_stage_inputs(self):
         self.run_pipeline('caller')
         self.assertEqual((self.dest / 'passed').read_text(), self.head + '\n')

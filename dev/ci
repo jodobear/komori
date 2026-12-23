@@ -282,6 +282,10 @@ def check_environment(dest):
 
 def main():
     os.chdir(ROOT)
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-source":
+        if revision(ignored=True) != sys.argv[2]:
+            raise SystemExit("hosted checkout differs from expected commit")
+        return
     if (len(sys.argv) == 3 and sys.argv[1] == "--check-log"
             and sys.argv[2] in ("release", "runtime", "all-mutations")):
         validate(sys.argv[2], sys.stdin.read())
@@ -293,7 +297,7 @@ def main():
         return
     controls_only = sys.argv[1:] == ["--controls"]
     if len(sys.argv) != 1 and not controls_only:
-        raise SystemExit("usage: dev/ci [--controls | --verify DIRECTORY | --check-log {release,runtime,all-mutations}]")
+        raise SystemExit("usage: dev/ci [--controls | --verify DIRECTORY | --check-source SHA | --check-log {release,runtime,all-mutations}]")
     scratch = Path(tempfile.mkdtemp(prefix="komori-ci-"))
     evidence = os.environ.get("KOMORI_EVIDENCE_DIR")
     dest = Path(tempfile.mkdtemp(prefix="komori-ci-", dir=evidence)) if evidence else scratch

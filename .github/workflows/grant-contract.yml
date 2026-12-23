@@ -3,17 +3,22 @@ on:
   workflow_call:
 permissions:
   contents: read
+env:
+  KOMORI_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   checker-controls-only:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ env.KOMORI_REVISION }}
           persist-credentials: false
       - name: Check when CI may reuse a PR result
         run: python3 -B dev/test-passed-pr.py
       - name: CI gate, synthetic grant and headless controls
-        run: python3 -B dev/ci --controls
+        run: |
+          python3 -B dev/ci --controls
+          dev/ci --check-source "$KOMORI_REVISION"
 
   hosted-slice:
     runs-on: ubuntu-latest
@@ -25,15 +30,16 @@ jobs:
       CARGO_TERM_VERBOSE: "false"
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ env.KOMORI_REVISION }}
           persist-credentials: false
       - name: Install pinned Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          workspaces: . -> ${{ runner.temp }}/native-target
           # PRs read the shared cache. Only master and manual runs write it.
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Release candidate controls
@@ -41,15 +47,18 @@ jobs:
         run: |
           python3 -B dev/test-release.py 2>&1 | tee "$RUNNER_TEMP/release.log"
           dev/ci --check-log release < "$RUNNER_TEMP/release.log"
+          dev/ci --check-source "$KOMORI_REVISION"
       - name: Fetch locked dependencies before offline verification
         run: cargo +1.100.1 fetch --locked
       - name: Native checks, signed fixtures and scripted replay
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/native-target
           TMPDIR: ${{ runner.temp }}
         shell: bash
         run: |
           dev/check-u1 runtime 2>&1 | tee "$RUNNER_TEMP/runtime.log"
           dev/ci --check-log runtime < "$RUNNER_TEMP/runtime.log"
+          dev/ci --check-source "$KOMORI_REVISION"
 
   # Dependencies build once. Each mutation still compiles its own Komori.
   mutations:
@@ -63,10 +72,10 @@ jobs:
       CARGO_TERM_VERBOSE: "false"
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ env.KOMORI_REVISION }}
           persist-credentials: false
       - name: Install pinned Rust
         run: rustup toolchain install 1.100.1 --profile minimal
@@ -79,6 +88,7 @@ jobs:
         run: |
           python3 -B dev/mutate-host.py --warm-deps 2>&1 | tee "$RUNNER_TEMP/mutations.log"
           dev/ci --check-log all-mutations < "$RUNNER_TEMP/mutations.log"
+          dev/ci --check-source "$KOMORI_REVISION"
 
   offline-inspector:
     runs-on: ubuntu-24.04
@@ -89,6 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ env.KOMORI_REVISION }}
           persist-credentials: false
       - name: Install GTK and Rust development tools
         run: |
@@ -107,4 +118,6 @@ jobs:
       - name: Verify native inspector without a display
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/inspector-target
-        run: dev/check-desktop
+        run: |
+          dev/check-desktop
+          dev/ci --check-source "$KOMORI_REVISION"

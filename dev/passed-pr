@@ -10,6 +10,8 @@ from pathlib import Path
 import subprocess
 
 LOOKUP = "Look for a passing PR run"
+CHECKS = {"checks / checker-controls-only", "checks / hosted-slice",
+          "checks / mutations", "checks / offline-inspector"}
 REFRESH = ("Cargo.lock", "Cargo.toml", "rust-toolchain.toml")
 
 
@@ -38,14 +40,16 @@ def decide(get, repo, sha, before, workflow="ci.yml"):
         # Newest first. An earlier pass cannot hide a later failure.
         if not runs or runs[0]["head_sha"] != head or runs[0]["conclusion"] != "success":
             continue
+        # The same head can be used for a different PR or base.
+        if not any(pr["number"] == pull["number"] and pr["base"]["ref"] == "master"
+                   and pr["head"]["sha"] == head for pr in runs[0]["pull_requests"]):
+            continue
         page = get(f"repos/{repo}/actions/runs/{runs[0]['id']}/jobs?per_page=100")
         jobs = page["jobs"]
         if len(jobs) != page["total_count"]:
             continue
-        # Only the push-only lookup skips on a PR. Require a real check too.
-        lookup = [job["conclusion"] for job in jobs if job["name"] == LOOKUP]
-        checks = [job["conclusion"] for job in jobs if job["name"] != LOOKUP]
-        if lookup == ["skipped"] and checks and all(result == "success" for result in checks):
+        expected = {LOOKUP: "skipped", **dict.fromkeys(CHECKS, "success")}
+        if len(jobs) == len(expected) and {j["name"]: j["conclusion"] for j in jobs} == expected:
             return True, f"PR #{pull['number']} passed the same files at {head}"
     return False, "no passing PR run for these files"
 

@@ -11,7 +11,9 @@ MERGE, HEAD, BEFORE = "m" * 40, "h" * 40, "b" * 40
 class PassedPr(unittest.TestCase):
     def setUp(self):
         self.lookup = {"name": "Look for a passing PR run", "conclusion": "skipped"}
-        self.check = {"name": "checks / native", "conclusion": "success"}
+        self.checks = [{"name": f"checks / {name}", "conclusion": "success"}
+                       for name in ("checker-controls-only", "hosted-slice", "mutations", "offline-inspector")]
+        self.association = {"number": 7, "base": {"ref": "master"}, "head": {"sha": HEAD}}
         self.data = {
             f"repos/o/r/compare/{BEFORE}...{MERGE}": {"files": [{"filename": "src/lib.rs"}]},
             f"repos/o/r/git/commits/{MERGE}": {"tree": {"sha": "same"}},
@@ -19,9 +21,10 @@ class PassedPr(unittest.TestCase):
             f"repos/o/r/commits/{MERGE}/pulls": [
                 {"number": 7, "merged_at": "now", "base": {"ref": "master"}, "head": {"sha": HEAD}}],
             f"repos/o/r/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request": {
-                "workflow_runs": [{"id": 1, "head_sha": HEAD, "conclusion": "success"}]},
+                "workflow_runs": [{"id": 1, "head_sha": HEAD, "conclusion": "success",
+                                   "pull_requests": [self.association]}]},
             "repos/o/r/actions/runs/1/jobs?per_page=100": {
-                "total_count": 2, "jobs": [self.lookup, self.check]},
+                "total_count": 5, "jobs": [self.lookup, *self.checks]},
         }
         self.files, _, self.head, self.pulls, self.runs, self.jobs = self.data
 
@@ -56,17 +59,25 @@ class PassedPr(unittest.TestCase):
                 data[path] = value
                 self.assertFalse(self.passed(data))
 
-    def test_only_lookup_may_be_skipped(self):
-        other = {"name": "checks / other", "conclusion": "success"}
-        self.data[self.jobs] = {"total_count": 3, "jobs": [self.lookup, self.check, other]}
-        self.assertTrue(self.passed())
+    def test_run_belongs_to_the_merged_pr(self):
+        for associations in ([], [dict(self.association, number=42)],
+                             [dict(self.association, base={"ref": "topic"})],
+                             [dict(self.association, head={"sha": BEFORE})]):
+            with self.subTest(associations=associations):
+                self.data[self.runs]["workflow_runs"][0]["pull_requests"] = associations
+                self.assertFalse(self.passed())
+
+    def test_complete_named_job_set(self):
+        first, *rest = self.checks
         for jobs in (
-            [], [self.lookup], [self.check], [self.check, other],
-            [self.lookup, self.lookup, self.check],
-            [dict(self.lookup, conclusion="success"), self.check],
-            [self.lookup, self.check, dict(other, conclusion="skipped")],
-            [self.lookup, self.check, dict(other, conclusion="failure")],
-            [self.lookup, self.check, dict(other, conclusion=None)],
+            [], [self.lookup], self.checks, [self.lookup, first],
+            [self.lookup, self.lookup, *self.checks],
+            [dict(self.lookup, conclusion="success"), *self.checks],
+            [self.lookup, dict(first, name="other"), *rest],
+            [self.lookup, *rest, *rest[:1]],
+            [self.lookup, *self.checks, dict(first, name="other")],
+            *([self.lookup, dict(first, conclusion=result), *rest]
+              for result in ("skipped", "failure", None)),
         ):
             with self.subTest(jobs=jobs):
                 self.data[self.jobs] = {"total_count": len(jobs), "jobs": jobs}
