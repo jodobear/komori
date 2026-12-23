@@ -4,7 +4,7 @@ import json
 import unittest
 from chooser import check_cancel_trace, verify, verify_recording_access
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
-from picker import check_held_folder_trace, check_recording_hold, check_recording_timeout
+from picker import check_folder_order, check_held_folder_trace, check_recording_hold, check_recording_timeout
 from picker import POLICY, check_address_sockets, check_read_sample, check_read_states, check_restart
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
@@ -365,7 +365,11 @@ class ChooserTest(unittest.TestCase):
         ])
         samples = [10**9, 2*10**9, 3*10**9, 5500000000, [7, 8]]
         check_held_folder_trace(trace, 7, samples, 3)
+        with self.assertRaisesRegex(RuntimeError, 'overlapping recording operations'):
+            check_folder_order([(5000, 6000), (2000, 3000)])
         for bad in [trace.replace('29) = 0', '0) = 0'),
+                    trace.replace('0.000002>', '9.000002>'),
+                    trace.replace(f'close({fd}) = 0 <0.000001>', f'close({fd}) = 0 <9.000001>'),
                     trace.replace(f'fcntl({fd}, F_GETFD) = 0x1 (flags FD_CLOEXEC)', f'write({fd}, ""..., 1) = 1'),
                     trace.replace('4.000000', '1.000000'), trace.replace('8 5.200020', '9 5.200020'),
                     trace.replace(' = 3 ', ' = 2 '), trace.replace('(DELAYED) ', ''),

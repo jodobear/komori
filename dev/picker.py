@@ -1705,6 +1705,12 @@ def clean_exit(lines, tid):
     return trace_ns(exits[0][1])
 
 
+def check_folder_order(intervals):
+    # strace timestamps and elapsed times are truncated to microseconds.
+    for (start, finish), (following, _) in zip(intervals, intervals[1:]):
+        require(start <= following and finish <= following + 1000, 'overlapping recording operations')
+
+
 def check_folder_trial(lines, pid, mode, fixtures):
     import re
     from chooser import verify_recording_access
@@ -1768,6 +1774,7 @@ def check_folder_trial(lines, pid, mode, fixtures):
     roots = ['/tmp/recording-' + source for source in ('a', 'a', 'b', 'empty')]
     names = ['valid.json', 'valid.json', 'optional.json']
     access = [[] for _ in actual_read]
+    intervals = []
     unfinished = {}
     standalone = re.compile(r'(/tmp/(?:valid|optional|independent)\.json|/tmp/(?:index|independent)\.html)(?=["/>])')
     for line in trace.splitlines():
@@ -1795,8 +1802,10 @@ def check_folder_trial(lines, pid, mode, fixtures):
         windows = [i for i, (_, before, after) in enumerate(actual_read) if before < start <= finish < after]
         require(len(windows) == 1, ('folder access outside explicit reads', call))
         i, = windows
+        intervals.append((start, finish))
         access[i].append((int(tid), call[:duration.start()], finish))
     require(not unfinished, 'incomplete traced syscalls')
+    check_folder_order(intervals)
 
     for index, calls in enumerate(access):
         root = roots[index]
@@ -1842,12 +1851,15 @@ def check_held_folder_trace(trace, pid, samples, size):
             and all(int(m[2]) > 0 for _, m in reads[:-1]) and int(reads[-1][1][2]) == 0
             and sum(int(m[2]) for _, m in reads) == size, 'incomplete held event read')
     start, delay = reads[0]
-    require(all(trace_ns(a[1]) <= trace_ns(b[1]) for a, b in zip(calls, calls[1:]))
-            and not any(m[3] for _, m in reads[1:]), 'unexpected held read order')
+    require(not any(m[3] for _, m in reads[1:]), 'unexpected held read order')
+    intervals = [(trace_ns(stamp), trace_ns(stamp) + trace_ns(re.search(duration + '$', call)[1]))
+                 for _, stamp, call in calls]
+    check_folder_order(intervals)
+    finished = intervals[-1][1]
     require(delay[3] and started < trace_ns(calls[0][1]) <= start < active < cancelling
-            < start + trace_ns(delay[4]) <= reads[1][0] + 1000 and reads[-1][0] < close < restored,
+            < start + trace_ns(delay[4]) <= reads[1][0] + 1000 and reads[-1][0] < close <= finished < restored,
             'chooser attempt missed the delayed event read')
-    require(restored < clean_exit(lines, pid) and close < clean_exit(lines, tid) <= clean_exit(lines, pid),
+    require(restored < clean_exit(lines, pid) and finished <= clean_exit(lines, tid) <= clean_exit(lines, pid),
             'missing reader or inspector exit after cancellation')
 
 
