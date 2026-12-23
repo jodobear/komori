@@ -116,6 +116,59 @@ call can return later. No HTTP requests, relay connections or launches
 occur. Exit 0 means verified, 1 means refused or missing, and 2 means
 incorrect usage.
 
+### Replay from a script
+
+Append `--json` to get one compact JSON object on stdout, including on
+refusal. For example, repeat the exact selection from the recording above
+with Python 3 and the installed inspector.
+
+```sh
+python3 - "$address" "$recording" <<'PYTHON'
+import json, subprocess, sys
+address, folder = sys.argv[1:]
+def replay(pointer):
+    command = ["komori", "--replay", pointer, folder, "--json"]
+    result = subprocess.run(command, capture_output=True)
+    if result.returncode not in (0, 1):
+        raise SystemExit(result.stderr.decode())
+    report = json.loads(result.stdout)
+    if report["version"] != 1:
+        raise SystemExit("Unsupported report version")
+    if result.returncode:
+        raise SystemExit(report["reason"] + "  " + report["action"])
+    return report["manifest"]
+first = replay(address)
+again = replay(first["pin"])
+print(first["event_id"], again["event_id"])
+PYTHON
+```
+
+Use `stage` and `reason` for decisions. The wording of `action` can change.
+Usage errors exit 2 with help on stderr. Check the exit status before
+parsing a report.
+
+| Stage | Meaning |
+|---|---|
+| `address` | Invalid address. No recording read. |
+| `recording` | Inputs unavailable or incomplete. No selection. |
+| `manifest` | No match or a refused signed winner. No fallback. |
+| `artifact` | Signed manifest verified. HTML missing or refused. |
+| `policy` | HTML verified. Required domains unavailable. |
+| `verified` | Offline checks passed. No execution or grants. |
+
+`recorded_events` counts files in a complete recording. `selection` explains
+the winning rank. Both stay null until known. `manifest` stays null until
+verification succeeds, then carries the event ID, publisher, timestamp,
+SHA-256, exact pin and declared domain lists. An empty list means no
+requests of that type. `artifact_verified` reports whether exact HTML
+verification succeeded and `artifact_bytes` gives its length on success.
+
+For version comparisons, save both reports. Compare `manifest.event_id`,
+`sha256`, `required` and `optional` separately. Equal HTML hashes can carry
+different domain requests. The report omits file paths, relay hints, event
+content and HTML. Signed identifiers and declared domain names can still
+identify a build. Local freshness remains unknown.
+
 ## Inspect a local build
 
 Run `komori` to open the GTK window. Select **Open** or press Ctrl+O, choose

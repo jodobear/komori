@@ -1,5 +1,6 @@
 //! Resolve a pointer against one explicitly chosen local recording.
 mod artifact;
+pub(super) mod json;
 
 use crate::{address, inspect, pair};
 use artifact::Failure;
