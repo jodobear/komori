@@ -2,9 +2,9 @@
 import hashlib
 import json
 import unittest
-from chooser import check_cancel_trace, verify
+from chooser import check_cancel_trace, verify, verify_recording_access
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
-from picker import check_recording_hold, check_recording_timeout
+from picker import check_folder_order, check_held_folder_trace, check_recording_hold, check_recording_timeout
 from picker import POLICY, check_address_sockets, check_read_sample, check_read_states, check_restart
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
@@ -304,6 +304,88 @@ class ChooserTest(unittest.TestCase):
         self.assertNotIn('Open cancelled', current_labels([('label', 'Choosing files…'), *history]))
         self.assertEqual(current_labels([('label', 'Open cancelled'), *history]), ['Open cancelled'])
 
+    def test_recording_access_requires_only_complete_read_only_operations(self):
+        root = '/tmp/recording-a'
+        events = root + '/events'
+        directory = 'O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY'
+        listing = 'O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY'
+        regular = 'O_RDONLY|O_NOCTTY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC'
+
+        def opened(path, flags, fd):
+            return f'openat(AT_FDCWD</lab>, "{path}", {flags}) = {fd}'
+
+        def file(parent, path, name):
+            fd = f'9<{path}/{name}>'
+            alias = f'/proc/self/fd/{parent}/{name}'
+            checks = 1 if name == 'a.json' else 2
+            before = f'statx(AT_FDCWD</lab>, "{alias}", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, STATX_ALL, {{}}) = 0'
+            after = f'statx({fd}, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {{}}) = 0'
+            return [*([before] * checks), opened(alias, regular, fd), *([after] * checks),
+                    f'read({fd}, ""..., 32) = 5', f'read({fd}, "", 27) = 0', f'close({fd}) = 0']
+
+        calls = [opened(root, directory, f'5<{root}>'),
+                 opened('/proc/self/fd/5/events', directory, f'6<{events}>'),
+                 opened('/proc/self/fd/6', listing, f'7<{events}>'),
+                 f'getdents64(7<{events}>, 0xf0 /* 3 entries */, 32768) = 80',
+                 *file(6, events, 'a.json'),
+                 f'getdents64(7<{events}>, 0xf0 /* 0 entries */, 32768) = 0',
+                 f'close(7<{events}>) = 0', f'close(6<{events}>) = 0',
+                 *file(5, root, 'hash'), f'close(5<{root}>) = 0']
+
+        def check(rows):
+            verify_recording_access(rows, root, ('a.json', 5), ('hash', 5))
+
+        check(calls)
+        missing = f'openat(AT_FDCWD</lab>, "/proc/self/fd/5/events", {directory}) = -1 ENOENT (No such file or directory)'
+        verify_recording_access([calls[0], missing, calls[-1]], root)
+        with self.assertRaises(ValueError):
+            verify_recording_access([calls[0], calls[-1]], root)
+        for index in range(len(calls)):
+            with self.subTest(omitted=index), self.assertRaises(ValueError):
+                check(calls[:index] + calls[index + 1:])
+        extra = opened(root + '/unrelated', 'O_WRONLY|O_CREAT', f'8<{root}/unrelated>')
+        for bad in [calls[:4] + ['unlink("/proc/self/fd/6/a.json") = 0'] + calls[4:],
+                    calls + [f'unlink("{events}/a.json") = 0'], calls[:1] + [extra] + calls[1:],
+                    [v.replace('27) = 0', '0) = 0') for v in calls],
+                    [v.replace('O_RDONLY', 'O_RDWR') for v in calls],
+                    [v.replace('close(6<', 'close(7<') for v in calls]]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check(bad)
+
+    def test_cancelled_folder_read_requires_the_same_live_reader(self):
+        fd = '12</tmp/recording-a/events/valid.json>'
+        trace = '\n'.join([
+            f'8 1.100000 statx({fd}, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {{}}) = 0 <0.000001>',
+            f'8 1.200000 read({fd}, ""..., 32) = 3 (DELAYED) <4.000000>',
+            f'8 5.200010 read({fd}, "", 29) = 0 <0.000002>',
+            f'8 5.200015 fcntl({fd}, F_GETFD) = 0x1 (flags FD_CLOEXEC) <0.000001>',
+            f'8 5.200020 close({fd}) = 0 <0.000001>',
+            '8 6.000000 +++ exited with 0 +++',
+            '7 6.000001 +++ exited with 0 +++',
+        ])
+        samples = [10**9, 2*10**9, 3*10**9, 5500000000, [7, 8]]
+        check_held_folder_trace(trace, 7, samples, 3)
+        with self.assertRaisesRegex(RuntimeError, 'overlapping recording operations'):
+            check_folder_order([(5000, 6000), (2000, 3000)])
+        for bad in [trace.replace('29) = 0', '0) = 0'),
+                    trace.replace('0.000002>', '9.000002>'),
+                    trace.replace(f'close({fd}) = 0 <0.000001>', f'close({fd}) = 0 <9.000001>'),
+                    trace.replace(f'fcntl({fd}, F_GETFD) = 0x1 (flags FD_CLOEXEC)', f'write({fd}, ""..., 1) = 1'),
+                    trace.replace('4.000000', '1.000000'), trace.replace('8 5.200020', '9 5.200020'),
+                    trace.replace(' = 3 ', ' = 2 '), trace.replace('(DELAYED) ', ''),
+                    trace.replace('8 6.000000', '8 6.000002'), trace.replace(' = 0 <0.000002>', ' = 1 <0.000002>')]:
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                check_held_folder_trace(bad, 7, samples, 3)
+
+    def test_descriptor_check_only_after_eof_on_the_open_file(self):
+        query = '8 1.100000 fcntl(12</tmp/.valid.json>, F_GETFD) = 0x1 (flags FD_CLOEXEC)'
+        verify(GOOD[:3] + [query] + GOOD[3:], 7, INTERVALS, SIZES)
+        for bad in [GOOD[:2] + [query] + GOOD[2:], GOOD[:3] + [query, query] + GOOD[3:],
+                    GOOD[:3] + [query.replace('12<', '13<')] + GOOD[3:],
+                    GOOD[:3] + [query.replace('F_GETFD', 'F_SETFD')] + GOOD[3:]]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify(bad, 7, INTERVALS, SIZES)
+
     def test_attribution(self):
         verify(GOOD, 7, INTERVALS, SIZES)
         for bad in [
@@ -326,6 +408,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 13 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 16 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

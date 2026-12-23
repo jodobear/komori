@@ -24,7 +24,8 @@ Usage: komori
        komori --help
 
 Run without arguments to open GTK. Paste a bare naddr or nevent to inspect
-its requested identity offline. Supply two paths to open a signed JSON
+its requested identity offline. Press Ctrl+Shift+O to choose a recording
+folder, then Ctrl+Enter to resolve. Supply two paths to open a signed JSON
 manifest and its exact HTML in GTK. Use ./ for names starting with a dash.
 --inspect prints a report without a display. No mode executes HTML, grants
 permissions or contacts relays.

@@ -15,8 +15,10 @@ Kakko is the Rust counterpart of the [Kehto](https://github.com/kehto/web) runti
 There is no separate `kakko` release yet. See the [rename plan](docs/RENAME.md).
 
 Run `komori` and paste a bare `naddr` or `nevent` in the address field.
-Press Ctrl+L to replace it or Escape to clear it. Start with
-`komori --recording DIRECTORY` to enable offline Resolve, Pin and Refresh.
+Choose **Recording…** (Ctrl+Shift+O), select a local recording folder,
+then press Ctrl+Enter to resolve the address. Ctrl+L selects the address
+for replacement. Escape clears it when the chooser is closed.
+You can also start with `komori --recording DIRECTORY`.
 Use `komori --inspect-address ADDRESS` without a display.
 The report shows the requested identity and relay hint count. It contacts
 no relays. A decoded address leaves the publisher and build unverified.

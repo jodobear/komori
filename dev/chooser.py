@@ -161,10 +161,15 @@ def verify(lines, inspector, intervals, sizes, held=None):
                                  + re.escape(path) + r'>)', call)
             require(match, ('expected read-only open', path, call))
             opened = tid, match[1]
-            total, eof = 0, False
+            total, eof, checked = 0, False, False
             continue
         worker, fd = opened
         require(tid == worker, 'file changed worker')
+        # Debug builds can check the descriptor just before dropping the file.
+        if call == f'fcntl({fd}, F_GETFD) = 0x1 (flags FD_CLOEXEC)':
+            require(eof and not checked, 'unexpected descriptor check')
+            checked = True
+            continue
         if call == f'close({fd}) = 0':
             require(total == size and eof, 'incomplete read')
             expected.pop(0)
@@ -182,6 +187,67 @@ def verify(lines, inspector, intervals, sizes, held=None):
         eof = int(read[2]) == 0
     require(not expected and set(sampled) | {inspector} <= exits.keys(), 'missing reads or cleanup')
     require(max(exits.values()) == exits[inspector], 'worker exited after inspector')
+
+
+def verify_recording_access(calls, root, manifest=None, artifact=None):
+    """Check one worker's directory and file descriptors in observed order."""
+    calls = iter(calls)
+    directory = 'O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY'
+    listing = 'O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY'
+    regular = 'O_RDONLY|O_NOCTTY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC'
+
+    def take(pattern):
+        call = next(calls, '')
+        match = re.fullmatch(pattern, call)
+        require(match, ('unexpected recording access', call, pattern))
+        return match
+
+    def opened(source, flags, path):
+        prefix = f'openat(AT_FDCWD</lab>, "{source}", {flags}) = '
+        return take(re.escape(prefix) + r'(\d+)<' + re.escape(path) + '>')[1]
+
+    def close(number, path):
+        take(re.escape(f'close({number}<{path}>) = 0'))
+
+    def file(parent, folder, fixture, checks):
+        name, size = fixture
+        path = f'{folder}/{name}'
+        alias = f'/proc/self/fd/{parent}/{name}'
+        for _ in range(checks):
+            take(re.escape(f'statx(AT_FDCWD</lab>, "{alias}", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, ')
+                 + r'STATX_ALL, \{.*\}\) = 0')
+        number = opened(alias, regular, path)
+        fd = re.escape(f'{number}<{path}>')
+        for _ in range(checks):
+            take(rf'statx\({fd}, "", AT_STATX_SYNC_AS_STAT\|AT_EMPTY_PATH, STATX_ALL, \{{.*\}}\) = 0')
+        total = 0
+        while True:
+            call = take(rf'read\({fd}, ""(?:\.\.\.)?, ([1-9]\d*)\) = (\d+)')
+            requested, received = map(int, call.groups())
+            require(received <= requested, 'read exceeded request')
+            if received == 0:
+                break
+            total += received
+        require(total == size, 'incomplete recording file')
+        close(number, path)
+
+    source = opened(root, directory, root)
+    if manifest is not None:
+        events = root + '/events'
+        entries = opened(f'/proc/self/fd/{source}/events', directory, events)
+        scan = opened(f'/proc/self/fd/{entries}', listing, events)
+        enumerate_dir = rf'getdents64\({re.escape(f"{scan}<{events}>")}, 0x[0-9a-f]+ /\* '
+        take(enumerate_dir + r'3 entries \*/, \d+\) = [1-9]\d*')
+        file(entries, events, manifest, 1)
+        take(enumerate_dir + r'0 entries \*/, \d+\) = 0')
+        close(scan, events)
+        close(entries, events)
+        file(source, root, artifact, 2)
+    else:
+        take(re.escape(f'openat(AT_FDCWD</lab>, "/proc/self/fd/{source}/events", {directory})'
+                       ' = -1 ENOENT (No such file or directory)'))
+    close(source, root)
+    require(next(calls, None) is None, 'extra recording access')
 
 
 def check_cancel_trace(lines, inspector, sizes):

@@ -18,7 +18,8 @@ Run `komori` and paste an address into the focused entry. Each edit
 replaces the report. Ctrl+L selects the address for replacement. Escape
 or **Clear address** clears it. Invalid input clears the requested identity
 and shows the reason.
-Resolve stays disabled unless you supply a local recording at startup.
+Resolve needs a valid address and a local recording. Choose **Recording…**
+(Ctrl+Shift+O) to select the folder without leaving the window.
 The entry contains the original address, including hints. The report shows only the hint count.
 
 Choosing **Open** clears the address. During file selection and verification
@@ -45,9 +46,16 @@ publisher. The Rust API checks these constraints and kind 35129 with
 
 ## Debug a recording in GTK
 
-Run `komori --recording DIRECTORY` with the [recording layout](#replay-an-address)
-below. Paste an address. Editing the field decodes the pointer without
-reading the recording. Use these actions to check versions.
+Run `komori`, paste an address and choose **Recording…** (Ctrl+Shift+O).
+Select the [recording folder](#replay-an-address) that contains `events`.
+Press Ctrl+Enter to check it. If the desktop chooser is unavailable,
+start with `komori --recording DIRECTORY`.
+
+Cancelling the folder chooser keeps the current inspection. Selecting a
+folder keeps the address and clears the previous build, pin, comparisons
+and history, even if you select the same folder again. The inspector
+waits for Resolve or Refresh before reading the folder. If a read is
+still in progress, wait for it to finish before changing folders.
 
 | Action | Shortcut | Result |
 |---|---|---|
@@ -114,8 +122,9 @@ komori --replay "$address" "$recording"
 
 Copy the `nevent` printed beside **Pin**. Run
 `komori --replay "$pin" "$recording"` after assigning it to `pin`.
-For the window, run `komori --recording "$recording"`, paste the value of
-`address`, then choose Resolve and Pin.
+For the window, run `komori` and paste the value of `address`. Choose
+**Recording…** and select the folder printed by `echo "$recording"`.
+Choose Resolve, then Pin.
 Move `valid.json` out of `events`. Replaying the pin should report no match. Replaying the named address should now show a
 different event ID and optional `shell` request with the same HTML hash.
 Changing the HTML should retain the selected identity and refuse the
@@ -300,6 +309,23 @@ control bounds, checksum refusal, Escape and retry. Open a local build, then
 replace it with the pin. Check both chooser prompts clear the entry. Close
 the window with the pin active. Require disabled Reload and no IPv4 or IPv6
 socket or connect calls in the inspector trace.
+
+Run the folder chooser trials from a plain launch.
+
+```sh
+python3 -B dev/picker.py "$binary" --recording-folder
+python3 -B dev/picker.py "$binary" --recording-folder-2x
+python3 -B dev/picker.py "$binary" --recording-folder-no-portal
+python3 -B dev/picker.py "$binary" --recording-folder-held
+```
+
+The scripted portal returns two folders with different signed events and
+identical HTML. Check the pin, report and focus through cancellation, invalid
+replies and portal loss. A late reply must leave the next chooser pending.
+Changing folders must clear the pin and history. The inspector trace must
+show no recording access before Resolve and no fallback to the old folder.
+Check that a missing portal leaves the address editable and that a held
+read blocks folder selection until cancellation finishes.
 
 Run `python3 -B dev/picker.py "$binary" --recording` and repeat with
 `--recording-2x`. Check Resolve before and after pasting, select the signed

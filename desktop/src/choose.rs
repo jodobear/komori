@@ -1,17 +1,37 @@
-//! Request one local file at a time through the desktop portal.
+//! Request one local file or folder at a time through the desktop portal.
 //! GTK 4.18.6 crashed on a cancelled reply with an empty result dictionary.
 use crate::inspect::Pair;
 use gtk::{gio, glib, prelude::*};
 use std::{cell::Cell, collections::HashMap, path::PathBuf};
 
 pub type Selection = Result<Pair, &'static str>;
+pub type RecordingSelection = Result<Folder, &'static str>;
 pub const CANCELLED: &str = "Open cancelled";
 pub const UNAVAILABLE: &str = "File chooser unavailable";
+pub const RECORDING_CANCELLED: &str = "Recording selection cancelled";
 const INVALID: &str = "Choose one local file";
+const RECORDING_INVALID: &str = "Choose one local recording folder";
+const RECORDING_UNAVAILABLE: &str = "Recording chooser unavailable. \
+    Start the desktop file chooser portal or use komori --recording DIRECTORY.";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const DESKTOP: &str = "/org/freedesktop/portal/desktop";
 const CHOOSER: &str = "org.freedesktop.portal.FileChooser";
 const REQUEST: &str = "org.freedesktop.portal.Request";
+
+#[derive(Clone)]
+pub struct Folder(pub PathBuf);
+
+// Relm4 messages may be traced. Keep the selected path out of them.
+impl std::fmt::Debug for Folder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Folder(..)")
+    }
+}
+
+enum Kind {
+    File,
+    Folder,
+}
 
 fn decode(response: &glib::Variant) -> Result<PathBuf, &'static str> {
     type Response = (u32, HashMap<String, glib::Variant>);
@@ -45,11 +65,12 @@ fn decode(response: &glib::Variant) -> Result<PathBuf, &'static str> {
     Ok(path)
 }
 
-async fn file(
+async fn select_path(
     bus: &gio::DBusConnection,
     owner: &str,
     request: &gio::Cancellable,
     title: &str,
+    kind: Kind,
 ) -> Result<PathBuf, &'static str> {
     if request.is_cancelled() {
         return Err(CANCELLED);
@@ -58,11 +79,14 @@ async fn file(
     let sender = bus.unique_name().ok_or(UNAVAILABLE)?;
     let sender = sender.trim_start_matches(':').replace('.', "_");
     let path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
-    let options = HashMap::from([
+    let mut options = HashMap::from([
         ("handle_token", token.to_variant()),
         ("modal", true.to_variant()),
         ("multiple", false.to_variant()),
     ]);
+    if matches!(kind, Kind::Folder) {
+        options.insert("directory", true.to_variant());
+    }
 
     // Subscribe before OpenFile, even for a response racing the method return.
     let (tx, rx) = relm4::channel();
@@ -127,29 +151,79 @@ async fn file(
     result.unwrap_or(Err(UNAVAILABLE))
 }
 
+struct Portal {
+    proxy: gio::DBusProxy,
+    owner: glib::GString,
+}
+
+impl Portal {
+    async fn connect(request: &gio::Cancellable) -> Result<Self, &'static str> {
+        let bus = relm4::main_application()
+            .dbus_connection()
+            .ok_or(UNAVAILABLE)?;
+        // Activate once and bind every choice in this operation to the same owner.
+        let connect = gio::DBusProxy::new_future(
+            &bus,
+            gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES
+                | gio::DBusProxyFlags::DO_NOT_CONNECT_SIGNALS,
+            None,
+            Some(PORTAL),
+            DESKTOP,
+            CHOOSER,
+        );
+        let proxy = gio::CancellableFuture::new(connect, request.clone())
+            .await
+            .map_err(|_| CANCELLED)?
+            .map_err(|_| UNAVAILABLE)?;
+        let owner = proxy.name_owner().ok_or(UNAVAILABLE)?;
+        let pending = request.clone();
+        proxy.connect_g_name_owner_notify(move |_| pending.cancel());
+        Ok(Self { proxy, owner })
+    }
+
+    async fn select(
+        &self,
+        request: &gio::Cancellable,
+        title: &str,
+        kind: Kind,
+    ) -> Result<PathBuf, &'static str> {
+        let current = || self.proxy.name_owner().as_deref() == Some(self.owner.as_str());
+        if !current() {
+            return Err(UNAVAILABLE);
+        }
+        let result = select_path(&self.proxy.connection(), &self.owner, request, title, kind).await;
+        if !current() {
+            return Err(UNAVAILABLE);
+        }
+        result
+    }
+}
+
 pub async fn open(request: &gio::Cancellable) -> Selection {
-    let bus = relm4::main_application()
-        .dbus_connection()
-        .ok_or(UNAVAILABLE)?;
-    // Activate once and bind both choices to the same portal process.
-    let connect = gio::DBusProxy::new_future(
-        &bus,
-        gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES | gio::DBusProxyFlags::DO_NOT_CONNECT_SIGNALS,
-        None,
-        Some(PORTAL),
-        DESKTOP,
-        CHOOSER,
-    );
-    let portal = gio::CancellableFuture::new(connect, request.clone())
-        .await
-        .map_err(|_| CANCELLED)?
-        .map_err(|_| UNAVAILABLE)?;
-    let owner = portal.name_owner().ok_or(UNAVAILABLE)?;
-    let pending = request.clone();
-    portal.connect_g_name_owner_notify(move |_| pending.cancel());
-    let manifest = file(&bus, &owner, request, "Choose the signed manifest (1 of 2)").await?;
-    let html = file(&bus, &owner, request, "Choose the napplet HTML (2 of 2)").await?;
+    let portal = Portal::connect(request).await?;
+    let manifest = portal
+        .select(request, "Choose the signed manifest (1 of 2)", Kind::File)
+        .await?;
+    let html = portal
+        .select(request, "Choose the napplet HTML (2 of 2)", Kind::File)
+        .await?;
     Ok(Pair::new(manifest, html))
+}
+
+pub async fn recording(request: &gio::Cancellable) -> RecordingSelection {
+    async {
+        Portal::connect(request)
+            .await?
+            .select(request, "Choose a recording folder", Kind::Folder)
+            .await
+            .map(Folder)
+    }
+    .await
+    .map_err(|reason| match reason {
+        CANCELLED => RECORDING_CANCELLED,
+        INVALID => RECORDING_INVALID,
+        _ => RECORDING_UNAVAILABLE,
+    })
 }
 
 #[cfg(test)]
