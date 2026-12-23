@@ -173,7 +173,7 @@ def check_labels(text, stage):
     inspect = [selected, inspected]
     first = inspect + [selected, "Preview admitted", "Generation 1 open", pending,
                        "Test prompt expired", pending, "Navigation denied"]
-    candidate = first + [selected, "Open refused"]
+    candidate = first + [selected, "No prepared build"]
     refused = candidate + ["Generation 1 closed"]
     for _ in range(3):
         refused += [selected, "Replace refused"]

@@ -134,11 +134,12 @@ class ReplacementReplay(unittest.TestCase):
             "napplet-web Open Replace Reload Close Verified fixture SHA-256 4163 Publisher 68da9b00a6aaf3d5 No grant "
             "Conformant napplet fixture Frame1bound Host test prompt pending Candidate unprepared "
             "Event 146fbedb0360 Publisher 9dccc293d56c Host history Generation 1 open Test prompt pending "
-            "Test prompt expired Test prompt pending Navigation denied Event selected Open refused"
+            "Test prompt expired Test prompt pending Navigation denied Event selected No prepared build"
         )
         text = text.replace("Host history ", "Host history Preview admitted ", 1)
         replacement.check_labels(text, "candidate")
         for wrong in (text.replace("Frame1bound", "Frame2bound"),
+                      text.replace("No prepared build", "Open refused"),
                       text.replace("68da9b00a6aaf3d5", "other", 1)
                           .replace("9dccc293d56c", "68da9b00a6aaf3d5").replace("other", "9dccc293d56c"),
                       text.replace("Event 146fbedb0360 Publisher 9dccc293d56c",
@@ -159,7 +160,7 @@ class ReplacementReplay(unittest.TestCase):
         text = (
             "Replace refused Open Preview Retry Close Preview blank No prepared preview for this event. "
             "No bound document No grant Host history Test prompt expired Test prompt pending "
-            "Navigation denied Event selected Open refused Generation 1 closed Event selected Replace refused"
+            "Navigation denied Event selected No prepared build Generation 1 closed Event selected Replace refused"
         )
         replacement.check_labels(text, "refused-1")
         for leaked in ("Verified fixture", "napplet-web", "SHA-256", "Publisher", "871792cc4026",

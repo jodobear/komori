@@ -7,6 +7,7 @@ const LIMIT: usize = 8;
 pub(super) enum Event {
     Selected,
     Inspected,
+    Unprepared,
     OpenRefused,
     PreviewRefused,
     ReloadRefused,
@@ -26,6 +27,7 @@ impl Event {
         match self {
             Self::Selected => "Event selected",
             Self::Inspected => "Build inspected",
+            Self::Unprepared => "No prepared build",
             Self::OpenRefused => "Open refused",
             Self::PreviewRefused => "Preview refused",
             Self::ReloadRefused => "Reload refused",

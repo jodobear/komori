@@ -124,7 +124,7 @@ impl Flow {
                 "Candidate prepared"
             }
             Ok(None) => {
-                session.record(Event::OpenRefused);
+                session.record(Event::Unprepared);
                 "Candidate unprepared"
             }
             Err(reason) => {
