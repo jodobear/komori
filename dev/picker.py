@@ -20,7 +20,16 @@ CHOOSER = 'org.freedesktop.portal.FileChooser'
 DESKTOP = '/org/freedesktop/portal/desktop'
 SERVICE = 'org.freedesktop.portal.Desktop'
 ADDRESS_CASES = ('address', 'address-2x')
-KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12', *ADDRESS_CASES)
+RECORDING_CASES = ('recording', 'recording-2x')
+SOCKET_CASES = (*ADDRESS_CASES, *RECORDING_CASES)
+KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12', *SOCKET_CASES)
+SENSITIVE = 1 << 24  # AT-SPI reports sensitivity for GTK controls.
+NAMED_ADDRESS = (
+    'naddr1qq9xkmm0v36j6ar9wd6qygxlcy27a4t0clnweksqywgmeh37hdrurtw8ejygk6sqwr9ftzp3hypsgqqq3yus'
+    'zythwden5te0dahx2tn90psk6urvv5q3zamnwvaz7tm5wahjuetcv9khqmr929zypd'
+)
+FIRST_PIN = 'nevent1qqswkrsr4c7uwjeyq59e3xcv4z8lkmyguf8fkw63p2h2d7dxcymq95gzzh23p'
+ALTERNATE_PIN = 'nevent1qqsw72tan2zk2re36r24l68u7wy0f5hlcajc6258z02wpcxfy23vmngn3v7mh'
 POLICY = ('No grant · No bound document · No available domains\n'
           'Execution blocked until browser containment is verified.')
 READ_STATES = {
@@ -61,7 +70,7 @@ def keyboard(owner, clock=time.monotonic_ns):
         return words(len(buf)) + buf + bytes(-len(buf) % 4)
     def send(obj, op, args):
         peer.sendall(words(obj, (8 + len(args)) << 16 | op) + args)
-        if obj == 4 and op == 10 and os.environ['CASE'] in ADDRESS_CASES:
+        if obj == 4 and op == 10 and os.environ['CASE'] in SOCKET_CASES:
             print('KEYEVENT', *struct.unpack('=II', args), flush=True)
     def events():
         send(1, 0, words(3))  # wl_display.sync
@@ -105,7 +114,7 @@ def keyboard(owner, clock=time.monotonic_ns):
         keys = {
             'focus': (29, 38), 'select': (29, 30), 'copy': (29, 46), 'paste': (29, 47),
             'backspace': (14,), 'f5': (63,), 'enter': (28,), 'open': (29, 24), 'preview': (29, 28),
-            'reload': (29, 19), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,),
+            'reload': (29, 19), 'pin': (29, 25), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,),
         }[name]
         started = clock()
         for code in keys:
@@ -377,6 +386,18 @@ def observe():
         require(all(row[1:] == (32, 0, 0) for row in rows), rows)
         return [row[0] for row in rows]
 
+    recording = Path('/tmp/recording') if mode in RECORDING_CASES else None
+    if recording is not None:
+        (recording / 'events').mkdir(parents=True)
+        for name in ('valid.json', 'optional.json'):
+            (recording / 'events' / name).write_bytes(Path(name).read_bytes())
+        html = Path('index.html').read_bytes()
+        artifact = recording / hashlib.sha256(html).hexdigest()
+        artifact.write_bytes(html)
+        inputs = [recording / 'events' / name for name in ('valid.json', 'optional.json')]
+        for index, path in enumerate([*inputs, artifact], len(FILES) + 1):
+            require(libc.inotify_add_watch(fd, bytes(path), 32) == index, 'recording file watch')
+
     address = os.environ['DBUS_SESSION_BUS_ADDRESS']
     require(address.startswith('unix:path=/run/test/'), 'unexpected D-Bus address')
     os.environ.update(AT_SPI_BUS_ADDRESS=address, GTK_A11Y='atspi')
@@ -417,7 +438,7 @@ def observe():
 
     prefix = []
     held = None
-    if mode in ADDRESS_CASES:
+    if mode in SOCKET_CASES:
         prefix = ['./strace', '-D', '-f', '-q', '-s', '128', '-e', 'trace=socket,connect', '-o', '/tmp/network.trace']
     if installed:
         import chooser
@@ -439,7 +460,8 @@ def observe():
             os.environ['WAYLAND_DEBUG'] = 'client'
         if 'CPU_LOAD' in os.environ:
             os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-        app = subprocess.Popen([*prefix, './komori', *(paths[:2] if pair else [])], stdout=subprocess.DEVNULL)
+        args = ['--recording', str(recording)] if recording is not None else paths[:2] if pair else []
+        app = subprocess.Popen([*prefix, './komori', *args], stdout=subprocess.DEVNULL)
 
         def mapped():
             require(app.poll() is None, f'exited before mapping, code {app.returncode}')
@@ -610,6 +632,10 @@ def observe():
                 require(closed == [(pending[0][0], pending[0][3])], ('wrong portal-loss Close', closed))
             check(mode, verdict='File chooser unavailable')
         send('quit')
+    elif recording is not None:
+        check('idle', verdict='Inspect an address')
+        recording_trial(press, tree, send, recording, pending, actions, events)
+        require(not pending and not closed, 'unexpected file chooser')
     else:
         check('idle', verdict='Inspect an address')
         begin = exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for,
@@ -640,7 +666,7 @@ def observe():
         exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for, retired)
         status, elapsed = wait_exit()
         require(not pending and closed == [retired], 'unexpected chooser after restart')
-    if mode in ADDRESS_CASES:
+    if mode in SOCKET_CASES:
         deadline = time.monotonic() + 3
         while True:
             try:
@@ -718,7 +744,7 @@ def exercise(send, check, events, paths, pending, closed, close_times, guard, bu
         if address_input:
             nodes = address_input[1]()
             value, state = address_entry(nodes)
-            require(not value and not state & (1 << 8), 'address still active during selection')
+            require(not value and not state & SENSITIVE, 'address still active during selection')
             require(not any(name.startswith('Requested ') for _, name, _ in nodes), 'stale address')
             print('CLEARED', stage, flush=True)
         return sender, path
@@ -881,8 +907,8 @@ def address_entry(nodes):
 
 def address_trial(press, tree, send, events, check, reply):
     import dbus
-    a = 'naddr1qq9xkmm0v36j6ar9wd6qygxlcy27a4t0clnweksqywgmeh37hdrurtw8ejygk6sqwr9ftzp3hypsgqqq3yuszythwden5te0dahx2tn90psk6urvv5q3zamnwvaz7tm5wahjuetcv9khqmr929zypd'
-    b = 'nevent1qqsw72tan2zk2re36r24l68u7wy0f5hlcajc6258z02wpcxfy23vmngn3v7mh'
+    a = NAMED_ADDRESS
+    b = ALTERNATE_PIN
     bad = a[:-1] + 'q'
 
     event_a = json.loads(Path('valid.json').read_bytes())
@@ -913,7 +939,7 @@ def address_trial(press, tree, send, events, check, reply):
             require({'Resolve', 'Open', 'Reload', 'Quit'} <= buttons.keys(), 'missing controls')
             require(('Clear address' in buttons) == bool(value), 'wrong clear action')
             state = dbus.Interface(buttons['Resolve'], 'org.a11y.atspi.Accessible').GetState(timeout=2)
-            require(not state[0] & (1 << 8), 'Resolve unexpectedly enabled')
+            require(not state[0] & SENSITIVE, 'Resolve unexpectedly enabled')
             if wanted:
                 require('No resolver configured.' in labels, 'missing resolver status')
                 report_bounds('address', nodes, [title, 'No resolver configured.', POLICY, wanted])
@@ -968,6 +994,105 @@ def address_trial(press, tree, send, events, check, reply):
     press('f5')
     press('enter')
     capture(b, 'Unverified address', replaced_build=True)
+    send('close')
+
+
+def recording_trial(press, tree, send, recording, pending, actions, events):
+    import dbus
+
+    first = json.loads(Path('valid.json').read_bytes())
+    alternate = json.loads(Path('optional.json').read_bytes())
+    tags = dict(first['tags'])
+    require(first['id'] != alternate['id'] and tags['x'] == dict(alternate['tags'])['x'],
+            'recording fixtures must have distinct event IDs and the same HTML hash')
+    local = 'Local recording · Resolve reads the selected folder. Freshness unknown.'
+    pinned = 'Pinned event · Resolve retries this pin. Refresh checks the original address.'
+    named = 'Newest signed match in this recording, lowest ID on ties'
+    exact = 'Exact event ID'
+
+    def replay_header(count):
+        return ['Offline replay · one recording · freshness unknown', f'Recorded events    {count}']
+
+    def verified(event, pin, optional, count, rule, comparison=None):
+        fields = dict(event['tags'])
+        identity = [
+            *replay_header(count),
+            'Verified manifest',
+            f'Selection      {rule}',
+            f"Identifier     {fields['d']}",
+            f"Publisher      {event['pubkey']}",
+            f"Manifest ID    {event['id']}",
+            f"Created at     {event['created_at']}",
+            f"SHA-256        {fields['x']}",
+            f'Pin            {pin}',
+            'Verified artifact · 119 bytes',
+        ]
+        if comparison:
+            identity.append(comparison)
+        return '\n'.join(identity), f'Required       None\nOptional       {optional}'
+
+    def capture(stage, title, detail, report, *, address=NAMED_ADDRESS, enabled=None):
+        expected = [title, detail, POLICY, *report]
+
+        def matches():
+            nodes = tree()
+            if address_entry(nodes)[0] != address:
+                return False
+            current = current_labels([(role, name) for role, name, _ in nodes])
+            if title not in current or current[current.index(title):] != expected:
+                return False
+            require(current.count(POLICY) == 1, (stage, 'wrong policy'))
+            require(not any('wss://' in name or 'ws://' in name for _, name, _ in nodes),
+                    (stage, 'disclosed relay hint'))
+            if enabled is not None:
+                button, = [node for role, name, node in nodes if role == 'button' and name == 'Resolve']
+                state = dbus.Interface(button, 'org.a11y.atspi.Accessible').GetState(timeout=2)
+                sensitive = bool(state[0] & SENSITIVE)
+                active, signature, _ = actions.Describe('resolve', timeout=2)
+                print('RESOLVE', stage, int(sensitive), int(active), flush=True)
+                require(sensitive == enabled, (stage, 'Resolve button sensitivity'))
+                require(bool(active) == enabled and not signature, (stage, 'app.resolve action state'))
+            require(not pending, (stage, 'unexpected file chooser'))
+            opened = events()
+            # Directory enumeration order varies. The artifact must open last.
+            expected_files = {'verified': [5, 6, 7], 'pinned': [5, 6, 7],
+                        'pinned miss': [6], 'alternate': [6, 7]}.get(stage, [])
+            require(sorted(opened) == expected_files and (7 not in opened or opened[-1] == 7),
+                    (stage, 'unexpected recording reads', opened))
+            print('REPLAY_FILES', stage, opened, flush=True)
+            print('REPLAY', stage, flush=True)
+            print('REPLAY_LABELS', stage, json.dumps(current), flush=True)
+            return True
+
+        wait_for(matches, stage, timeout=10)
+
+    empty = 'Paste an naddr or nevent. Press Ctrl+Enter to check the local recording.'
+    requested = (f"Requested identifier    {tags['d']}\nRequested publisher     {first['pubkey']}\n"
+                 'Requested event ID      Absent\nRequested kind          35129\nRelay hints             2')
+
+    capture('empty', 'Inspect an address', empty, [''], address='', enabled=False)
+    press('type:' + NAMED_ADDRESS)
+    capture('typed', 'Unverified address', local, [requested, ''], enabled=True)
+    press('select')
+    press('copy')
+    press('backspace')
+    capture('cleared', 'Inspect an address', empty, [''], address='', enabled=False)
+    press('paste')
+    capture('address', 'Unverified address', local, [requested, ''], enabled=True)
+    press('preview')
+    capture('verified', 'Verified build', local, verified(first, FIRST_PIN, 'None', 2, named))
+    press('pin')
+    capture('pinned', 'Verified build', pinned,
+            verified(first, FIRST_PIN, 'None', 2, exact, 'Same signed event'))
+    # Keep the inode watched after removing it from the recording.
+    (recording / 'events' / 'valid.json').rename('/tmp/retired.json')
+    press('preview')
+    miss = '\n'.join([*replay_header(1), f'Selection      {exact}',
+                      'Check the recording or request a different address.'])
+    capture('pinned miss', 'No matching manifest', pinned, [miss, ''])
+    press('reload')
+    capture('alternate', 'Verified build', local,
+            verified(alternate, ALTERNATE_PIN, 'shell', 1, named, 'Different signed event · same HTML hash'))
     send('close')
 
 
@@ -1037,7 +1162,7 @@ def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument('binary', type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in (*ADDRESS_CASES, 'keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
+    for name in (*SOCKET_CASES, 'keyboard', 'keyboard-2x', 'pair', 'empty-cancel', 'no-portal', 'lost-portal',
                  'pending-quit', 'pending-close', 'pending-interrupt', 'pending-f12', 'cancel-read',
                  'restart-quit', 'restart-close', 'restart-interrupt'):
         modes.add_argument('--' + name, dest='mode', action='store_const', const=name)
@@ -1063,7 +1188,7 @@ def launch():
     keep('session.py', Path(__file__).read_bytes())
     paths = [binary, dest / 'session.py', dev / 'browser/dbus.conf', dev / 'browser/kwin.py',
              *(dev / 'admission' / name for name in (*FILES, *DECLARATIONS))]
-    if args.kde_chooser or mode in ('cancel-read', *ADDRESS_CASES):
+    if args.kde_chooser or mode in ('cancel-read', *SOCKET_CASES):
         import shutil
         import chooser
         tracer = shutil.which('strace')
@@ -1071,7 +1196,7 @@ def launch():
         paths.extend([dev / 'chooser.py', Path(tracer).absolute()])
     cmd = command(dest, keep, paths, mode)
     if mode in KEYBOARD_CASES:
-        scale = 2 if mode in ('keyboard-2x', 'address-2x') else 1
+        scale = 2 if mode in ('keyboard-2x', 'address-2x', 'recording-2x') else 1
         keyboard_display(cmd, paths, dest, keep, scale, kde_chooser=args.kde_chooser, cpu_load=args.cpu_load)
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
@@ -1114,10 +1239,13 @@ def launch():
                     'fresh', 'new B manifest', 'new B HTML', 'late A reply', 'verified B']
     elif mode.startswith('pending-'):
         expected = ['idle', 'choose manifest', 'pending HTML']
-    if mode in ADDRESS_CASES:
-        titles = [line[8:].decode() for line in result.stdout.splitlines() if line.startswith(b'ADDRESS ')]
+    elif mode in RECORDING_CASES:
+        expected = ['idle']
+    if mode in SOCKET_CASES:
         sockets, = [json.loads(line[8:]) for line in result.stdout.splitlines() if line.startswith(b'SOCKETS ')]
         check_address_sockets(sockets, out['pid'])
+    if mode in ADDRESS_CASES:
+        titles = [line[8:].decode() for line in result.stdout.splitlines() if line.startswith(b'ADDRESS ')]
         cleared = [line[8:].decode() for line in result.stdout.splitlines() if line.startswith(b'CLEARED ')]
         require(cleared == ['choose manifest', 'pending HTML'], 'missing address retirement')
         require(stages == ['idle', 'choose manifest', 'pending HTML', 'verified A'], 'wrong import sequence')
@@ -1129,12 +1257,23 @@ def launch():
     else:
         require(stages == expected, ('incomplete run', stages))
         check_reports(result.stdout.splitlines(), expected)
+    if mode in RECORDING_CASES:
+        lines = result.stdout.splitlines()
+        require([line[7:].decode() for line in lines if line.startswith(b'REPLAY ')] ==
+                ['empty', 'typed', 'cleared', 'address', 'verified', 'pinned', 'pinned miss', 'alternate'],
+                'incomplete recording observations')
+        require([line[8:].decode() for line in lines if line.startswith(b'RESOLVE ')] ==
+                ['empty 0 0', 'typed 1 1', 'cleared 0 0', 'address 1 1'],
+                'missing Resolve sensitivity controls')
+        require([line[4:].decode() for line in lines if line.startswith(b'KEY ')] ==
+                ['typed fixture', 'select', 'copy', 'backspace', 'paste', 'preview', 'pin', 'preview', 'reload'],
+                'incomplete recording shortcuts')
     if mode == 'cancel-read':
         check_read_states(result.stdout.splitlines(), json.loads((dev / 'admission/optional.json').read_bytes()))
         sizes = {name: (dev / 'admission' / name).stat().st_size
                  for name in ('valid.json', 'optional.json', 'index.html')}
         chooser.check_cancel_trace(result.stdout.decode().splitlines(), out['pid'], sizes)
-    if mode in ADDRESS_CASES:
+    if mode in SOCKET_CASES:
         import re
         expected_keys = [tuple(map(int, line.split()[1:])) for line in result.stdout.splitlines() if line.startswith(b'KEYEVENT ')]
         trace = result.stderr.decode()

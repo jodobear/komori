@@ -20,6 +20,7 @@ Usage: komori
        komori --inspect MANIFEST HTML
        komori --inspect-address ADDRESS
        komori --replay ADDRESS DIRECTORY
+       komori --recording DIRECTORY
        komori --help
 
 Run without arguments to open GTK. Paste a bare naddr or nevent to inspect
@@ -37,6 +38,10 @@ bare address again without a URL prefix or surrounding whitespace.
 DIRECTORY/events and store each original HTML file under its signed SHA-256
 in DIRECTORY, without an extension. Replay never follows a relay hint.
 Exit codes for --replay: 0 verified, 1 refused or missing, 2 usage error.
+
+--recording DIRECTORY opens GTK with a local replay source. Paste an
+address and press Ctrl+Enter to resolve. Ctrl+P pins the event. Ctrl+R
+refreshes the original address. No recording is read until you resolve.
 
 Build inputs must be local regular files, not final symlinks or devices.
 Limits: manifest 64 KiB; HTML 4 MiB; UTF-8 HTML.
@@ -101,13 +106,14 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        [] => window::run(None),
+        [flag, directory] if flag == "--recording" => window::run(None, Some(directory.into())),
+        [] => window::run(None, None),
         [manifest, html] if !manifest.as_encoded_bytes().starts_with(b"-") => {
-            window::run(Some(Pair::new(manifest, html)))
+            window::run(Some(Pair::new(manifest, html)), None)
         }
         _ => {
             eprintln!(
-                "Usage: komori | komori [--inspect] MANIFEST HTML | komori --inspect-address ADDRESS | komori --replay ADDRESS DIRECTORY | komori --help"
+                "Usage: komori | komori [--inspect] MANIFEST HTML | komori --inspect-address ADDRESS | komori --replay ADDRESS DIRECTORY | komori --recording DIRECTORY | komori --help"
             );
             ExitCode::from(2)
         }
