@@ -38,6 +38,7 @@ impl Window {
         let app = relm4::main_application();
         for (name, enabled) in [
             ("open", self.state.can_open()),
+            ("recording", self.state.can_open()),
             ("resolve", self.state.can_resolve()),
             (
                 "pin",
@@ -46,7 +47,9 @@ impl Window {
             ("refresh", self.state.can_resolve()),
             (
                 "reload",
-                (self.state.phase == Phase::Idle && self.pair.is_some())
+                (!self.state.choosing_recording()
+                    && self.state.phase == Phase::Idle
+                    && self.pair.is_some())
                     || self.state.can_resolve(),
             ),
         ] {
@@ -58,7 +61,7 @@ impl Window {
     }
 
     fn edit_address(&mut self, input: &str) {
-        if !self.state.can_open() {
+        if !self.state.can_edit_address() || input == self.state.phase.draft() {
             return;
         }
         if input.is_empty() {
@@ -67,15 +70,18 @@ impl Window {
         }
         self.clear_build();
         self.state.recording.reset();
-        self.state.phase = Phase::Address(
-            address_identity(input)
+        self.state.recording_choice = RecordingChoice::Idle;
+        self.state.phase = Phase::Address {
+            draft: input.to_owned(),
+            identity: address_identity(input)
                 .map_err(|error| format!("{error} Press Ctrl+L to replace the address.")),
-        );
+        };
     }
 
     fn clear_address(&mut self) {
-        if matches!(self.state.phase, Phase::Address(_)) {
+        if matches!(self.state.phase, Phase::Address { .. }) {
             self.state.recording.reset();
+            self.state.recording_choice = RecordingChoice::Idle;
             self.state.current = None;
             self.state.phase = Phase::Empty(ADDRESS_PROMPT);
         }
@@ -99,6 +105,7 @@ impl Window {
         }
         self.clear_build();
         self.state.recording.reset();
+        self.state.recording_choice = RecordingChoice::Idle;
         let request = gio::Cancellable::new();
         self.state.phase = Phase::Choosing(request.clone());
         Some(request)
@@ -122,12 +129,58 @@ impl Window {
             }
         }
     }
+
+    fn choose_recording(&mut self) -> Option<gio::Cancellable> {
+        if !self.state.can_open() {
+            return None;
+        }
+        let request = gio::Cancellable::new();
+        self.state.recording_choice = RecordingChoice::Pending(request.clone());
+        Some(request)
+    }
+
+    fn recording_selected(
+        &mut self,
+        request: &gio::Cancellable,
+        result: choose::RecordingSelection,
+    ) -> Option<ChoiceFocus> {
+        if !matches!(&self.state.recording_choice, RecordingChoice::Pending(active) if active == request)
+        {
+            return None;
+        }
+        match result {
+            Ok(choose::Folder(directory)) => {
+                self.pair = None;
+                self.state.current = None;
+                self.state.history.clear();
+                self.state.recording = Recording::new(Some(directory));
+                self.state.recording_choice = RecordingChoice::Idle;
+                if !matches!(self.state.phase, Phase::Address { .. }) {
+                    self.state.phase = Phase::Empty(ADDRESS_PROMPT);
+                }
+                Some(ChoiceFocus::Address)
+            }
+            Err(reason) => {
+                self.state.recording_choice = RecordingChoice::Message(reason);
+                Some(ChoiceFocus::Recording)
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ChoiceFocus {
+    Address,
+    Recording,
 }
 
 #[derive(Default, PartialEq)]
 enum Phase {
     Empty(&'static str),
-    Address(Result<String, String>),
+    Address {
+        draft: String,
+        identity: Result<String, String>,
+    },
     Choosing(gio::Cancellable),
     #[default]
     Reading,
@@ -135,9 +188,27 @@ enum Phase {
     Idle,
 }
 
+impl Phase {
+    fn draft(&self) -> &str {
+        match self {
+            Self::Address { draft, .. } => draft,
+            _ => "",
+        }
+    }
+}
+
+#[derive(Default)]
+enum RecordingChoice {
+    #[default]
+    Idle,
+    Pending(gio::Cancellable),
+    Message(&'static str),
+}
+
 #[derive(Default)]
 struct State {
     recording: Recording,
+    recording_choice: RecordingChoice,
     current: Option<Report>,
     phase: Phase,
     history: VecDeque<String>,
@@ -147,14 +218,47 @@ impl State {
     fn can_resolve(&self) -> bool {
         self.recording.directory.is_some()
             && !self.recording.busy()
-            && matches!(self.phase, Phase::Address(Ok(_)))
+            && !self.choosing_recording()
+            && matches!(
+                self.phase,
+                Phase::Address {
+                    identity: Ok(_),
+                    ..
+                }
+            )
     }
 
     fn can_open(&self) -> bool {
-        matches!(
-            self.phase,
-            Phase::Idle | Phase::Empty(_) | Phase::Address(_)
-        )
+        self.can_edit_address() && !self.recording.busy()
+    }
+
+    fn can_edit_address(&self) -> bool {
+        !self.choosing_recording()
+            && matches!(
+                self.phase,
+                Phase::Idle | Phase::Empty(_) | Phase::Address { .. }
+            )
+    }
+
+    fn choosing_recording(&self) -> bool {
+        matches!(self.recording_choice, RecordingChoice::Pending(_))
+    }
+
+    fn recording_status(&self) -> &'static str {
+        match self.recording_choice {
+            RecordingChoice::Idle => "",
+            RecordingChoice::Pending(_) => "Choosing recording folder…",
+            RecordingChoice::Message(reason) => reason,
+        }
+    }
+
+    fn cancel_recording_choice(&mut self) -> bool {
+        let RecordingChoice::Pending(request) = &self.recording_choice else {
+            return false;
+        };
+        request.cancel();
+        self.recording_choice = RecordingChoice::Message(choose::RECORDING_CANCELLED);
+        true
     }
 
     fn replayed(&mut self, cancel: gio::Cancellable, outcome: crate::replay::Outcome) {
@@ -167,13 +271,21 @@ impl State {
     fn title(&self) -> &'static str {
         match self.phase {
             Phase::Empty(title) => title,
-            Phase::Address(Ok(_)) if self.recording.cancelling() => "Cancelling previous read…",
-            Phase::Address(Ok(_)) if self.recording.busy() => "Reading recording…",
-            Phase::Address(Ok(_)) => self
+            Phase::Address {
+                identity: Ok(_), ..
+            } if self.recording.cancelling() => "Cancelling previous read…",
+            Phase::Address {
+                identity: Ok(_), ..
+            } if self.recording.busy() => "Reading recording…",
+            Phase::Address {
+                identity: Ok(_), ..
+            } => self
                 .current
                 .as_ref()
                 .map_or(UNVERIFIED_ADDRESS, |report| report.title),
-            Phase::Address(Err(_)) => "Address refused",
+            Phase::Address {
+                identity: Err(_), ..
+            } => "Address refused",
             Phase::Choosing(_) => "Choosing files…",
             Phase::Reading => "Verifying build…",
             Phase::Cancelling => "Cancelling inspection…",
@@ -186,14 +298,21 @@ impl State {
 
     fn detail(&self) -> &str {
         match &self.phase {
-            Phase::Address(Ok(_)) if self.recording.directory.is_some() => self.recording.detail(),
-            Phase::Address(Ok(_)) => NO_RESOLVER,
-            Phase::Address(Err(reason)) => reason,
+            Phase::Address {
+                identity: Ok(_), ..
+            } if self.recording.directory.is_some() => self.recording.detail(),
+            Phase::Address {
+                identity: Ok(_), ..
+            } => NO_RESOLVER,
+            Phase::Address {
+                identity: Err(reason),
+                ..
+            } => reason,
             Phase::Empty(ADDRESS_PROMPT) if self.recording.directory.is_some() => {
                 "Paste an naddr or nevent. Press Ctrl+Enter to check the local recording."
             }
             Phase::Empty(ADDRESS_PROMPT) => {
-                "Paste a bare naddr or nevent address, or choose Open to inspect a local build."
+                "Paste an naddr or nevent, then use Recording… to choose a local folder. Use Open for a signed manifest and HTML."
             }
             Phase::Empty(choose::UNAVAILABLE) => {
                 "Start the desktop file chooser portal or run komori MANIFEST HTML with two local paths."
@@ -207,7 +326,10 @@ impl State {
 
     fn identity(&self) -> &str {
         if self.current.is_none()
-            && let Phase::Address(Ok(identity)) = &self.phase
+            && let Phase::Address {
+                identity: Ok(identity),
+                ..
+            } = &self.phase
         {
             return identity;
         }
@@ -218,7 +340,10 @@ impl State {
 
     fn policy(&self) -> &'static str {
         if self.recording.directory.is_some()
-            && matches!(self.phase, Phase::Address(_) | Phase::Empty(ADDRESS_PROMPT))
+            && matches!(
+                self.phase,
+                Phase::Address { .. } | Phase::Empty(ADDRESS_PROMPT)
+            )
         {
             RECORDING_POLICY
         } else {
@@ -231,7 +356,7 @@ impl State {
     }
 
     fn toggle_recording_details(&mut self) {
-        if !self.recording.summary.is_empty() {
+        if !self.choosing_recording() && !self.recording.summary.is_empty() {
             self.recording.details_expanded = !self.recording.details_expanded;
         }
     }
@@ -252,10 +377,11 @@ impl State {
     }
 
     fn begin(&mut self) -> bool {
-        if self.phase != Phase::Idle {
+        if self.phase != Phase::Idle || self.choosing_recording() {
             return false;
         }
         self.current = None;
+        self.recording_choice = RecordingChoice::Idle;
         self.phase = Phase::Reading;
         self.note("Previous inspection cleared");
         true
@@ -264,6 +390,7 @@ impl State {
     // A running filesystem read cannot be interrupted reliably. Discard its
     // result and wait for completion before allowing a second read.
     fn cancel(&mut self) {
+        self.cancel_recording_choice();
         self.recording.reset();
         match &self.phase {
             Phase::Choosing(request) => {
@@ -294,6 +421,8 @@ enum Action {
     FocusAddress,
     Open,
     Chosen(gio::Cancellable, choose::Selection),
+    ChooseRecording,
+    RecordingChosen(gio::Cancellable, choose::RecordingSelection),
     Reload,
     Cancel,
     Quit,
@@ -340,6 +469,13 @@ impl Component for Window {
                     set_margin_top: 16,
                     set_spacing: 10,
 
+                    #[name(recording_button)]
+                    gtk::Button {
+                        set_label: "Recording…",
+                        set_tooltip_text: Some("Choose a local recording folder (Ctrl+Shift+O)"),
+                        set_action_name: Some("app.recording"),
+                    },
+
                     #[name(address_entry)]
                     gtk::Entry {
                         update_property: &[gtk::accessible::Property::Label("Napplet address")],
@@ -351,18 +487,20 @@ impl Component for Window {
                         set_enable_undo: false,
                         set_input_hints: gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::PRIVATE,
                         #[watch]
-                        set_editable: model.state.can_open(),
+                        set_editable: model.state.can_edit_address(),
                         #[watch]
-                        set_sensitive: model.state.can_open(),
+                        set_sensitive: model.state.can_edit_address(),
                         connect_changed => Action::AddressEdited,
                     },
 
                     gtk::Button {
                         set_label: "Resolve",
                         set_action_name: Some("app.resolve"),
-                        set_tooltip_text: Some(if model.state.recording.directory.is_some() { "Replay from the selected recording (Ctrl+Enter)" } else { NO_RESOLVER }),
+                        #[watch]
+                        set_tooltip_text: Some(if model.state.recording.directory.is_some() { "Replay from the selected recording (Ctrl+Enter)" } else { "Choose a recording folder first (Ctrl+Shift+O)" }),
                     },
                     gtk::Button {
+                        #[watch]
                         set_visible: model.state.recording.directory.is_some(),
                         set_label: "Pin",
                         set_action_name: Some("app.pin"),
@@ -370,7 +508,7 @@ impl Component for Window {
                     },
                     gtk::Button {
                         #[watch]
-                        set_visible: model.state.recording.directory.is_some() && matches!(model.state.phase,Phase::Address(_)),
+                        set_visible: model.state.recording.directory.is_some() && matches!(model.state.phase, Phase::Address { .. }),
                         set_label: "Refresh",
                         set_action_name: Some("app.refresh"),
                         set_tooltip_text: Some("Check the original address again (Ctrl+R)"),
@@ -395,27 +533,39 @@ impl Component for Window {
                     },
                     gtk::Button {
                         #[watch]
-                        set_visible: !(model.state.recording.directory.is_some() && matches!(model.state.phase,Phase::Address(_))),
+                        set_visible: !(model.state.recording.directory.is_some() && matches!(model.state.phase, Phase::Address { .. })),
                         set_label: "Reload",
                         set_tooltip_text: Some("Check both files again (Ctrl+R)"),
                         set_action_name: Some("app.reload"),
                     },
                     gtk::Button {
                         #[watch]
-                        set_label: if matches!(model.state.phase, Phase::Address(_)) {
+                        set_label: if !model.state.choosing_recording() && matches!(model.state.phase, Phase::Address { .. }) {
                             "Clear address"
                         } else {
                             "Cancel"
                         },
                         set_action_name: Some("app.cancel"),
                         #[watch]
-                        set_visible: matches!(model.state.phase, Phase::Address(_) | Phase::Reading | Phase::Choosing(_)),
+                        set_visible: model.state.choosing_recording() || matches!(model.state.phase, Phase::Address { .. } | Phase::Reading | Phase::Choosing(_)),
                     },
                     gtk::Button {
                         set_label: "Quit",
                         set_tooltip_text: Some("Close inspector (Ctrl+Q)"),
                         set_action_name: Some("app.quit"),
                     },
+                },
+
+                gtk::Label {
+                    set_margin_start: 16,
+                    set_margin_end: 16,
+                    set_margin_bottom: 8,
+                    set_xalign: 0.0,
+                    set_wrap: true,
+                    #[watch]
+                    set_label: model.state.recording_status(),
+                    #[watch]
+                    set_visible: !model.state.recording_status().is_empty(),
                 },
 
                 gtk::Separator {},
@@ -466,6 +616,8 @@ impl Component for Window {
 
                         gtk::Button {
                             set_halign: gtk::Align::Start,
+                            #[watch]
+                            set_sensitive: !model.state.choosing_recording(),
                             #[watch]
                             set_visible: !model.state.recording.summary.is_empty(),
                             #[watch]
@@ -536,6 +688,11 @@ impl Component for Window {
             ("pin", Action::Replay(Request::Pin), &["<Primary>p"][..]),
             ("refresh", Action::Replay(Request::Refresh), &[][..]),
             ("open", Action::Open, &["<Primary>o"][..]),
+            (
+                "recording",
+                Action::ChooseRecording,
+                &["<Primary><Shift>o"][..],
+            ),
             ("reload", Action::Reload, &["<Primary>r", "F5"][..]),
             ("cancel", Action::Cancel, &["Escape"][..]),
             ("quit", Action::Quit, &["<Primary>q", "F12"][..]),
@@ -552,8 +709,10 @@ impl Component for Window {
             }
             Reply::Interrupt
         });
-        let mut state = State::default();
-        state.recording.directory = directory;
+        let mut state = State {
+            recording: Recording::new(directory),
+            ..State::default()
+        };
         if let Some(pair) = &pair {
             load(pair.clone(), &sender);
         } else {
@@ -562,7 +721,7 @@ impl Component for Window {
         let model = Self { pair, state };
         model.sync_actions();
         let widgets = view_output!();
-        if model.state.can_open() {
+        if model.state.can_edit_address() {
             widgets.address_entry.grab_focus();
         }
         ComponentParts { model, widgets }
@@ -580,16 +739,17 @@ impl Component for Window {
             Action::Reload if self.state.can_resolve() => Action::Replay(Request::Refresh),
             other => other,
         };
+        let mut choice_focus = None;
         match message {
             Action::AddressEdited => {
-                if self.state.can_open() {
+                if self.state.can_edit_address() {
                     self.edit_address(&entry.text());
-                } else {
-                    entry.set_text("");
+                } else if entry.text() != self.state.phase.draft() {
+                    entry.set_text(self.state.phase.draft());
                 }
             }
             Action::FocusAddress => {
-                if self.state.can_open() {
+                if self.state.can_edit_address() {
                     entry.grab_focus();
                     entry.select_region(0, -1);
                 }
@@ -609,11 +769,27 @@ impl Component for Window {
                     load(pair, &sender);
                 }
             }
+            Action::ChooseRecording => {
+                if let Some(request) = self.choose_recording() {
+                    let input = sender.input_sender().clone();
+                    gtk::glib::spawn_future_local(async move {
+                        let result = choose::recording(&request).await;
+                        let _ = input.send(Action::RecordingChosen(request, result));
+                    });
+                }
+            }
+            Action::RecordingChosen(request, result) => {
+                choice_focus = self.recording_selected(&request, result);
+            }
             Action::Replay(request) => {
                 if self.state.can_resolve()
-                    && let Some(read) = self.state.recording.begin(&entry.text(), request)
+                    && let Some(read) = self
+                        .state
+                        .recording
+                        .begin(self.state.phase.draft(), request)
                 {
                     self.state.current = None;
+                    self.state.recording_choice = RecordingChoice::Idle;
                     sender.spawn_oneshot_command(move || {
                         let outcome = crate::replay::resolve(&read.input, &read.directory, || {
                             read.cancel.is_cancelled()
@@ -631,7 +807,9 @@ impl Component for Window {
                 }
             }
             Action::Cancel => {
-                if self.state.can_open() && self.pair.is_none() {
+                if self.state.cancel_recording_choice() {
+                    choice_focus = Some(ChoiceFocus::Recording);
+                } else if self.state.can_edit_address() && self.pair.is_none() {
                     self.clear_address();
                     entry.set_text("");
                     entry.grab_focus();
@@ -643,6 +821,11 @@ impl Component for Window {
         }
         self.sync_actions();
         self.update_view(widgets, sender);
+        match choice_focus {
+            Some(ChoiceFocus::Address) => widgets.address_entry.grab_focus(),
+            Some(ChoiceFocus::Recording) => widgets.recording_button.grab_focus(),
+            None => false,
+        };
     }
 
     fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<Self::Output>) {
@@ -667,6 +850,170 @@ mod fixture;
 mod tests {
     use super::*;
     use crate::pointers::{EVENT_ID, PUBLISHER, encode, exact, named, tlv};
+
+    #[test]
+    fn recording_choice_keeps_the_pin_on_refusal_and_retires_it_on_same_folder_commit() {
+        let record = fixture::Recording::new("recording-choice");
+        let mut window = Window {
+            pair: None,
+            state: State {
+                phase: Phase::Empty(ADDRESS_PROMPT),
+                recording: Recording::new(Some(record.0.clone())),
+                ..State::default()
+            },
+        };
+        let draft = encode("naddr", &named(PUBLISHER, b"koodu-test")).to_ascii_uppercase();
+        window.edit_address(&draft);
+        let read = |window: &mut Window, request| {
+            let state = &mut window.state;
+            let read = state.recording.begin(state.phase.draft(), request).unwrap();
+            let outcome = crate::replay::resolve(&read.input, &read.directory, || false);
+            state.replayed(read.cancel, outcome);
+        };
+        read(&mut window, Request::Resolve);
+        read(&mut window, Request::Pin);
+        window.state.toggle_recording_details();
+        let summary = window.state.recording.summary.clone();
+        let history = window.state.timeline();
+        let identity = window.state.identity().to_owned();
+
+        let cancelled = window.choose_recording().unwrap();
+        assert_eq!(
+            window.state.recording_status(),
+            "Choosing recording folder…"
+        );
+        assert!(!window.state.can_resolve());
+        assert!(window.choose_recording().is_none());
+        assert!(window.choose().is_none());
+        window.edit_address("invalid");
+        window.state.toggle_recording_details();
+        assert!(window.state.cancel_recording_choice());
+        assert!(cancelled.is_cancelled());
+        assert_eq!(
+            window.state.recording_status(),
+            "Recording selection cancelled"
+        );
+        assert!(window.state.can_resolve());
+
+        let bad = window.choose_recording().unwrap();
+        let folder = || Ok(choose::Folder(record.0.clone()));
+        assert_eq!(window.recording_selected(&cancelled, folder()), None);
+        assert!(window.state.choosing_recording());
+        let invalid = "Choose one local recording folder";
+        assert_eq!(
+            window.recording_selected(&bad, Err(invalid)),
+            Some(ChoiceFocus::Recording)
+        );
+        assert_eq!(window.state.recording_status(), invalid);
+        assert_eq!(window.state.phase.draft(), draft);
+        assert_eq!(window.state.recording.directory.as_ref(), Some(&record.0));
+        assert_eq!(window.state.recording.summary, summary);
+        assert_eq!(window.state.timeline(), history);
+        assert_eq!(window.state.identity(), identity);
+        assert!(window.state.recording.details_expanded);
+        assert!(window.state.detail().starts_with("Pinned event"));
+
+        let fresh = window.choose_recording().unwrap();
+        assert_eq!(
+            window.recording_selected(&fresh, folder()),
+            Some(ChoiceFocus::Address)
+        );
+        assert_eq!(window.state.phase.draft(), draft);
+        assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
+        assert!(window.state.can_resolve());
+        assert!(!window.state.recording.busy());
+        assert!(!window.state.recording.can_pin());
+        assert!(!window.state.recording.details_expanded);
+        assert!(window.state.recording.summary.is_empty());
+        assert!(window.state.timeline().is_empty());
+        assert!(!window.state.identity().contains(EVENT_ID));
+        read(&mut window, Request::Resolve);
+        assert_eq!(
+            window.state.timeline(),
+            "Resolve: Verified build (First signed event)"
+        );
+    }
+
+    #[test]
+    fn recording_choice_waits_for_a_cancelled_read_and_defers_folder_checks() {
+        let record = fixture::Recording::new("recording-choice-held");
+        let mut window = Window {
+            pair: None,
+            state: State {
+                phase: Phase::Empty(ADDRESS_PROMPT),
+                recording: Recording::new(Some(record.0.clone())),
+                ..State::default()
+            },
+        };
+        let draft = encode("nevent", &exact(EVENT_ID));
+        window.edit_address(&draft);
+        let read = window
+            .state
+            .recording
+            .begin(&draft, Request::Resolve)
+            .unwrap();
+        let held = crate::replay::resolve(&read.input, &read.directory, || false);
+        assert!(held.report().0.verified);
+        assert!(window.choose_recording().is_none());
+        assert!(window.choose().is_none());
+        window.clear_address();
+        assert!(read.cancel.is_cancelled());
+        assert!(window.choose_recording().is_none());
+        window.state.replayed(read.cancel, held);
+        assert_eq!(window.state.title(), ADDRESS_PROMPT);
+        assert!(window.state.timeline().is_empty());
+
+        window.edit_address(&draft);
+        let request = window.choose_recording().unwrap();
+        let missing = record.0.join("missing");
+        assert_eq!(
+            window.recording_selected(&request, Ok(choose::Folder(missing.clone()))),
+            Some(ChoiceFocus::Address)
+        );
+        assert!(window.state.can_resolve());
+        assert!(!window.state.recording.busy());
+        assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
+        let read = window
+            .state
+            .recording
+            .begin(&draft, Request::Resolve)
+            .unwrap();
+        assert_eq!(read.directory, missing);
+        let outcome = crate::replay::resolve(&read.input, &read.directory, || false);
+        window.state.replayed(read.cancel, outcome);
+        assert_eq!(window.state.title(), "Recording refused");
+    }
+
+    #[test]
+    fn recording_choice_keeps_the_pair_until_commit() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/admission");
+        let pair = Pair::new(dir.join("valid.json"), dir.join("index.html"));
+        let mut window = Window {
+            pair: Some(pair.clone()),
+            state: State::default(),
+        };
+        window.state.finish(pair.inspect());
+        let request = window.choose_recording().unwrap();
+        assert!(!window.state.begin());
+        assert_eq!(
+            window.recording_selected(&request, Err(choose::RECORDING_CANCELLED)),
+            Some(ChoiceFocus::Recording)
+        );
+        assert!(window.pair.is_some());
+        assert_eq!(window.state.title(), "Verified build");
+        assert_eq!(window.state.timeline(), "Verified build");
+
+        let request = window.choose_recording().unwrap();
+        assert_eq!(
+            window.recording_selected(&request, Ok(choose::Folder(dir))),
+            Some(ChoiceFocus::Address)
+        );
+        assert!(window.pair.is_none());
+        assert!(window.state.current.is_none());
+        assert_eq!(window.state.title(), ADDRESS_PROMPT);
+        assert!(window.state.timeline().is_empty());
+        assert!(!window.state.can_resolve());
+    }
 
     #[test]
     fn recording_details_share_the_summary_without_retaining_a_replaced_selection() {

@@ -161,10 +161,15 @@ def verify(lines, inspector, intervals, sizes, held=None):
                                  + re.escape(path) + r'>)', call)
             require(match, ('expected read-only open', path, call))
             opened = tid, match[1]
-            total, eof = 0, False
+            total, eof, checked = 0, False, False
             continue
         worker, fd = opened
         require(tid == worker, 'file changed worker')
+        # Debug builds can check the descriptor just before dropping the file.
+        if call == f'fcntl({fd}, F_GETFD) = 0x1 (flags FD_CLOEXEC)':
+            require(eof and not checked, 'unexpected descriptor check')
+            checked = True
+            continue
         if call == f'close({fd}) = 0':
             require(total == size and eof, 'incomplete read')
             expected.pop(0)

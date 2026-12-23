@@ -25,7 +25,16 @@ ADDRESS_CASES = ('address', 'address-2x')
 HELD_CASES = ('recording-cancel', 'recording-close-event', 'recording-close-html')
 TRACED_RECORDING_CASES = (*HELD_CASES, 'recording-timeout')
 RECORDING_CASES = ('recording', 'recording-2x', *TRACED_RECORDING_CASES)
-ENTRY_CASES = (*ADDRESS_CASES, *RECORDING_CASES)
+FOLDER_HELD = 'recording-folder-held'
+FOLDER_CASES = ('recording-folder', 'recording-folder-2x', 'recording-folder-no-portal', FOLDER_HELD)
+ENTRY_CASES = (*ADDRESS_CASES, *RECORDING_CASES, *FOLDER_CASES)
+FOLDER_TRACE = Path('/tmp/folder.trace')
+FOLDER_BUTTON = 'Recording…'
+FOLDER_PENDING = 'Choosing recording folder…'
+FOLDER_CANCELLED = 'Recording selection cancelled'
+FOLDER_INVALID = 'Choose one local recording folder'
+FOLDER_UNAVAILABLE = ('Recording chooser unavailable. Start the desktop file chooser portal '
+                      'or use komori --recording DIRECTORY.')
 KEYBOARD_CASES = ('keyboard', 'keyboard-2x', 'pending-f12', *ENTRY_CASES)
 SENSITIVE = 1 << 24  # AT-SPI reports sensitivity for GTK controls.
 FOCUSED = 1 << 12
@@ -120,8 +129,8 @@ def keyboard(owner, clock=time.monotonic_ns):
             return clock()
         keys = {
             'focus': (29, 38), 'select': (29, 30), 'copy': (29, 46), 'paste': (29, 47),
-            'backspace': (14,), 'tab': (15,), 'space': (57,), 'f5': (63,), 'enter': (28,),
-            'open': (29, 24), 'preview': (29, 28),
+            'backspace': (14,), 'tab': (15,), 'backtab': (42, 15), 'space': (57,), 'f5': (63,), 'enter': (28,),
+            'open': (29, 24), 'recording': (29, 42, 24), 'preview': (29, 28),
             'reload': (29, 19), 'pin': (29, 25), 'cancel': (1,), 'quit': (29, 16), 'f12': (88,),
         }[name]
         started = clock()
@@ -408,6 +417,18 @@ def observe():
         for index, path in enumerate([*inputs, artifact], len(FILES) + 1):
             require(libc.inotify_add_watch(fd, bytes(path), 32) == index, 'recording file watch')
 
+    folders = {}
+    if mode in FOLDER_CASES:
+        html = Path('index.html').read_bytes()
+        for key, name in [('a', 'valid.json'), ('b', 'optional.json'), ('empty', None)]:
+            folder = folders[key] = Path(f'/tmp/recording-{key}')
+            folder.mkdir()
+            if name is None:
+                continue
+            (folder / 'events').mkdir()
+            (folder / 'events' / name).write_bytes(Path(name).read_bytes())
+            (folder / hashlib.sha256(html).hexdigest()).write_bytes(html)
+
     address = os.environ['DBUS_SESSION_BUS_ADDRESS']
     require(address.startswith('unix:path=/run/test/'), 'unexpected D-Bus address')
     os.environ.update(AT_SPI_BUS_ADDRESS=address, GTK_A11Y='atspi')
@@ -457,12 +478,20 @@ def observe():
     elif mode == 'recording-timeout':
         import chooser
         prefix = chooser.trace([artifact]) + ['-T', '-e', 'inject=read:delay_enter=7s:when=1']
+    elif mode == FOLDER_HELD:
+        import chooser
+        held_input = folders['a'] / 'events' / 'valid.json'
+        require(libc.inotify_add_watch(fd, bytes(held_input), 32) == len(FILES) + 1, 'held event file watch')
+        prefix = chooser.trace([held_input]) + ['-T', '-e', 'inject=read:delay_enter=4s:when=1']
+    elif mode in FOLDER_CASES:
+        prefix = ['./strace', '-D', '-f', '-q', '-ttt', '-yy', '-s', '0', '-T',
+                  '-e', 'trace=%file,read,close,getdents64,socket,connect', '-o', str(FOLDER_TRACE)]
     elif mode in ENTRY_CASES:
         prefix = ['./strace', '-D', '-f', '-q', '-s', '128', '-e', 'trace=socket,connect', '-o', '/tmp/network.trace']
     if installed:
         import chooser
         servers, prefix = chooser.start(bus, pid_for, wait_for, paths)
-    elif mode != 'no-portal':
+    elif mode not in ('no-portal', 'recording-folder-no-portal'):
         portal = Portal(dbus.service.BusName(SERVICE, bus), DESKTOP)
         if delayed:
             import chooser
@@ -657,6 +686,10 @@ def observe():
         check('idle', verdict='Inspect an address')
         recording_trial(press, tree, send, recording, pending, actions, events, mode, app.pid)
         require(not pending and not closed, 'unexpected file chooser')
+    elif mode in FOLDER_CASES:
+        check('idle', verdict='Inspect an address')
+        folder_trial(press, tree, send, folders, pending, closed, close_times, guard, bus, actions, events,
+                     app.pid, pid_for, mode)
     else:
         check('idle', verdict='Inspect an address')
         begin = exercise(send, check, events, paths, pending, closed, close_times, guard, bus, app, pid_for,
@@ -703,6 +736,10 @@ def observe():
                 time.sleep(.05)
         if mode in TRACED_RECORDING_CASES:
             print('HELD_TRACE', json.dumps(chooser.TRACE.read_text()), flush=True)
+        elif mode == FOLDER_HELD:
+            print('FOLDER_TRACE', json.dumps(chooser.TRACE.read_text()), flush=True)
+        elif mode in FOLDER_CASES:
+            print('FOLDER_TRACE', json.dumps(FOLDER_TRACE.read_text()), flush=True)
         else:
             print('SOCKETS', json.dumps(Path('/tmp/network.trace').read_text()), flush=True)
     registry.terminate()
@@ -1018,6 +1055,266 @@ def address_trial(press, tree, send, events, check, reply):
     press('enter')
     capture(b, 'Unverified address', replaced_build=True)
     send('close')
+
+
+def folder_trial(keypress, tree, send, folders, pending, closed, close_times, guard, bus, actions, events,
+                 pid, pid_for, mode):
+    import dbus.service
+
+    def press(key):
+        guard()
+        return keypress(key)
+
+    def state(node):
+        return int(dbus.Interface(node, 'org.a11y.atspi.Accessible').GetState(timeout=2)[0])
+
+    def focused(nodes, role, name):
+        return any(r == role and label == name and state(node) & FOCUSED for r, label, node in nodes)
+
+    first = json.loads(Path('valid.json').read_bytes())
+    second = json.loads(Path('optional.json').read_bytes())
+    tags_a, tags_b = (dict(event['tags']) for event in (first, second))
+    require(first['id'] != second['id'] and tags_a['x'] == tags_b['x']
+            == hashlib.sha256(Path('index.html').read_bytes()).hexdigest()
+            and first['pubkey'] == second['pubkey'] and tags_a['d'] == tags_b['d'],
+            'folder fixtures require one named target, two signed IDs and one HTML hash')
+    chooser_labels = {FOLDER_PENDING, FOLDER_CANCELLED, FOLDER_INVALID, FOLDER_UNAVAILABLE}
+    history_marker = 'Recent decisions · newest first'
+    show = 'Show recording details'
+    hide = 'Hide recording details'
+    first_decision = 'Resolve: Verified build (First signed event)'
+    pinned_history = 'Pin: Verified build (Same event as last selection)   ·   ' + first_decision
+
+    def capture(stage, title, *, status=None, focus=None, history='', address=NAMED_ADDRESS,
+                keep=None, contains=(), absent=(), details=None, resolve=None, recording=None):
+        def sample():
+            nodes = tree()
+            value, entry_state = address_entry(nodes)
+            labels = [label for role, label, _ in nodes if role == 'label']
+            buttons = {label: node for role, label, node in nodes if role == 'button'}
+            require(FOLDER_BUTTON in buttons, 'missing Recording… button on plain launch')
+            if value != address or title not in labels:
+                return
+            if [label for label in labels if label in chooser_labels] != ([status] if status else []):
+                return
+            if focus and not focused(nodes, *focus):
+                return
+            if details and details not in buttons:
+                return
+            if any(not any(part in label for label in labels) for part in contains):
+                return
+            require(labels.count(history_marker) == 1 and labels[-2:] == [history_marker, history],
+                    (stage, 'wrong decision history', labels[-2:]))
+            require(not any(part in label for part in absent for label in labels), (stage, 'stale report'))
+            require(not any(str(path) in label or 'wss://' in label or 'ws://' in label
+                            for label in labels for path in folders.values()), (stage, 'path or relay hint shown'))
+            active = status != FOLDER_PENDING
+            require(bool(entry_state & SENSITIVE) == active, (stage, 'address sensitivity'))
+            require(bool(state(buttons[FOLDER_BUTTON]) & SENSITIVE) == (active if recording is None else recording),
+                    (stage, 'Recording sensitivity'))
+            if resolve is not None:
+                require(bool(state(buttons['Resolve']) & SENSITIVE) == resolve, (stage, 'Resolve sensitivity'))
+            report = [label for label in labels[labels.index(title):] if label and label not in chooser_labels]
+            if keep is not None:
+                require(report == keep and hide in buttons, (stage, 'chooser changed expanded report'))
+                require(('Clear address' in buttons) == active and ('Cancel' in buttons) != active,
+                        (stage, 'wrong cancel control during recording choice'))
+            print('FOLDER_STATE', json.dumps([stage, value, labels, list(buttons)]), flush=True)
+            return report
+
+        captured = None
+
+        def matches():
+            nonlocal captured
+            captured = sample()
+            return captured is not None
+
+        wait_for(matches, stage)
+        return captured
+
+    def request(stage, key='recording'):
+        press(key)
+        wait_for(lambda: pending, f'missing recording chooser request {stage}')
+        require(len(pending) == 1, 'concurrent chooser requests')
+        sender, title, options, path = pending.pop()
+        require(pid_for(sender) == pid and title == 'Choose a recording folder', (stage, 'wrong chooser'))
+        for name, wanted in [('directory', True), ('multiple', False), ('modal', True)]:
+            require(type(options.get(name)) is dbus.Boolean and bool(options[name]) == wanted,
+                    (stage, 'wrong chooser option', name, options))
+        print('FOLDER_REQUEST', json.dumps([stage, sender, path, title, dict(options)]), flush=True)
+        return sender, path
+
+    def reply(target, code, choices=None):
+        sender, path = target
+        result = dbus.lowlevel.SignalMessage(path, 'org.freedesktop.portal.Request', 'Response')
+        result.set_destination(sender)
+        fields = {} if choices is None else {'uris': dbus.Array(choices, signature='s')}
+        result.append(code, fields, signature='ua{sv}')
+        guard()
+        bus.send_message(result)
+        bus.flush()
+
+    entry = ('text box', 'Napplet address')
+    button = ('button', FOLDER_BUTTON)
+    no_source = ('No resolver configured.', POLICY)
+    no_previous = ('Selected event ', 'Manifest ID ', 'Since last verified artifact',
+                   'Last checked artifact', FIRST_PIN, ALTERNATE_PIN)
+    capture('plain launch', 'Inspect an address', address='', focus=entry, resolve=False)
+    press('type:' + NAMED_ADDRESS)
+    capture('draft', 'Unverified address', focus=entry, contains=no_source, resolve=False)
+    if mode == 'recording-folder-no-portal':
+        press('recording')
+        capture('absent portal', 'Unverified address', status=FOLDER_UNAVAILABLE, focus=button,
+                contains=no_source, resolve=False)
+        require(not pending and not closed and SERVICE not in bus.list_names(), 'portal unexpectedly available')
+        send('close')
+        return
+
+    press('backtab')
+    wait_for(lambda: focused(tree(), *button), 'Recording… button focus')
+    a = request('first folder', 'space')
+    capture('first pending', 'Unverified address', status=FOLDER_PENDING, contains=no_source, resolve=False)
+    reply(a, 0, [folders['a'].as_uri()])
+    local = 'Local recording · Resolve reads the selected folder. Freshness unknown.'
+    capture('first committed', 'Unverified address', focus=entry, contains=(local, RECORDING_POLICY),
+            absent=no_previous, resolve=True)
+
+    if mode == FOLDER_HELD:
+        held_before = time.time_ns()
+        press('preview')
+        capture('active read', 'Reading recording…', recording=False, resolve=False)
+        wait_for(lambda: events() == [len(FILES) + 1], 'missing held event open')
+        tasks = [int(path.name) for path in Path(f'/proc/{pid}/task').iterdir()]
+        active = time.time_ns()
+        send('recording', expect_disabled=True)
+        press('recording')
+        require(not pending and not closed, 'chooser started while reading')
+        press('cancel')
+        press('type:' + NAMED_ADDRESS)
+        capture('cancelling read', 'Cancelling previous read…', recording=False, resolve=False)
+        send('recording', expect_disabled=True)
+        press('recording')
+        cancelling = time.time_ns()
+        require(not pending and not closed, 'chooser started while cancelling')
+        capture('drained read', 'Unverified address', contains=(local, RECORDING_POLICY),
+                absent=no_previous, resolve=True)
+        restored = time.time_ns()
+        after_read = request('chooser restored')
+        capture('restored pending', 'Unverified address', status=FOLDER_PENDING, resolve=False)
+        reply(after_read, 1)
+        capture('restored cancelled', 'Unverified address', status=FOLDER_CANCELLED, focus=button,
+                resolve=True)
+        require(not pending and not closed, 'unexpected chooser activity during held read')
+        print('FOLDER_HELD', json.dumps([held_before, active, cancelling, restored, tasks]), flush=True)
+        send('close')
+        return
+
+    def read(stage, key, address_status, history, *, contains=(), absent=(), details=None):
+        start = time.time_ns()
+        press(key)
+        capture(stage, address_status, history=history, contains=contains, absent=absent, details=details)
+        print('FOLDER_READ', json.dumps([stage, start, time.time_ns()]), flush=True)
+
+    read('first resolve', 'preview', 'Verified build', first_decision, details=show,
+         contains=(f'Selected event {first["id"][:12]}…', RECORDING_POLICY))
+
+    def expand():
+        press('focus')
+        wait_for(lambda: focused(tree(), *entry), 'address focus')
+        for _ in range(12):
+            before = [(r, n) for r, n, node in tree() if r in ('text box', 'button') and state(node) & FOCUSED]
+            press('tab')
+            def next_focus():
+                after = [(r, n) for r, n, node in tree() if r in ('text box', 'button') and state(node) & FOCUSED]
+                return after and after != before
+            wait_for(next_focus, 'Tab focus')
+            if focused(tree(), 'button', show):
+                press('space')
+                wait_for(lambda: focused(tree(), 'button', hide), 'details focus')
+                return
+        raise RuntimeError('recording details unreachable by Tab')
+
+    expand()
+    pinned = 'Pinned event · Resolve retries this pin. Refresh checks the original address.'
+    read('pin A', 'pin', 'Verified build', pinned_history, details=hide,
+         contains=(first['id'], FIRST_PIN, pinned, 'Since last verified artifact · Same signed event'))
+    before = capture('pinned report', 'Verified build', history=pinned_history, resolve=True, details=hide)
+
+    def pick(stage, *, status=FOLDER_PENDING, focus=None, resolve=False):
+        capture(stage, 'Verified build', status=status, history=pinned_history, keep=before, focus=focus,
+                resolve=resolve)
+
+    cancelled = request('portal cancel')
+    pick('cancel pending')
+    for action in ('open', 'recording', 'resolve', 'refresh', 'reload', 'pin'):
+        enabled, signature, _ = actions.Describe(action, timeout=2)
+        require(not enabled and not signature, ('action active during chooser', action))
+    for key in ('open', 'recording', 'preview', 'reload', 'f5', 'pin', 'focus', 'backspace'):
+        press(key)
+    pick('blocked shortcuts')
+    require(not pending and not closed, 'pending chooser changed after blocked shortcuts')
+    reply(cancelled, 1)
+    pick('portal cancelled', status=FOLDER_CANCELLED, focus=button, resolve=True)
+
+    invalid = request('invalid response')
+    pick('invalid pending')
+    reply(invalid, 0, [folders['a'].as_uri(), folders['b'].as_uri()])
+    pick('invalid rejected', status=FOLDER_INVALID, focus=button, resolve=True)
+
+    nonlocal_reply = request('nonlocal response')
+    reply(nonlocal_reply, 0, ['file://remote.invalid/tmp/recording-b'])
+    pick('nonlocal rejected', status=FOLDER_INVALID, focus=button, resolve=True)
+
+    retired = request('escape')
+    pick('escape pending')
+    started = press('cancel')
+    wait_for(lambda: closed, 'Escape did not close folder request')
+    require(closed == [retired] and close_times[0] > started, 'Escape closed wrong request')
+    pick('escape cancelled', status=FOLDER_CANCELLED, focus=button, resolve=True)
+
+    lost = request('portal loss')
+    pick('loss pending')
+    bus.release_name(SERVICE)
+    require(SERVICE not in bus.list_names(), 'portal still owns name')
+    wait_for(lambda: len(closed) >= 2, 'portal loss did not withdraw folder request')
+    require(closed == [retired, lost], 'portal loss closed wrong request')
+    pick('portal lost', status=FOLDER_UNAVAILABLE, focus=button, resolve=True)
+    require(bus.request_name(SERVICE) == dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER, 'cannot restore portal')
+
+    fresh = request('replacement folder')
+    reply(retired, 0, [folders['a'].as_uri()])
+    pick('stale reply ignored')
+    reply(fresh, 0, [folders['b'].as_uri()])
+    capture('replacement committed', 'Unverified address', focus=entry, contains=(local, RECORDING_POLICY),
+            absent=(*no_previous, first['id']), resolve=True)
+    read('replacement resolve', 'preview', 'Verified build', first_decision, details=show,
+         contains=(f'Selected event {second["id"][:12]}…', RECORDING_POLICY),
+         absent=(first['id'][:12], 'Since last verified artifact', 'Last checked artifact'))
+    expand()
+    capture('B details', 'Verified build', history=first_decision, details=hide, resolve=True,
+            contains=(second['id'], ALTERNATE_PIN, 'Optional       shell', tags_b['x']),
+            absent=(first['id'][:12], FIRST_PIN, 'Since last verified artifact'))
+
+    # A local directory with malformed contents still commits. Only Resolve inspects it.
+    empty = request('malformed recording')
+    reply(empty, 0, [folders['empty'].as_uri()])
+    capture('malformed committed', 'Unverified address', focus=entry, contains=(local, RECORDING_POLICY),
+            absent=no_previous, resolve=True)
+    read('malformed resolve', 'preview', 'Recording refused', 'Resolve: Recording refused',
+         contains=(RECORDING_POLICY,), absent=(first['id'][:12], second['id'][:12], 'Last checked artifact'))
+
+    final = request('window close')
+    capture('closing pending', 'Recording refused', status=FOLDER_PENDING,
+            history='Resolve: Recording refused', resolve=False)
+    gone = []
+    bus.add_signal_receiver(
+        lambda name, old, new: gone.append((old, new, time.monotonic_ns())), signal_name='NameOwnerChanged',
+        dbus_interface='org.freedesktop.DBus', bus_name='org.freedesktop.DBus',
+        path='/org/freedesktop/DBus', arg0=final[0])
+    started = send('close')
+    wait_for(lambda: gone, 'folder chooser client stayed on the bus', timeout=5)
+    check_shutdown(final, closed[2:], pending, gone, started, close_times[2:])
+    print('FOLDER_WITHDRAWN', json.dumps([*final, started, close_times[-1], gone[0][2]]), flush=True)
 
 
 def recording_trial(press, tree, send, recording, pending, actions, events, mode, pid):
@@ -1399,6 +1696,156 @@ def clean_exit(lines, tid):
     return trace_ns(exits[0][1])
 
 
+def check_folder_trial(lines, pid, mode, fixtures):
+    import re
+
+    def records(tag):
+        prefix = tag.encode() + b' '
+        return [json.loads(line[len(prefix):]) for line in lines if line.startswith(prefix)]
+
+    state = ['plain launch', 'draft']
+    requests = []
+    reads = []
+    absent = mode == 'recording-folder-no-portal'
+    held = mode == FOLDER_HELD
+    if absent:
+        state += ['absent portal']
+    elif held:
+        state += ['first pending', 'first committed', 'active read', 'cancelling read',
+                  'drained read', 'restored pending', 'restored cancelled']
+        requests = ['first folder', 'chooser restored']
+    else:
+        state += [
+            'first pending', 'first committed', 'first resolve', 'pin A', 'pinned report',
+            'cancel pending', 'blocked shortcuts', 'portal cancelled', 'invalid pending', 'invalid rejected',
+            'nonlocal rejected', 'escape pending', 'escape cancelled', 'loss pending', 'portal lost',
+            'stale reply ignored', 'replacement committed', 'replacement resolve', 'B details',
+            'malformed committed', 'malformed resolve', 'closing pending',
+        ]
+        requests = ['first folder', 'portal cancel', 'invalid response', 'nonlocal response', 'escape',
+                    'portal loss', 'replacement folder', 'malformed recording', 'window close']
+        reads = ['first resolve', 'pin A', 'replacement resolve', 'malformed resolve']
+    require([item[0] for item in records('FOLDER_STATE')] == state, 'missing folder observations')
+    actual_requests = records('FOLDER_REQUEST')
+    require([item[0] for item in actual_requests] == requests, 'wrong folder request sequence')
+    require(len({item[2] for item in actual_requests}) == len(requests), 'reused folder request')
+    actual_read = records('FOLDER_READ')
+    require([item[0] for item in actual_read] == reads, 'missing explicit folder reads')
+    if absent or held:
+        require(not records('FOLDER_WITHDRAWN') and not any(line.startswith(b'CLOSE ') for line in lines),
+                'unexpected portal withdrawal')
+    else:
+        [sender, path, started, closed, gone], = records('FOLDER_WITHDRAWN')
+        require([sender, path] == actual_requests[-1][1:3] and started < closed <= gone,
+                'missing folder withdrawal before disconnect')
+        require([line.decode().split()[1:] for line in lines if line.startswith(b'CLOSE ')]
+                == [actual_requests[i][1:3] for i in (4, 5, 8)], 'wrong folder withdrawals')
+    trace, = records('FOLDER_TRACE')
+    if held:
+        samples, = records('FOLDER_HELD')
+        check_held_folder_trace(trace, pid, samples, (fixtures / 'valid.json').stat().st_size)
+        return
+    # Folder traces add a wall-clock timestamp between the thread ID and syscall.
+    check_address_sockets(re.sub(r'^(\d+\s+)\d+\.\d{6} ', r'\1', trace, flags=re.M), pid)
+    end = clean_exit(trace.splitlines(), pid)
+    previous = 0
+    for _, start, stop in actual_read:
+        require(previous < start < stop < end, 'misordered folder read window')
+        previous = stop
+
+    html = (fixtures / 'index.html').read_bytes()
+    sha = hashlib.sha256(html).hexdigest()
+    roots = ['/tmp/recording-' + source for source in ('a', 'a', 'b', 'empty')]
+    names = ['valid.json', 'valid.json', 'optional.json']
+    access = [[] for _ in actual_read]
+    unfinished = {}
+    standalone = re.compile(r'(/tmp/(?:valid|optional|independent)\.json|/tmp/(?:index|independent)\.html)(?=["/>])')
+    for line in trace.splitlines():
+        tid, stamp, call = line.split(maxsplit=2)
+        if call.endswith(' <unfinished ...>'):
+            require(tid not in unfinished, 'overlapping calls for one thread')
+            unfinished[tid] = stamp, call.removesuffix(' <unfinished ...>')
+            continue
+        if call.startswith('<... '):
+            start, prefix = unfinished.pop(tid)
+            marker = '<... ' + prefix.partition('(')[0] + ' resumed>'
+            require(call.startswith(marker), 'wrong resumed syscall')
+            call = prefix + call.removeprefix(marker)
+            resumed = trace_ns(stamp)
+        else:
+            start, resumed = stamp, 0
+        require(not standalone.search(call), 'standalone pair read during folder selection')
+        if '/tmp/recording-' not in call:
+            continue
+        start = trace_ns(start)
+        duration = re.search(r' <(\d+\.\d{6})>$', call)
+        require(duration, ('missing folder syscall duration', call))
+        finish = max(start + trace_ns(duration[1]), resumed)
+        windows = [i for i, (_, before, after) in enumerate(actual_read) if before < start <= finish < after]
+        require(len(windows) == 1, ('folder access outside explicit reads', call))
+        i, = windows
+        require(roots[i] in call and not any(root in call for root in set(roots) - {roots[i]}),
+                ('wrong folder accessed', call))
+        access[i].append((int(tid), call[:duration.start()]))
+    require(not unfinished, 'incomplete traced syscalls')
+
+    for index, calls in enumerate(access):
+        root = roots[index]
+        require(calls and len({tid for tid, _ in calls}) == 1 and calls[0][0] != pid,
+                ('wrong folder reader ownership', index))
+        worker = calls[0][0]
+        require(clean_exit(trace.splitlines(), worker) <= end, 'folder worker outlived app')
+        syscalls = [call for _, call in calls]
+        root_opens = [call for call in syscalls if call.startswith('openat(') and call.endswith(f'<{root}>')]
+        require(len(root_opens) == 1 and 'O_DIRECTORY' in root_opens[0] and 'O_RDONLY' in root_opens[0],
+                ('wrong root directory open', index))
+        if index == len(names):
+            require(all(call.startswith(('openat(', 'close(')) for call in syscalls)
+                    and sum(call.startswith('close(') for call in syscalls) == 1,
+                    'malformed recording opened content')
+            continue
+        require(any(call.startswith('getdents64(') and f'<{root}/events>' in call for call in syscalls),
+                'missing event enumeration')
+        for path, size in [(f'{root}/events/{names[index]}', (fixtures / names[index]).stat().st_size),
+                           (f'{root}/{sha}', len(html))]:
+            opens = [call for call in syscalls if call.startswith('openat(') and call.endswith(f'<{path}>')]
+            require(len(opens) == 1 and 'O_RDONLY' in opens[0], ('missing read-only fixture open', path))
+            fd = opens[0].rpartition(' = ')[2]
+            pattern = rf'read\({re.escape(fd)}, ""(?:\.\.\.)?, (\d+)\) = (\d+)'
+            loaded = [re.fullmatch(pattern, call) for call in syscalls if call.startswith(f'read({fd},')]
+            require(loaded and all(loaded) and sum(int(match[2]) for match in loaded) == size
+                    and int(loaded[-1][2]) == 0 and all(0 <= int(m[2]) <= int(m[1]) for m in loaded)
+                    and syscalls.count(f'close({fd}) = 0') == 1, ('incomplete fixture read', path))
+
+
+def check_held_folder_trace(trace, pid, samples, size):
+    import re
+
+    started, active, cancelling, restored, tasks = samples
+    lines = trace.splitlines()
+    path = '/tmp/recording-a/events/valid.json'
+    # The reader opens through /proc/self/fd. The path filter sees the
+    # resulting descriptor on statx, reads and close, not the openat path.
+    calls = [line.split(maxsplit=2) for line in lines if f'<{path}>' in line]
+    tid = int(calls[0][0])
+    fd = re.search(r'statx\((\d+<' + re.escape(path) + r'>),', calls[0][2])[1]
+    require(tid in tasks and tid != pid and all(int(worker) == tid and fd in call
+            for worker, _, call in calls), 'wrong held reader')
+    reads = [(trace_ns(stamp), re.fullmatch(r'read\(' + re.escape(fd) +
+             r', ""(?:\.\.\.)?, (\d+)\) = (\d+)( \(DELAYED\))? <(\d+\.\d{6})>', call))
+             for _, stamp, call in calls if call.startswith('read(')]
+    require(reads and all(m and int(m[2]) <= int(m[1]) for _, m in reads)
+            and sum(int(m[2]) for _, m in reads) == size and int(reads[-1][1][2]) == 0,
+            'incomplete held event read')
+    start, delay = reads[0]
+    close, = [trace_ns(stamp) for _, stamp, call in calls if call.startswith(f'close({fd}) = 0 ')]
+    require(delay[3] and started < trace_ns(calls[0][1]) <= start < active < cancelling
+            < start + trace_ns(delay[4]) <= close + 1000 and reads[-1][0] < close < restored,
+            'chooser attempt missed the delayed event read')
+    require(restored < clean_exit(lines, pid) and close < clean_exit(lines, tid) <= clean_exit(lines, pid),
+            'missing reader or inspector exit after cancellation')
+
+
 def check_recording_hold(mode, pid, held, trace):
     """Require the inspector worker's real file read to span cancel or close."""
     import re
@@ -1605,7 +2052,7 @@ def launch():
         paths.extend([dev / 'chooser.py', Path(tracer).absolute()])
     cmd = command(dest, keep, paths, mode)
     if mode in KEYBOARD_CASES:
-        scale = 2 if mode in ('keyboard-2x', 'address-2x', 'recording-2x') else 1
+        scale = 2 if mode.endswith('-2x') else 1
         keyboard_display(cmd, paths, dest, keep, scale, kde_chooser=args.kde_chooser, cpu_load=args.cpu_load)
     tracked = paths + [dev / 'browser/isolated.py', Path('/usr/bin/kwin_wayland'),
                        Path('/usr/libexec/at-spi2-registryd'), Path('desktop/Cargo.lock').resolve(), Path('Cargo.lock').resolve()]
@@ -1648,7 +2095,7 @@ def launch():
                     'fresh', 'new B manifest', 'new B HTML', 'late A reply', 'verified B']
     elif mode.startswith('pending-'):
         expected = ['idle', 'choose manifest', 'pending HTML']
-    elif mode in RECORDING_CASES:
+    elif mode in (*RECORDING_CASES, *FOLDER_CASES):
         expected = ['idle']
     if mode in TRACED_RECORDING_CASES:
         trace, = [json.loads(line[11:]) for line in result.stdout.splitlines() if line.startswith(b'HELD_TRACE ')]
@@ -1660,6 +2107,8 @@ def launch():
             held, = [list(map(int, line.split()[1:])) for line in result.stdout.splitlines()
                      if line.startswith(b'HELD ')]
             check_recording_hold(mode, out['pid'], held, trace)
+    elif mode in FOLDER_CASES:
+        check_folder_trial(result.stdout.splitlines(), out['pid'], mode, dev / 'admission')
     elif mode in ENTRY_CASES:
         sockets, = [json.loads(line[8:]) for line in result.stdout.splitlines() if line.startswith(b'SOCKETS ')]
         check_address_sockets(sockets, out['pid'])

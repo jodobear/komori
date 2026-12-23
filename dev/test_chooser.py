@@ -4,7 +4,7 @@ import json
 import unittest
 from chooser import check_cancel_trace, verify
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
-from picker import check_recording_hold, check_recording_timeout
+from picker import check_held_folder_trace, check_recording_hold, check_recording_timeout
 from picker import POLICY, check_address_sockets, check_read_sample, check_read_states, check_restart
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
@@ -304,6 +304,33 @@ class ChooserTest(unittest.TestCase):
         self.assertNotIn('Open cancelled', current_labels([('label', 'Choosing files…'), *history]))
         self.assertEqual(current_labels([('label', 'Open cancelled'), *history]), ['Open cancelled'])
 
+    def test_cancelled_folder_read_requires_the_same_live_reader(self):
+        fd = '12</tmp/recording-a/events/valid.json>'
+        trace = '\n'.join([
+            f'8 1.100000 statx({fd}, "", AT_EMPTY_PATH, STATX_ALL, {{}}) = 0 <0.000001>',
+            f'8 1.200000 read({fd}, ""..., 32) = 3 (DELAYED) <4.000000>',
+            f'8 5.200010 read({fd}, "", 29) = 0 <0.000002>',
+            f'8 5.200020 close({fd}) = 0 <0.000001>',
+            '8 6.000000 +++ exited with 0 +++',
+            '7 6.000001 +++ exited with 0 +++',
+        ])
+        samples = [10**9, 2*10**9, 3*10**9, 5500000000, [7, 8]]
+        check_held_folder_trace(trace, 7, samples, 3)
+        for bad in [trace.replace('4.000000', '1.000000'), trace.replace('8 5.200020', '9 5.200020'),
+                    trace.replace(' = 3 ', ' = 2 '), trace.replace('(DELAYED) ', ''),
+                    trace.replace('8 6.000000', '8 6.000002'), trace.replace(' = 0 <0.000002>', ' = 1 <0.000002>')]:
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                check_held_folder_trace(bad, 7, samples, 3)
+
+    def test_descriptor_check_only_after_eof_on_the_open_file(self):
+        query = '8 1.100000 fcntl(12</tmp/.valid.json>, F_GETFD) = 0x1 (flags FD_CLOEXEC)'
+        verify(GOOD[:3] + [query] + GOOD[3:], 7, INTERVALS, SIZES)
+        for bad in [GOOD[:2] + [query] + GOOD[2:], GOOD[:3] + [query, query] + GOOD[3:],
+                    GOOD[:3] + [query.replace('12<', '13<')] + GOOD[3:],
+                    GOOD[:3] + [query.replace('F_GETFD', 'F_SETFD')] + GOOD[3:]]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify(bad, 7, INTERVALS, SIZES)
+
     def test_attribution(self):
         verify(GOOD, 7, INTERVALS, SIZES)
         for bad in [
@@ -326,6 +353,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 13 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 15 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

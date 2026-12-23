@@ -44,6 +44,13 @@ pub(super) struct Read {
 }
 
 impl Recording {
+    pub fn new(directory: Option<PathBuf>) -> Self {
+        Self {
+            directory,
+            ..Self::default()
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }
