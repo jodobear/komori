@@ -1,4 +1,5 @@
 //! GTK owns controls and text only. No renderer or message bridge.
+mod keyboard;
 mod recording;
 mod shell;
 use crate::choose;
@@ -517,6 +518,17 @@ impl Component for Window {
                                     sender.input(Action::AddressEdited);
                                 } @address_changed,
                             },
+                            #[name(keys_button)]
+                            gtk::MenuButton {
+                                set_icon_name: "input-keyboard-symbolic",
+                                set_tooltip_text: Some("Keyboard guide (F6)"),
+                                update_property: &[
+                                    gtk::accessible::Property::Label("Keyboard guide"),
+                                    gtk::accessible::Property::KeyShortcuts("F6"),
+                                ],
+                                #[watch]
+                                set_sensitive: !model.state.choosing_recording() && !matches!(model.state.phase, Phase::Choosing(_)),
+                            },
                         },
 
                         gtk::Box {
@@ -609,6 +621,7 @@ impl Component for Window {
                     add_css_class: "report",
                     set_accessible_role: gtk::AccessibleRole::Group,
                     update_property: &[gtk::accessible::Property::Label("Inspection report")],
+                    set_focusable: true,
                     set_vexpand: true,
                     set_hscrollbar_policy: gtk::PolicyType::Never,
                     set_min_content_height: 64,
@@ -779,6 +792,13 @@ impl Component for Window {
         shell::attach_appearance(&root);
         model.sync_actions();
         let widgets = view_output!();
+        keyboard::attach(
+            &root,
+            &widgets.keys_button,
+            &widgets.address_entry,
+            &widgets.report,
+            &app,
+        );
         if let Some(viewport) = widgets.report.child().and_downcast::<gtk::Viewport>() {
             viewport.set_scroll_to_focus(true);
         }
@@ -826,12 +846,14 @@ impl Component for Window {
             }
             Action::FocusAddress => {
                 if self.state.can_edit_address() {
+                    widgets.keys_button.popdown();
                     entry.grab_focus();
                     entry.select_region(0, -1);
                 }
             }
             Action::Open => {
                 if let Some(request) = self.choose() {
+                    widgets.keys_button.popdown();
                     entry.set_text("");
                     let input = sender.input_sender().clone();
                     gtk::glib::spawn_future_local(async move {
@@ -847,6 +869,7 @@ impl Component for Window {
             }
             Action::ChooseRecording => {
                 if let Some(request) = self.choose_recording() {
+                    widgets.keys_button.popdown();
                     let input = sender.input_sender().clone();
                     gtk::glib::spawn_future_local(async move {
                         let result = choose::recording(&request).await;
