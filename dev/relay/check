@@ -10,9 +10,9 @@ echo '2d9f4c02a94db6804126811c3ceefda62d31ac4282417a1f81becb478498cbea  ../headl
 (cd ../admission && sha256sum --check --strict SHA256SUMS >"$tmp/admission")
 features=()
 case "$*" in
-    "") ;;
+    ""|--manifest) ;;
     --gtk) features=(--features gtk) ;;
-    *) echo "Usage: dev/relay/check [--gtk]" >&2; exit 2 ;;
+    *) echo "Usage: dev/relay/check [--gtk|--manifest]" >&2; exit 2 ;;
 esac
 python3 - "${features[@]}" <<'PY'
 import json, subprocess, sys, tomllib
@@ -30,7 +30,7 @@ print('SDK', dep['rev'])
 PY
 cargo +1.100.1 build --locked "${features[@]}"
 binary="$CARGO_TARGET_DIR/debug/komori-relay-trial"
-sha256sum "$binary" Cargo.toml Cargo.lock src/*.rs check ../../Cargo.toml ../../Cargo.lock ../../src/*.rs ../admission/{valid.json,index.html} ../headless/signed-fixtures.json >"$tmp/inputs"
+sha256sum "$binary" Cargo.toml Cargo.lock src/*.rs src/manifest/*.rs check ../../Cargo.toml ../../Cargo.lock ../../src/*.rs ../admission/{valid.json,blank.json,optional.json,index.html} ../headless/signed-fixtures.json >"$tmp/inputs"
 git rev-parse HEAD >>"$tmp/inputs"
 if [[ ${1:-} == --gtk ]]; then
     sha256sum desktop.py session.py controls.py src/window/*.rs /usr/libexec/at-spi2-registryd ../browser/{kwin.py,isolated.py,dbus.conf} >>"$tmp/inputs"
@@ -43,8 +43,24 @@ fi
 timeout 30s unshare --user --map-root-user --net sh -ec '
     test "$(readlink /proc/self/ns/net)" != "$1"
     ip link set lo up
-    exec "$2"
-' sh "$(readlink /proc/self/ns/net)" "$binary" | tee "$tmp/log"
+    shift
+    exec "$@"
+' sh "$(readlink /proc/self/ns/net)" "$binary" "$@" | tee "$tmp/log"
+if [[ ${1:-} == --manifest ]]; then
+    for case in 'no connection' 'combined selection' 'partial coverage' 'manifest lookup'; do
+        test "$(grep -Fxc "passed $case" "$tmp/log")" = 1
+    done
+    for case in Pin Missing Invalid Empty Limit Refused Cancel Oversized Count Aggregate Alternate Silent; do
+        test "$(grep -Fxc "observed $case" "$tmp/log")" = 1
+    done
+    test "$(grep -Fxc 'observed Valid' "$tmp/log")" = 2
+    test "$(grep -Fc 'peer observed ["REQ","manifest",' "$tmp/log")" = 14
+    test "$(grep -Fxc 'peer observed ["CLOSE","manifest"]' "$tmp/log")" = 13
+    test "$(grep -Fxc 'peer observed TCP EOF' "$tmp/log")" = 14
+    test "$(grep -Ec '^driver-joined 127\.0\.0\.1:[0-9]+$' "$tmp/log")" = 15
+    test "$(wc -l <"$tmp/log")" = 74
+    exit 0
+fi
 for case in allow empty full invalid timeout cancel denied sessions; do
     test "$(grep -Fxc "passed $case" "$tmp/log")" = 1
 done

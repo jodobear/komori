@@ -1,6 +1,7 @@
 //! Local SDK trial. The listener checks real NIP-01 traffic independently of the client report.
 #![forbid(unsafe_code)]
 
+mod manifest;
 #[cfg(feature = "gtk")]
 mod window;
 
@@ -356,6 +357,9 @@ async fn main() {
         ["lo"],
         "isolated loopback required"
     );
+    if std::env::args().nth(1).as_deref() == Some("--manifest") {
+        return manifest::run().await;
+    }
     #[cfg(feature = "gtk")]
     if let Some(mode) = std::env::args().nth(1) {
         return window::run(&mode).await;
