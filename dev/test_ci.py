@@ -136,7 +136,8 @@ class Gate(unittest.TestCase):
 
     def test_desktop_requires_each_named_pass_once(self):
         names = ci["DESKTOP"]
-        self.assertEqual(len(set(names)), 44)
+        self.assertEqual(len(set(names)), 45)
+        self.assertIn("replay::recording::tests::exact_selection_keeps_open_directory_and_never_falls_back", names)
         self.assertIn("address::tests::reject_malformed_identity_and_tlvs", names)
         self.assertIn("address_argument_count_errors_exit_before_gtk", names)
         self.assertIn("window::tests::local_operations_exclude_address_edits_and_retire_after_replacement", names)

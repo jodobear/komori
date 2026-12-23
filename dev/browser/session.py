@@ -32,6 +32,9 @@ sequences = {
                          ("inspect", "preview"), ("swapped", "preview"), ("blocked", "preview"),
                          ("1", "reload"), ("refusal", "retry"), ("2", "retire")],
 }
+sequences["author-selection"] = sequences["author-workspace"]
+multiple = case == "author-selection"
+full_workspace = case in ("author-workspace", "author-selection")
 blank = ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")
 workspace = case in sequences
 before_preview = case in ("author-idle", "author-inspect")
@@ -160,19 +163,26 @@ if case.startswith("author-"):
     listener.start()
 if workspace:
     from picker import keyboard
-    manifest = Path("/tmp/manifest.json")
-    html = Path("/tmp/index.html")
+    recording = Path("/tmp/recording")
+    events = recording / "events"
+    events.mkdir(parents=True)
+    manifest = events / "original"
+    alternative = events / "substitute"
+    held = recording / "held"
     address = Path("/tmp/address")
     named = b"naddr1qvzqqqyf8ypzq6x6nvq2d2hn6h8ejlemhqpqfrzp4jjmg33j323ryc3cxx8yecxaqq9kuctswpkx2apdwajkyw79w3w"
     other = b"naddr1qvzqqqyf8ypzp8wvc2fa2myd20ye9z2auy6ktvedwtwl6hts6cq2wkmge4h0ghtuqq9kuctswpkx2apdwajkyjqyz4c"
-    address.write_bytes(other if case == "author-workspace" else named)
+    address.write_bytes(other if full_workspace else named)
     signed = Path("independent.json").read_bytes()
     manifest.write_bytes(signed)
     original = Path("input.html").read_bytes()
-    if case == "author-workspace":
+    if full_workspace:
         substitute = Path("substitute.json").read_bytes()
         changed = Path("changed.html").read_bytes()
         require(changed == original[:-1] + bytes([original[-1] ^ 1]), "wrong edit")
+    signed_hash, = [value for key, value in json.loads(signed)["tags"] if key == "x"]
+    require(hashlib.sha256(original).hexdigest() == signed_hash, "wrong recording bytes")
+    html = recording / signed_hash
     html.write_bytes(original)
     libc = ctypes.CDLL(None)
     watch = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
@@ -180,8 +190,12 @@ if workspace:
     # IN_CLOSE_NOWRITE separates successive opens even when Linux would
     # merge adjacent IN_ACCESS events. Supervisor replacements only write.
     access, closed = 1, 16
+    def watch_file(path, number):
+        require(libc.inotify_add_watch(watch, bytes(path), access | closed) == number,
+                "workspace input watch")
+
     for i, path in enumerate((manifest, html, address), 1):
-        require(libc.inotify_add_watch(watch, bytes(path), access | closed) == i, "workspace input watch")
+        watch_file(path, i)
 
     def reads():
         if not select.select([watch], [], [], 0)[0]:
@@ -244,10 +258,26 @@ if Path("demo").is_file():
             accessed = reads()
             files = {"idle": [], "miss": [3, 1], "unqualified": [3, 1],
                      "inspect": [3, 1, 2], "swapped": [1]}.get(number, [1, 2])
+            if multiple:
+                if number == "inspect":
+                    files = [3, 1, 4, 2]
+                elif number in ("swapped", "refusal"):
+                    files = [4]
+                elif number in ("blocked", "1", "2"):
+                    files = [1, 4, 2]
             expected = [(i, event, 0, 0) for i in files for event in (access, closed)]
+            if 1 in files and 4 in files:
+                # Directory iteration may return either event first. Both
+                # files must close before the artifact is touched.
+                start = files.index(1) * 2
+                reversed_events = (expected[:start] + expected[start+2:start+4]
+                                   + expected[start:start+2] + expected[start+4:])
+                if accessed == reversed_events:
+                    expected = reversed_events
             require(accessed == expected, ("wrong workspace reads", number, accessed))
             if number in blank:
                 require(not hits and not renderers_except(), "navigation or renderer before Preview")
+                print("KBLANK", number, file=sys.stderr, flush=True)
             print("KFILES", number, [(i, mask) for i, mask, _, _ in accessed], file=sys.stderr, flush=True)
             if number == "miss":
                 # Same address now matches a valid event for the prepared HTML.
@@ -255,13 +285,27 @@ if Path("demo").is_file():
             elif number == "unqualified":
                 address.write_bytes(named)
                 manifest.write_bytes(signed)
-            elif number == "inspect" and case == "author-workspace":
-                manifest.write_bytes(substitute)
+                if multiple:
+                    alternative.write_bytes(substitute)
+                    watch_file(alternative, 4)
+            elif number == "inspect" and full_workspace:
+                if multiple:
+                    manifest.rename(held)
+                else:
+                    manifest.write_bytes(substitute)
             elif number == "swapped":
-                manifest.write_bytes(signed)
+                if multiple:
+                    held.rename(manifest)
+                else:
+                    manifest.write_bytes(signed)
                 html.write_bytes(changed)
-            elif number == "1" and case == "author-workspace":
-                html.write_bytes(changed)
+            elif number == "1" and full_workspace:
+                if multiple:
+                    manifest.rename(held)
+                else:
+                    html.write_bytes(changed)
+            elif number == "refusal" and multiple:
+                held.rename(manifest)
             elif number in ("blocked", "refusal"):
                 html.write_bytes(original)
             verify(client)

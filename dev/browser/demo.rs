@@ -14,6 +14,7 @@ pub mod address;
 pub mod pair;
 mod workspace;
 
+const FIXTURE_MANIFEST: &[u8] = include_bytes!("../admission/independent.json");
 const DIGEST: &str = "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163";
 
 fn main() -> io::Result<()> {
@@ -392,6 +393,9 @@ impl FixtureSessions {
         assert_eq!(generation, self.generation + 1);
         self.generation = generation;
         let build = self.admitted.take().expect("verified before assignment");
+        if workspace::active() {
+            workspace_build(if generation == 1 { "bind-1" } else { "bind-2" }, &build);
+        }
         let ended = self.disconnected.clone();
         self.live = Some(
             self.host
@@ -419,10 +423,7 @@ impl FixtureSessions {
     }
 
     fn verify(path: &str) -> Result<Build, Refusal> {
-        let build = Build::verify(
-            include_bytes!("../admission/independent.json"),
-            &fs::read(path).expect("fixed artifact"),
-        )?;
+        let build = Build::verify(FIXTURE_MANIFEST, &fs::read(path).expect("fixed artifact"))?;
         assert_eq!(build.hash(), DIGEST);
         assert!(build.optional().is_empty());
         Ok(build)
@@ -531,6 +532,16 @@ fn label(text: &str, class: &str) -> gtk::Label {
         .xalign(0.0)
         .css_classes([class])
         .build()
+}
+
+fn workspace_build(action: &str, build: &Build) {
+    eprintln!(
+        "KBUILD {action} {} {} {} {}",
+        build.manifest_id(),
+        build.publisher(),
+        build.hash(),
+        build.artifact().len()
+    );
 }
 
 fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Button) {
@@ -1011,12 +1022,12 @@ impl SimpleComponent for Demo {
                                 "KSESSION unqualified",
                                 "/tmp/unqualified.png",
                             ),
-                            Err(Refusal::Identity) => (
-                                Refusal::Identity.to_string(),
+                            Err(reason) => (
+                                reason.to_string(),
                                 "KSESSION address refused",
                                 "/tmp/miss.png",
                             ),
-                            _ => panic!("unexpected inspection result"),
+                            Ok(Some(_)) => unreachable!(),
                         };
                         self.name.set_label("Open refused");
                         self.status.set_label("No code ran");
@@ -1039,6 +1050,7 @@ impl SimpleComponent for Demo {
                 );
                 controls.preview.set_sensitive(true);
                 self.close.set_sensitive(true);
+                workspace_build("inspect", &build);
                 eprintln!("KSESSION inspected");
                 self.snapshot(view, false, "/tmp/inspect.png", "[]".into());
             }
@@ -1049,14 +1061,14 @@ impl SimpleComponent for Demo {
                 let build = match controls.verify() {
                     Ok(build) => build,
                     Err(reason) => {
-                        let (input, log, path) = match reason {
-                            Refusal::Identity => {
+                        let (input, log, path) = match &reason {
+                            workspace::Failure::Refused(Refusal::Identity) => {
                                 ("manifest", "KSESSION identity refused", "/tmp/swapped.png")
                             }
-                            Refusal::Bytes => {
-                                ("HTML", "KSESSION preview refused", "/tmp/blocked.png")
+                            workspace::Failure::Recording => {
+                                ("recording", "KSESSION preview refused", "/tmp/blocked.png")
                             }
-                            _ => panic!("unexpected preview refusal: {reason}"),
+                            _ => ("HTML", "KSESSION preview refused", "/tmp/blocked.png"),
                         };
                         self.name.set_label("Preview refused");
                         self.status.set_label("No code ran");
@@ -1076,6 +1088,7 @@ impl SimpleComponent for Demo {
                 self.status.remove_css_class("refusal");
                 identify(&self.name, &self.identity, &self.publisher, &build);
                 self.history.set_label("");
+                workspace_build("preview", &build);
                 session.admitted = Some(build);
                 self.status.set_label("Starting preview");
                 eprintln!("KSESSION admitted 1");
@@ -1104,19 +1117,21 @@ impl SimpleComponent for Demo {
                     let result = if let Some(controls) = &self.workspace {
                         controls.verify()
                     } else if !self.refused && env::var("CASE").as_deref() == Ok("author-retry") {
-                        FixtureSessions::verify("/lab/changed.html")
+                        FixtureSessions::verify("/lab/changed.html").map_err(Into::into)
                     } else {
-                        FixtureSessions::verify("/lab/input.html")
+                        FixtureSessions::verify("/lab/input.html").map_err(Into::into)
                     };
                     let build = match result {
                         Ok(build) => build,
                         Err(reason) => {
-                            let log = match reason {
-                                Refusal::Bytes => "KSESSION rejected bytes",
-                                Refusal::Identity if self.workspace.is_some() => {
+                            let log = match &reason {
+                                workspace::Failure::Refused(Refusal::Bytes) => {
+                                    "KSESSION rejected bytes"
+                                }
+                                workspace::Failure::Refused(Refusal::Identity) => {
                                     "KSESSION identity refused"
                                 }
-                                _ => panic!("unexpected reload refusal: {reason}"),
+                                _ => "KSESSION reload refused",
                             };
                             assert!(matches!(
                                 session.host.inspect(session.held.as_ref().unwrap()),
@@ -1134,6 +1149,9 @@ impl SimpleComponent for Demo {
                         }
                     };
                     identify(&self.name, &self.identity, &self.publisher, &build);
+                    if self.workspace.is_some() {
+                        workspace_build("reload", &build);
+                    }
                     session.admitted = Some(build);
                     eprintln!("KSESSION admitted 2");
                     if self.refused {

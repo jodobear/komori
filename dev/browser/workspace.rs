@@ -1,33 +1,88 @@
 //! A single private workspace, driven by native GTK actions on virtual KWin.
 use super::*;
 use bech32::{Bech32, Checksum};
-use komori::admission::{ARTIFACT_LIMIT, MANIFEST_LIMIT, ManifestTarget, VerifiedManifest};
+use komori::admission::{ArtifactAdmission, ManifestTarget, VerifiedManifest};
 use pair::read_local;
+
+#[path = "../../desktop/src/replay/artifact.rs"]
+mod artifact;
+#[path = "../../desktop/src/replay/recording.rs"]
+mod recording;
+use recording::{Recording, Winner};
+
+const RECORDING: &str = "/tmp/recording";
 
 pub(super) fn active() -> bool {
     env::var("CASE").as_deref() == Ok("author-workspace")
 }
 
-// None means the address matched a signed event without a prepared preview.
-fn verify(target: ManifestTarget<'_>) -> Result<Option<Build>, Refusal> {
-    let raw = read_local(Path::new("/tmp/manifest.json"), MANIFEST_LIMIT).expect("staged manifest");
-    let manifest = VerifiedManifest::verify(&raw, target)?;
-    // Only this fixture has matching, independently prepared frames.
-    let prepared = FixtureSessions::original();
-    if manifest.manifest_id() != prepared.manifest_id() {
-        return Ok(None);
-    }
-    let html = read_local(Path::new("/tmp/index.html"), ARTIFACT_LIMIT).expect("staged HTML");
-    let build = manifest.verify_artifact(&html)?;
+#[derive(Debug)]
+pub(super) enum Failure {
+    Recording,
+    Artifact,
+    Refused(Refusal),
+}
 
-    if build.artifact() != prepared.artifact() {
-        return Err(Refusal::Bytes);
+impl From<Refusal> for Failure {
+    fn from(reason: Refusal) -> Self {
+        Self::Refused(reason)
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Recording => f.write_str("Cannot read the local recording."),
+            Self::Artifact => f.write_str("Cannot read the signed HTML."),
+            Self::Refused(reason) => write!(f, "{reason}"),
+        }
+    }
+}
+
+// None means the address matched a signed event without a prepared preview.
+fn verify(target: ManifestTarget<'_>) -> Result<Option<Build>, Failure> {
+    let Recording { count, winner } = Recording::select(target, Path::new(RECORDING), &|| false)
+        .map_err(|_| Failure::Recording)?;
+    let Some(Winner { reason, manifest }) = winner else {
+        eprintln!("KSELECT {count} missing");
+        return Err(Refusal::Identity.into());
+    };
+    eprintln!("KSELECT {count} {reason:?}");
+    let selected = manifest?;
+    let manifest = selected.manifest();
+
+    // The independent original and plans qualify exactly one signed event.
+    match VerifiedManifest::verify(
+        FIXTURE_MANIFEST,
+        ManifestTarget::Exact {
+            event_id: manifest.manifest_id(),
+            publisher: Some(manifest.publisher()),
+        },
+    ) {
+        Ok(_) => (),
+        Err(Refusal::Identity) => return Ok(None),
+        Err(reason) => return Err(reason.into()),
+    }
+
+    let admission = selected.fetch(|| false).map_err(|failure| match failure {
+        artifact::Failure::Refused(reason) => Failure::Refused(reason),
+        _ => Failure::Artifact,
+    })?;
+    let build = match admission {
+        ArtifactAdmission::Eligible(build) => build,
+        ArtifactAdmission::RequiredUnavailable { required, .. } => {
+            return Err(Refusal::Required(required).into());
+        }
+    };
+    if build.artifact() != FixtureSessions::original().artifact() {
+        return Err(Refusal::Bytes.into());
     }
     Ok(Some(build))
 }
 
 struct Pin {
     event_id: String,
+    publisher: String,
 }
 
 pub(super) struct Controls {
@@ -37,32 +92,33 @@ pub(super) struct Controls {
 }
 
 impl Controls {
-    pub(super) fn inspect(&mut self) -> Result<Option<Build>, Refusal> {
+    pub(super) fn inspect(&mut self) -> Result<Option<Build>, Failure> {
         self.pin = None;
-        let raw =
-            read_local(Path::new("/tmp/address"), Bech32::CODE_LENGTH).expect("staged address");
+        let raw = read_local(Path::new("/tmp/address"), Bech32::CODE_LENGTH)
+            .map_err(|_| Failure::Recording)?;
         let address = std::str::from_utf8(&raw)
             .ok()
             .and_then(|input| address::decode(input).ok())
             .ok_or(Refusal::Identity)?;
         let target = address.target();
         if !matches!(target, ManifestTarget::Named { .. }) {
-            return Err(Refusal::Identity);
+            return Err(Refusal::Identity.into());
         }
         let build = verify(target)?;
         self.pin = build.as_ref().map(|selected| Pin {
             event_id: selected.manifest_id().into(),
+            publisher: selected.publisher().into(),
         });
         Ok(build)
     }
 
-    pub(super) fn verify(&self) -> Result<Build, Refusal> {
-        let pin = self.pin.as_ref().expect("inspected workspace");
+    pub(super) fn verify(&self) -> Result<Build, Failure> {
+        let pin = self.pin.as_ref().ok_or(Refusal::Identity)?;
         verify(ManifestTarget::Exact {
             event_id: &pin.event_id,
-            publisher: None,
+            publisher: Some(&pin.publisher),
         })?
-        .ok_or(Refusal::Identity)
+        .ok_or_else(|| Refusal::Identity.into())
     }
 }
 

@@ -7,6 +7,9 @@ import frames
 from binding import AUTHOR, BINDING, CASES, check, sessions, sibling, timing
 
 
+FIXTURE = ("871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20 "
+           "68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd "
+           "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163 694")
 HOST = ["KFRAME init", "KFRAME window 7 10 1"]
 FIRST = ["KFRAME window 7 11 0"]
 ONE = ["KFRAME message 1"]
@@ -145,7 +148,7 @@ class BindingTest(unittest.TestCase):
             "author-hint": ("bind-2 no-hint-lock" + refused, "no-hint-lock"),
             "author-partial": ("bind-2 incomplete-frame-lock" + refused, "incomplete-frame-lock"),
         }
-        self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-death", "author-suspend",
+        self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-selection", "author-death", "author-suspend",
                           "author-idle", "author-inspect", "author-first", *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
@@ -208,6 +211,8 @@ class BindingTest(unittest.TestCase):
                     sessions(case, bad)
 
         launch = [first[0], HOST[0], first[1], HOST[1], *first[2:-1]]
+        launch.insert(launch.index("KSESSION open 1"), "KBUILD bind-1 " + FIXTURE)
+        second = [*second[:4], "KBUILD bind-2 " + FIXTURE, *second[4:]]
         workspace = [
             "KSESSION key open", "KSESSION address refused", "KSESSION key open", "KSESSION unqualified",
             "KSESSION key open", "KSESSION inspected", "KSESSION key preview",
@@ -217,15 +222,29 @@ class BindingTest(unittest.TestCase):
             "KSESSION refusal captured", "KSESSION key retry", "KSESSION admitted 2",
             *second, "KSESSION key retire", *end, release, "KSESSION release confirmed", stopped,
         ]
-        sessions("author-workspace", workspace)
-        early = [line for line in workspace if line not in HOST]
-        early[1:1] = HOST
-        with self.assertRaisesRegex(ValueError, "Rust session lifecycle mismatch"):
-            sessions("author-workspace", early)
-        # DOM removal used to let the owner stop before the wrapper was released.
-        for bad in [workspace[:-3] + [stopped, release], *mutations(workspace)]:
-            with self.assertRaises(ValueError):
-                sessions("author-workspace", bad)
+        for case in ("author-workspace", "author-selection"):
+            expected = workspace.copy()
+            if case == "author-selection":
+                expected[expected.index("KSESSION rejected bytes")] = "KSESSION identity refused"
+            sessions(case, expected)
+            for generation, anchor, offset in [(1, HOST[0], 0), (2, "KSESSION open 2", 1)]:
+                misplaced = expected.copy()
+                identity = f"KBUILD bind-{generation} {FIXTURE}"
+                misplaced.remove(identity)
+                misplaced.insert(misplaced.index(anchor) + offset, identity)
+                with self.assertRaisesRegex(ValueError, "Rust session lifecycle mismatch"):
+                    sessions(case, misplaced)
+            early = [line for line in expected if line not in HOST]
+            early[1:1] = HOST
+            with self.assertRaisesRegex(ValueError, "Rust session lifecycle mismatch"):
+                sessions(case, early)
+            refusal = expected.index("KSESSION refusal captured")
+            # A refused reload may retire the first frame only.
+            unauthorized = expected[:refusal] + ["KNAV srcdoc", "KFRAME window 7 99 0"] + expected[refusal:]
+            # DOM removal used to let the owner stop before the wrapper was released.
+            for bad in [unauthorized, expected[:-3] + [stopped, release], *mutations(expected)]:
+                with self.assertRaises(ValueError):
+                    sessions(case, bad)
 
         inspect = ["KSESSION key open", "KSESSION inspected"]
         for case, trace in [
@@ -241,40 +260,70 @@ class BindingTest(unittest.TestCase):
                     sessions(case, bad)
 
     def test_workspace_observations(self):
-        trace = []
-        for number, key, code, effect, files in [
-            ("idle", "open", 24, "address refused", []),
-            ("miss", "open", 24, "unqualified", [3, 1]),
-            ("unqualified", "open", 24, "inspected", [3, 1]),
-            ("inspect", "preview", 28, "identity refused", [3, 1, 2]),
-            ("swapped", "preview", 28, "preview refused", [1]),
-            ("blocked", "preview", 28, "admitted 1", [1, 2]),
-            ("1", "reload", 19, "disconnect 1", [1, 2]),
-            ("refusal", "retry", 19, "admitted 2", [1, 2]),
-            ("2", "retire", 16, "disconnect 2", [1, 2]),
+        fixture = FIXTURE
+        for case, total, pair, spare, reload in [
+            ("author-workspace", 1, [1, 2], 1, ["KSELECT 1 Exact", "KSESSION rejected bytes"]),
+            ("author-selection", 2, [1, 4, 2], 4, ["KSELECT 1 missing", "KSESSION identity refused"]),
         ]:
-            observed = [(file, event) for file in files for event in (1, 16)]
-            trace.append(f"KFILES {number} {observed}")
-            trace.append("KSESSION key " + key)
-            for k, edge in [(29, 1), (code, 1), (code, 0), (29, 0)]:
-                trace.append(f"wl_keyboard#26.key(12, 17, {k}, {edge})")
-            trace.append("KSESSION " + effect)
-        log = "\n".join(trace)
-        demo.check_keyboard(log)
-        for bad in [log + "\norg_kde_kwin_fake_input", log.replace(", (2, 16)", "", 1),
-                    log.replace("(1, 16)", "(1, 16), (1, 1), (1, 16)", 1),
-                    log.replace("(2, 16)", "(2, 16), (2, 1), (2, 16)", 1),
-                    log.replace("KFILES idle []", "KFILES idle [1, 2]"),
-                    log.replace("KFILES swapped [(1, 1), (1, 16)]",
-                                "KFILES swapped [(1, 1), (1, 16), (2, 1), (2, 16)]"),
-                    log.replace("(3, 1), (3, 16), ", "", 1),
-                    *("\n".join(trace[:i] + trace[i+1:]) for i in range(len(trace)))]:
-            with self.assertRaises(ValueError):
-                demo.check_keyboard(bad)
+            trace = []
+            for number, key, code, files, events in [
+                ("idle", "open", 24, [], ["KSELECT 1 missing", "KSESSION address refused"]),
+                ("miss", "open", 24, [3, 1], ["KSELECT 1 OnlyMatch", "KSESSION unqualified"]),
+                ("unqualified", "open", 24, [3, 1], [f"KSELECT {total} OnlyMatch",
+                    "KBUILD inspect " + fixture, "KSESSION inspected"]),
+                ("inspect", "preview", 28, [3, *pair], ["KSELECT 1 missing", "KSESSION identity refused"]),
+                ("swapped", "preview", 28, [spare], [f"KSELECT {total} Exact", "KSESSION preview refused"]),
+                ("blocked", "preview", 28, pair, [f"KSELECT {total} Exact", "KBUILD preview " + fixture,
+                    "KSESSION admitted 1", "KBUILD bind-1 " + fixture]),
+                ("1", "reload", 19, pair, ["KSESSION disconnect 1", *reload]),
+                ("refusal", "retry", 19, [4] if total == 2 else pair, [f"KSELECT {total} Exact",
+                    "KBUILD reload " + fixture, "KSESSION admitted 2", "KBUILD bind-2 " + fixture]),
+                ("2", "retire", 16, pair, ["KSESSION disconnect 2"]),
+            ]:
+                observed = [(file, event) for file in files for event in (1, 16)]
+                if not number.isdigit() and number != "refusal":
+                    trace.append(f"KBLANK {number}")
+                trace.append(f"KFILES {number} {observed}")
+                trace.append("KSESSION key " + key)
+                for k, edge in [(29, 1), (code, 1), (code, 0), (29, 0)]:
+                    trace.append(f"wl_keyboard#26.key(12, 17, {k}, {edge})")
+                trace.extend(events)
+            log = "\n".join(trace)
+            demo.check_keyboard(log, case)
+            for bad in [log + "\norg_kde_kwin_fake_input", log.replace(", (2, 16)", "", 1),
+                        log.replace("(1, 16)", "(1, 16), (1, 1), (1, 16)", 1),
+                        log.replace("(2, 16)", "(2, 16), (2, 1), (2, 16)", 1),
+                        log.replace("KFILES idle []", "KFILES idle [1, 2]"),
+                        log.replace(f"KFILES swapped [({spare}, 1), ({spare}, 16)]",
+                                    f"KFILES swapped [({spare}, 1), ({spare}, 16), (2, 1), (2, 16)]"),
+                        log.replace("(3, 1), (3, 16), ", "", 1),
+                        log.replace(" 694", " 693", 1),
+                        log.replace("871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20",
+                                    "146fbedb03603bff82cdebb5167c412ab42181ead591d264ff7df6ca0393cbf0", 1),
+                        log.replace("68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd",
+                                    "9dccc293d56c8d53c992895de13565b32d72ddfd5d70d600a75b68cd6ef45d7c", 1),
+                        *("\n".join(trace[:i] + trace[i+1:]) for i in range(len(trace)))]:
+                with self.subTest(case=case), self.assertRaises(ValueError):
+                    demo.check_keyboard(bad, case)
+            if case == "author-selection":
+                original = "(1, 1), (1, 16)"
+                alternate = "(4, 1), (4, 16)"
+                order = f"{original}, {alternate}"
+                demo.check_keyboard(log.replace(order, f"{alternate}, {original}", 1), case)
+                with self.assertRaises(ValueError):
+                    demo.check_keyboard(log.replace(order + ", (2, 1)",
+                                                    f"{alternate}, (2, 1), {original}", 1), case)
+                for bad in (log.replace("KFILES refusal [(4, 1), (4, 16)]",
+                                        "KFILES refusal [(4, 1), (4, 16), (2, 1), (2, 16)]"),
+                            log.replace("(4, 1), (4, 16), ", "", 1)):
+                    with self.assertRaises(ValueError):
+                        demo.check_keyboard(bad, case)
         common = "Open Preview No bound document No grant "
         ready = ("Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
                  "Required: none Optional: none Available: none")
         refusal = "Preview refused HTML differs from the signed hash No code ran Restore the signed HTML"
+        with self.assertRaises(ValueError):
+            demo.check_inspection(common + refusal + " Manifest does not match", "blocked")
         for stage, body in [
             ("idle", "Open staged build"), ("inspect", ready), ("blocked", refusal),
             ("miss", "Open refused Manifest does not match No code ran"),
@@ -488,6 +537,12 @@ class BindingTest(unittest.TestCase):
                   "No grant", "Frame 1 retired", "Retry", "Close"]
         message = " ".join(fields)
         demo.check_labels(message, None, [])
+        identity = "Manifest does not match the requested identity"
+        other = message.replace(fields[1], identity)
+        demo.check_labels(other, None, [], identity)
+        for reason in (fields[1], identity):
+            with self.subTest(reason=reason), self.assertRaises(ValueError):
+                demo.check_labels(message + " " + identity, None, [], reason)
         for field in fields:
             with self.assertRaises(ValueError):
                 demo.check_labels(message.replace(field, ""), None, [])

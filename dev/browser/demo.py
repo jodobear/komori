@@ -8,6 +8,9 @@ from pathlib import Path
 import subprocess
 import tomllib
 
+IDENTITY_REFUSAL = "Manifest does not match the requested identity"
+BYTES_REFUSAL = "HTML differs from the signed hash"
+
 
 def build(root):
     # Copy the desktop graph outside the checkout, using only the lab entry point.
@@ -41,7 +44,7 @@ def build(root):
 
 def capture_count(case):
     if case in binding.WORKSPACE:
-        return {"author-idle": 1, "author-inspect": 2, "author-first": 3, "author-workspace": 9}[case]
+        return {"author-idle": 1, "author-inspect": 2, "author-first": 3}.get(case, 9)
     return 3 if case in binding.RETRIES else 2
 
 
@@ -49,7 +52,7 @@ def resources(record, process="client", field="gtk_samples"):
     samples = record.get(field)
     count = capture_count(record.get("case"))
     if record.get("case") in binding.WORKSPACE and field == "web_samples":
-        count = {"author-workspace": 3, "author-first": 1}.get(record["case"], 0)
+        count = 0 if record["case"] in binding.NO_PREVIEW else 1 if record["case"] == "author-first" else 3
     if not isinstance(samples, list) or len(samples) != count:
         raise ValueError("wrong number of process samples")
     for row in samples:
@@ -122,7 +125,8 @@ def verify(directory, keep, case):
         if generation in ("idle", "miss", "unqualified", "inspect", "swapped", "blocked"):
             check_inspection(text, generation)
             continue
-        check_labels(text, generation, second)
+        reason = IDENTITY_REFUSAL if case == "author-selection" else BYTES_REFUSAL
+        check_labels(text, generation, second, reason)
         if case in binding.PARSER:
             if "Host navigation blocked" not in text or "Only the local preview is allowed" not in text:
                 raise ValueError(f"missing host navigation refusal in {text!r}")
@@ -130,12 +134,14 @@ def verify(directory, keep, case):
                 raise ValueError(f"missing publisher or authority in {text!r}")
 
 
-def check_labels(text, index, second):
+def check_labels(text, index, second, reload_reason=BYTES_REFUSAL):
     if index is None:
+        if [reason for reason in (IDENTITY_REFUSAL, BYTES_REFUSAL) if reason in text] != [reload_reason]:
+            raise ValueError("missing or contradictory reload reason")
         if any(label in text for label in ("Verified fixture", "SHA-256", "napplet-web", "Publisher",
                                            "4163", "Conformant napplet fixture")):
             raise ValueError("stale build after failed reload")
-        for label in ("Reload refused", "HTML differs from the signed hash", "No bound document",
+        for label in ("Reload refused", "No bound document",
                       "No grant", "Frame 1 retired", "Retry", "Close"):
             if label not in text:
                 raise ValueError(f"missing refusal label {label!r} in {text!r}")
@@ -159,39 +165,57 @@ def check_labels(text, index, second):
 
 
 def check_keyboard(log, case="author-workspace"):
-    # Pair each observed read and delivered shortcut with the next host effect.
-    opening = ("idle", "open", 24, "inspected")
+    identity = binding.PREPARED_BUILD
+    multiple = case == "author-selection"
+    count = 2 if multiple else 1
+    reads = [1, 4, 2] if multiple else [1, 2]
+    no_match = ["KSELECT 1 missing"]
+    pinned = [f"KSELECT {count} Exact"]
+    inspected = [f"KSELECT {count} OnlyMatch", "KBUILD inspect " + identity, "KSESSION inspected"]
+    preview = pinned + ["KBUILD preview " + identity, "KSESSION admitted 1", "KBUILD bind-1 " + identity]
+    opening = ("idle", "open", 24, [], inspected)
     steps = [
-        ("idle", "open", 24, "address refused"),
-        ("miss", "open", 24, "unqualified"),
-        ("unqualified", "open", 24, "inspected"),
-        ("inspect", "preview", 28, "identity refused"),
-        ("swapped", "preview", 28, "preview refused"),
-        ("blocked", "preview", 28, "admitted 1"),
-        ("1", "reload", 19, "disconnect 1"),
-        ("refusal", "retry", 19, "admitted 2"),
-        ("2", "retire", 16, "disconnect 2"),
+        ("idle", "open", 24, [], no_match + ["KSESSION address refused"]),
+        ("miss", "open", 24, [3, 1], ["KSELECT 1 OnlyMatch", "KSESSION unqualified"]),
+        ("unqualified", "open", 24, [3, 1], inspected),
+        ("inspect", "preview", 28, [3, *reads], no_match + ["KSESSION identity refused"]),
+        ("swapped", "preview", 28, [4 if multiple else 1], pinned + ["KSESSION preview refused"]),
+        ("blocked", "preview", 28, reads, preview),
+        ("1", "reload", 19, reads, ["KSESSION disconnect 1"] + (
+            no_match + ["KSESSION identity refused"] if multiple
+            else pinned + ["KSESSION rejected bytes"]
+        )),
+        ("refusal", "retry", 19, [4] if multiple else reads,
+         pinned + ["KBUILD reload " + identity, "KSESSION admitted 2", "KBUILD bind-2 " + identity]),
+        ("2", "retire", 16, reads, ["KSESSION disconnect 2"]),
     ]
     if case == "author-idle":
-        steps = [("idle", "retire", 16, "empty")]
+        steps = [("idle", "retire", 16, [], ["KSESSION empty"])]
     elif case == "author-inspect":
-        steps = [opening, ("inspect", "retire", 16, "empty")]
+        steps = [opening, ("inspect", "retire", 16, [3, 1, 2], ["KSESSION empty"])]
     elif case == "author-first":
-        steps = [opening, ("inspect", "preview", 28, "admitted 1"), ("1", "retire", 16, "disconnect 1")]
+        steps = [opening, ("inspect", "preview", 28, [3, 1, 2], preview),
+                 ("1", "retire", 16, [1, 2], ["KSESSION disconnect 1"])]
     expected, edges = [], []
-    effects = {"KSESSION " + effect for _, _, _, effect in steps}
-    for stage, action, key, effect in steps:
-        pointer = [(3, 1), (3, 16)]
-        event = [(1, 1), (1, 16)]
-        pair = event + [(2, 1), (2, 16)]
-        files = {"idle": [], "miss": pointer + event, "unqualified": pointer + event,
-                 "inspect": pointer + pair, "swapped": event}.get(stage, pair)
-        expected.extend([f"KFILES {stage} {files}", f"KSESSION key {action}", key, "KSESSION " + effect])
+    alternate_order = {}
+    effects = {effect for _, _, _, _, effects in steps for effect in effects}
+    for stage, action, key, files, events in steps:
+        if stage in ("idle", "miss", "unqualified", "inspect", "swapped", "blocked"):
+            expected.append(f"KBLANK {stage}")
+        observed = [(i, event) for i in files for event in (1, 16)]
+        row = f"KFILES {stage} {observed}"
+        if 1 in files and 4 in files:
+            # Directory enumeration can visit either publisher first. Keep
+            # both access/close pairs together, before the artifact.
+            other = [4 if i == 1 else 1 if i == 4 else i for i in files]
+            reversed_reads = [(i, mask) for i in other for mask in (1, 16)]
+            alternate_order[f"KFILES {stage} {reversed_reads}"] = row
+        expected.extend([row, f"KSESSION key {action}", key, *events])
         edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
     actual, events = [], []
     for line in log.splitlines():
-        if "KFILES" in line or "KSESSION key" in line or line in effects:
-            actual.append(line)
+        if any(marker in line for marker in ("KFILES", "KBLANK", "KSELECT", "KBUILD", "KSESSION key")) or line in effects:
+            actual.append(alternate_order.get(line, line))
         match = re.search(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)$", line)
         if match:
             code, state = map(int, match.groups())
@@ -217,6 +241,7 @@ def check_inspection(text, stage):
     elif stage == "blocked":
         required.extend(["Preview refused", "HTML differs from the signed hash", "No code ran",
                          "Restore the signed HTML"])
+        forbidden.append("Manifest does not match")
         forbidden.extend(identity)
     elif stage == "idle":
         required.append("Open staged build")

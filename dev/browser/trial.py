@@ -180,11 +180,14 @@ def launch(case, disable, saved=None):
         files.append(directory / "frames.so")
     if case in binding.WORKSPACE:
         files.extend([manifest, HERE.parent / "picker.py"])
-    if case == "author-workspace":
+    if case in binding.FULL_WORKSPACE:
         substitute = HERE / "substitute.json"
         raw = substitute.read_bytes()
+        substitute_event = json.loads(raw)
+        original_event = json.loads(manifest.read_bytes())
         if (digest(substitute) != "8aafc9be5fbcc60f60b590aa256e7d1d5ca90a293aa0347e508062b102262210"
-                or json.loads(raw)["id"] == json.loads(manifest.read_bytes())["id"]
+                or substitute_event["id"] == original_event["id"]
+                or substitute_event["pubkey"] == original_event["pubkey"]
                 or decide(raw, body, current()) != "allow"):
             raise ValueError("expected a different valid event for the same HTML")
         files.append(substitute)
@@ -201,12 +204,14 @@ def launch(case, disable, saved=None):
         files.append(HERE / "stage.js")
     if case == "bind-demo" or case in binding.AUTHOR:
         files += [HERE / "demo.rs", HERE / "demo.py", HERE / "workspace.rs",
-                  ROOT / "desktop/src/address.rs", ROOT / "desktop/src/pair.rs", ROOT / "desktop/Cargo.toml",
+                  ROOT / "desktop/src/address.rs", ROOT / "desktop/src/pair.rs",
+                  ROOT / "desktop/src/replay/recording.rs", ROOT / "desktop/src/replay/artifact.rs",
+                  ROOT / "desktop/Cargo.toml",
                   ROOT / "desktop/Cargo.lock", Path("/usr/bin/tesseract")]
     if guarded or bound:
         files.extend([generator, HERE.parent / "kehto/source.mjs"])
     if bound:
-        files.extend([HERE / "owner.rs", HERE / "ownership.py", HERE / "binding.py"])
+        files.extend([HERE / "owner.rs", HERE / "ownership.py", HERE / "binding.py", HERE / "test_binding.py"])
     if case == "guard-shell":
         files.append(HERE.parent / "kehto/transport.mjs")
     if guarded:
