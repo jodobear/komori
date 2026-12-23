@@ -73,6 +73,12 @@ window.komori-inspector label.monospace:focus-visible {
   outline-offset: 2px;
 }
 
+window.komori-inspector .report:focus-visible,
+frame.komori-shortcuts-focus {
+  outline: 2px solid #64eadc;
+  outline-offset: -2px;
+}
+
 window.komori-inspector .report-title {
   font-weight: 600;
 }

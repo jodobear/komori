@@ -22,6 +22,12 @@ Resolve needs a valid address and a local recording. Choose **Recording…**
 (Ctrl+Shift+O) to select the folder without leaving the window.
 The entry contains the original address, including hints. The report shows only the hint count.
 
+Press F6 or use the keyboard button beside the address to open the shortcut
+guide. Tab between **Focus address**, **Focus report**, the shortcut list
+and **Close guide**. Escape or F6 returns to the control that opened the
+guide. Ctrl+L closes the guide and selects the address for replacement.
+The guide uses inspector shortcuts only. Typing in the entry edits the address.
+
 The inspector uses Aurora Black. Mint marks keyboard focus and the active
 window. A pink border draws attention to a refusal. The text names the
 problem and gives the next step. A folder error leaves the current report
@@ -322,6 +328,17 @@ details. Press Ctrl+L and replace the address with invalid input. Check the
 client fits the output, focused controls are visible and the new refusal
 and recovery text appear inside the report. This checks accessible bounds.
 Inspect the painted focus indicator separately.
+
+Repeat with a guide option in place of `--compact`. Each trial checks
+the popup parent, keyboard delivery, focus and unchanged selected event.
+
+| Option | Expected result |
+| --- | --- |
+| `--guide` | F6 opens the guide. Tab and Shift+Tab move between buttons. Escape returns to the address. |
+| `--guide-toggle` | A second F6 closes the guide and restores address focus. |
+| `--guide-details` | Escape returns to the recording details button. |
+| `--guide-shortcut` | Ctrl+L from the guide over recording details selects the address. |
+| `--guide-report` | Space on **Focus report** moves focus into the report. |
 
 Run the folder chooser trials from a plain launch.
 
