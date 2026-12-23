@@ -97,6 +97,15 @@ class SessionsTest(unittest.TestCase):
             with self.subTest(error=error), self.assertRaisesRegex(RuntimeError, error):
                 verify_sessions(stale, trace, 17, 480)
 
+    def test_buffer_must_follow_the_last_popup_configure(self):
+        lines = session_evidence()
+        trace = wayland_evidence()
+        resize = 'xdg_popup#25.configure(220, 60, 120, 90)\n'
+        enter = 'wl_keyboard#18.leave(8, wl_surface#19)'
+        stale = trace.replace(resize, '').replace(enter, resize + enter)
+        with self.assertRaisesRegex(RuntimeError, 'lacked a committed buffer'):
+            verify_sessions(lines, stale, 17, 480)
+
     def test_shortcut_and_escape_reach_the_correct_surfaces(self):
         lines = session_evidence()
         trace = wayland_evidence()
@@ -120,6 +129,6 @@ class SessionsTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 3 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 4 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete Sessions controls')
     print('Sessions controls passed')

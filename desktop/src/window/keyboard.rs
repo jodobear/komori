@@ -26,7 +26,7 @@ pub(super) fn attach(
     contents.append(&address_button);
     let report_button = gtk::Button::with_label("Focus report");
     contents.append(&report_button);
-    contents.append(&shortcut_reference(&popover, app));
+    contents.append(&shortcut_reference(&popover, &drawer.popover, app));
     let close_button = gtk::Button::with_label("Close guide");
     close_button.update_property(&[gtk::accessible::Property::KeyShortcuts("Escape")]);
     contents.append(&close_button);
@@ -233,9 +233,14 @@ pub(super) fn restore_focus(target: &gtk::Widget) -> bool {
     target.grab_focus()
 }
 
-fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::Overlay {
+fn shortcut_reference(
+    popover: &gtk::Popover,
+    drawer: &gtk::Popover,
+    app: &gtk::Application,
+) -> gtk::Overlay {
     let rows = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let shortcuts = gtk::ShortcutController::new();
+    let drawer_shortcuts = gtk::ShortcutController::new();
     for (action, description) in [
         ("win.focus-address", "Select address"),
         ("win.recording", "Choose recording folder"),
@@ -243,7 +248,7 @@ fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::Ov
         ("win.pin", "Pin selected event"),
         ("win.open", "Open signed file pair"),
         ("win.reload", "Reload files or refresh address"),
-        ("win.cancel", "Close guide, cancel or clear address"),
+        ("win.cancel", "Dismiss popup, cancel or clear address"),
         ("win.new-window", "New window"),
         ("win.close-window", "Close this window"),
         ("app.quit", "Quit all windows"),
@@ -251,13 +256,20 @@ fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::Ov
         let mut labels = Vec::new();
         for accel in app.accels_for_action(action) {
             if let Some((key, mods)) = gtk::accelerator_parse(accel.as_str()) {
-                // The popover is a separate native surface. Route its shortcuts
-                // to the same actions and leave Escape to the guide first.
+                // Both popovers receive input on separate native surfaces.
+                // Escape dismisses the current popup before it can cancel a read.
                 if action != "win.cancel" {
-                    shortcuts.add_shortcut(gtk::Shortcut::new(
-                        Some(gtk::KeyvalTrigger::new(key, mods)),
-                        Some(gtk::NamedAction::new(action)),
-                    ));
+                    let shortcut = || {
+                        gtk::Shortcut::new(
+                            Some(gtk::KeyvalTrigger::new(key, mods)),
+                            Some(gtk::NamedAction::new(action)),
+                        )
+                    };
+                    shortcuts.add_shortcut(shortcut());
+                    // Sessions routes Ctrl+N through its own New window button.
+                    if action != "win.new-window" {
+                        drawer_shortcuts.add_shortcut(shortcut());
+                    }
                 }
                 labels.push(gtk::accelerator_get_label(key, mods).to_string());
             }
@@ -267,6 +279,7 @@ fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::Ov
     let sessions = gtk::accelerator_get_label(gdk::Key::s, sessions_modifiers());
     rows.append(&label(&format!("{sessions} · Sessions")));
     popover.add_controller(shortcuts);
+    drawer.add_controller(drawer_shortcuts);
 
     let scroll = gtk::ScrolledWindow::builder()
         .accessible_role(gtk::AccessibleRole::Group)

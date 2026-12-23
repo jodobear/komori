@@ -2486,12 +2486,14 @@ def verify_sessions(lines, trace, pid, width):
     require(delivered in (navigation, [*navigation, ('1', '0')]), 'wrong Sessions popup keyboard delivery')
 
     mapping = trace[grab.end():entered_popup.start()]
-    configs = re.findall(rf'xdg_popup#{widget}\.configure\((-?\d+), (-?\d+), (\d+), (\d+)\)', mapping)
-    operations = re.findall(rf'wl_surface#{overlay}\.(attach|commit)\(([^)]*)\)', mapping)
-    require(configs and len(operations) >= 2 and operations[-2][0] == 'attach'
+    configs = list(re.finditer(rf'xdg_popup#{widget}\.configure\((-?\d+), (-?\d+), (\d+), (\d+)\)', mapping))
+    require(configs, 'missing Sessions popup configuration')
+    configured = configs[-1]
+    operations = re.findall(rf'wl_surface#{overlay}\.(attach|commit)\(([^)]*)\)', mapping[configured.end():])
+    require(len(operations) >= 2 and operations[-2][0] == 'attach'
             and re.fullmatch(r'wl_buffer#\d+, 0, 0', operations[-2][1]) and operations[-1] == ('commit', ''),
             'Sessions popup lacked a committed buffer')
-    left, top, popup_width, popup_height = map(int, configs[-1])
+    left, top, popup_width, popup_height = map(int, configured.groups())
     for x, y, w, h in rects:
         require(w > 0 and h > 0 and left <= x and top <= y and x + w <= left + popup_width
                 and y + h <= top + popup_height, 'Sessions focus outside configured popup')

@@ -310,6 +310,9 @@ paint, keyboard interaction and renderer cost. Never substitute a live session.
 4. Close window 2 from the list. Windows 1 and 3 should remain, with the
    original report intact in window 1. Close window 1 from its own list.
    Check that window 3 remains usable and Ctrl+W ends the session.
+5. Start again with two windows. Open **Sessions** and press Ctrl+W.
+   Only that inspector should close. Open the list in the remaining
+   window and press F12. The session should exit.
 
 ### Duplicate choice
 
