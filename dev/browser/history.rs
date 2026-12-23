@@ -18,6 +18,7 @@ pub(super) enum Event {
     Closed(u8),
     TestPromptPending,
     TestPromptExpired,
+    TestPromptDenied,
     StalePromptRejected,
     NavigationDenied,
 }
@@ -38,6 +39,7 @@ impl Event {
             Self::Closed(generation) => return format!("Generation {generation} closed"),
             Self::TestPromptPending => "Test prompt pending",
             Self::TestPromptExpired => "Test prompt expired",
+            Self::TestPromptDenied => "Test prompt denied",
             Self::StalePromptRejected => "Stale prompt rejected",
             Self::NavigationDenied => "Navigation denied",
         }

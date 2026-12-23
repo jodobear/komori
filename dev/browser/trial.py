@@ -9,6 +9,7 @@ import frames
 import ownership
 import recovery
 import replacement
+import request_review
 import shutdown
 import hashlib
 import json
@@ -66,9 +67,10 @@ def launch(case, disable, saved=None, storage=False):
     directory = saved or Path(tempfile.mkdtemp(prefix="komori-browser-"))
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
-    bound = case in binding.CASES
+    request = case in request_review.CASES
+    bound = case in binding.CASES or request
     staged = case.startswith("stage-")
-    author = case in binding.AUTHOR
+    author = case in binding.AUTHOR or request
     name = "independent" if case in WEB or bound or staged else "valid"
     if case == "guard-shell":
         name = "optional"
@@ -109,7 +111,7 @@ def launch(case, disable, saved=None, storage=False):
         if case == "guard-shell":
             page = "shell.html"
             generator = HERE / "shell.mjs"
-        if author and case in binding.PARSER:
+        if author and (case in binding.PARSER or request):
             prepared = json.loads(sp.check_output(["node", generator], timeout=30))
             plans = json.dumps([prepared] * (4 if case in binding.REPLACEMENTS else 2)).encode()
             gate = (HERE / "author.js").read_text().replace("__PARSER__", "true")
@@ -163,14 +165,14 @@ def launch(case, disable, saved=None, storage=False):
         files.append(directory / "plans.json")
     if author:
         files.extend([directory / "first.js", directory / "second.js"])
-        if case in binding.PARSER:
+        if case in binding.PARSER or request:
             keep("parser", b"author-parser")
             files.append(directory / "parser")
         if not disable:
             files.append(directory / "witness.js")
     if staged:
         files.append(directory / "stage.js")
-    if case == "bind-demo" or case in binding.AUTHOR:
+    if case == "bind-demo" or author:
         keep("demo", demo.build(ROOT))
         if not saved:
             (directory / "demo").chmod(0o700)
@@ -183,8 +185,13 @@ def launch(case, disable, saved=None, storage=False):
     if case in WEB or author or ((guarded or bound) and not disable):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
-    if case in binding.WORKSPACE:
+    if case in binding.WORKSPACE or request:
         files.extend([manifest, HERE.parent / "picker.py"])
+    if request:
+        files.extend([HERE / "request_review.py", HERE / "binding.py"])
+    if request and case != request_review.RED:
+        keep("request-review", b"isolated host test request")
+        files.append(directory / "request-review")
     if case in binding.REPLACEMENTS:
         keep("replacement", b"recording replacement")
         files.extend([directory / "replacement", HERE / "test_replacement.py"])
@@ -214,9 +221,16 @@ def launch(case, disable, saved=None, storage=False):
     args = command(directory, keep, files, case, disable)
     if storage:
         files.extend([HERE / "bound_storage.py", HERE / "test_bound_storage.py"])
-    if case in binding.WORKSPACE:
+    if case in binding.WORKSPACE or request:
         import picker
         picker.keyboard_display(args, files, directory, keep, 1)
+    if request:
+        files.append(Path("/usr/libexec/at-spi2-registryd"))
+    if author or case == "bind-demo":
+        if not request:
+            files.append(HERE / "request_review.py")
+        if (HERE / "request.rs").is_file():
+            files.append(HERE / "request.rs")
     if author or staged:
         files.append(HERE / "installation.js")
     if author:
@@ -224,7 +238,7 @@ def launch(case, disable, saved=None, storage=False):
                       Path("/usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-6.0.so.1")])
     if staged:
         files.append(HERE / "stage.js")
-    if case == "bind-demo" or case in binding.AUTHOR:
+    if case == "bind-demo" or author:
         files += [HERE / "demo.rs", HERE / "demo.py", HERE / "workspace.rs", HERE / "history.rs",
                   HERE / "replacement.rs", HERE / "replacement.py", HERE / "trace.rs",
                   HERE / "recovery.rs", HERE / "recovery.py",
@@ -323,6 +337,8 @@ def verify_run(case, run, body, keep, output, log):
     bound = case in binding.CASES
     guarded = case in containment.CASES
     author = case in binding.AUTHOR
+    if case in request_review.CASES:
+        request_review.check_images(case, keep, output, log)
     if case == "bind-demo" or author:
         demo.verify(keep, case, output, log)
     lines = [
@@ -340,6 +356,10 @@ def verify_run(case, run, body, keep, output, log):
         raise ValueError("different run or input")
     print(records, flush=True)
     check(case, records[0])
+    if case in request_review.CASES:
+        request_review.verify(case, records[0], log)
+        print("Baseline missing Review confirmed" if case == request_review.RED else "Host request review matched")
+        return records[0]
     if case in binding.RECOVERIES:
         recovery.check(case, records[0], log)
         print(f"Preview recovery matched {case}")
@@ -391,6 +411,9 @@ def check(case, record):
         raise ValueError("wrong display or network")
     if not exact(record["engine"], [2, 54, 3, True, False, False]):
         raise ValueError("unreviewed engine or settings")
+    request = case in request_review.CASES
+    author = case in binding.AUTHOR or request
+    workspace = case in binding.WORKSPACE or request
     before_preview = case in binding.NO_PREVIEW
     pids = [record["kwin"], record["client"]]
     if not before_preview:
@@ -407,7 +430,7 @@ def check(case, record):
     if case in ("bind-child-load", "bind-child-hello"):
         hits.extend([["/barrier", None], ["/resume", "control=1"]])
     times = record["port_times"]
-    bound = case in binding.CASES
+    bound = case in binding.CASES or request
     if bound or case in containment.CASES:
         if times != []:
             raise ValueError("unexpected port times")
@@ -428,12 +451,12 @@ def check(case, record):
     if case in binding.SINGLE:
         action = action.removesuffix("-once")
     samples = {"death": 3, "suspend": 5, "overdue": 6}.get(action, 4)
-    if case == "bind-demo" or case in binding.AUTHOR:
+    if case == "bind-demo" or author:
         demo.resources(record)
         samples += demo.capture_count(case)
         if case in binding.SINGLE:
             samples -= 1  # Only one active-window check at shutdown.
-        if case in binding.WORKSPACE:
+        if workspace:
             samples += demo.capture_count(case)  # check focus again immediately before input
         if case in binding.RECOVERIES:
             samples += 1  # replace one key check with two fault-edge checks
@@ -449,7 +472,7 @@ def check(case, record):
     fields = {"stop"} if before_preview else {"pending", "stop", "disconnect"}
     if case == "bind-overdue":
         fields.update(("frozen", "expired", "resumed"))
-    if case in binding.AUTHOR:
+    if author:
         control = record["control"]
         if type(control) is not int or not 0 < control < 65536 or not exact(record["accepted"], [control]):
             raise ValueError("unexpected TCP contact or missing positive control")
@@ -459,7 +482,7 @@ def check(case, record):
                 fields.update(shutdown.REPEAT_TIMES)
         elif case not in binding.INTERRUPTED:
             fields.add("close")
-        if case in binding.WORKSPACE and case not in binding.SHUTDOWNS:
+        if workspace and case not in binding.SHUTDOWNS:
             fields.update(("shortcut", "retired"))
         demo.resources(record, "renderer", "web_samples")
     if (
@@ -469,7 +492,7 @@ def check(case, record):
         or (not before_preview and not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"])
     ):
         raise ValueError("work did not span first stop")
-    if case in binding.WORKSPACE and case not in binding.SHUTDOWNS:
+    if workspace and case not in binding.SHUTDOWNS:
         ready = timeline["retired"]
         observed = before_preview or (
             timeline["pending"] < timeline["close"] if case in binding.RECOVERIES
@@ -657,7 +680,7 @@ if __name__ == "__main__":
     selection = {"all": CASES, "containment": containment.CASES, "binding": binding.BINDING,
                  "author": binding.AUTHOR, "workspace": binding.WORKSPACE,
                  "author-shutdown": binding.SHUTDOWNS, "author-recovery": binding.RECOVERIES}
-    parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
+    parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + request_review.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--bound-storage", action="store_true",
                         help="observe stores in bound frames during replacement or immediate Close and restart")
@@ -665,6 +688,8 @@ if __name__ == "__main__":
     parser.add_argument("--replay", action="store_true",
                         help="verify the saved evidence immediately after each launch")
     options = parser.parse_args()
+    if options.case in request_review.CASES and options.disable_observer:
+        parser.error("request review requires observers")
     if options.bound_storage and (options.case not in bound_storage.CASES or options.disable_observer):
         parser.error("bound storage requires author-replacement or author-first with observers")
     if options.verify and (options.case in selection or options.disable_observer):

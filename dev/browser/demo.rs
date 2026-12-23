@@ -23,6 +23,7 @@ mod history;
 pub mod pair;
 mod recovery;
 mod replacement;
+mod request;
 mod workspace;
 use history::{Event, History};
 
@@ -453,6 +454,7 @@ enum Action {
     Title(String),
     Bound(u8),
     Expire,
+    Request(request::Message),
     Reload,
     Retire,
     InspectStop,
@@ -485,6 +487,7 @@ struct FixtureSessions {
     generation: u8,
     live: Option<Port>,
     held: Option<Prompt>,
+    request_end: Option<request::End>,
     disconnected: std::rc::Rc<std::cell::Cell<bool>>,
     history: Option<History>,
 }
@@ -538,11 +541,15 @@ impl FixtureSessions {
             });
         } else {
             let fresh = self.pending(Duration::from_secs(20));
-            let old = self.held.take().expect("held across reload");
-            assert_eq!(self.host.reject(old), Err(komori::Error::Revoked));
-            self.host.inspect(&fresh).expect("fresh decision survived");
-            observe!("KSESSION stale rejected");
-            self.record(Event::StalePromptRejected);
+            let previous_end = self.request_end.take();
+            if let Some(old) = self.held.take() {
+                assert_eq!(self.host.reject(old), Err(komori::Error::Revoked));
+                self.host.inspect(&fresh).expect("fresh decision survived");
+                observe!("KSESSION stale rejected");
+                self.record(Event::StalePromptRejected);
+            } else {
+                assert!(previous_end.is_some(), "held across reload");
+            }
             self.held = Some(fresh);
             view.observe_storage(generation);
             if replacement::active() {
@@ -581,17 +588,30 @@ impl FixtureSessions {
     fn close(&mut self, generation: u8, final_close: bool) {
         assert_eq!(self.generation, generation);
         let port = self.live.take().expect("bound generation");
-        self.host
-            .inspect(self.held.as_ref().expect("pending prompt"))
-            .expect("still live");
+        if let Some(held) = &self.held {
+            match self.host.inspect(held) {
+                Ok(_) => (),
+                Err(komori::Error::Revoked) if request::active() => {
+                    self.held.take();
+                    self.request_end = Some(request::End::Expired);
+                    self.record(Event::TestPromptExpired);
+                    observe!("KREQUEST expired {generation}");
+                }
+                Err(error) => panic!("pending prompt at close: {error:?}"),
+            }
+        } else {
+            assert!(self.request_end.is_some(), "pending prompt");
+        }
         self.host.close(&port).expect("close once");
         assert!(self.host.is_empty() && self.disconnected.replace(false));
         self.record(Event::Closed(generation));
         if final_close {
-            assert_eq!(
-                self.host.reject(self.held.take().unwrap()),
-                Err(komori::Error::Revoked)
-            );
+            if let Some(held) = self.held.take() {
+                assert_eq!(self.host.reject(held), Err(komori::Error::Revoked));
+            } else {
+                let end = self.request_end.expect("resolved test request");
+                observe!("KREQUEST terminal {generation} {}", end.name());
+            }
             observe!("KSESSION empty");
         }
     }
@@ -638,6 +658,7 @@ struct Demo {
     workspace: Option<workspace::Controls>,
     replacement: Option<replacement::Flow>,
     recovery: Option<recovery::Flow>,
+    request: Option<request::Controls>,
     preview: Option<gtk::Frame>,
     retirement: Option<WorkspaceRetirement>,
     shutdown: Option<(&'static str, u8)>,
@@ -1066,6 +1087,12 @@ impl SimpleComponent for Demo {
         let preview = gtk::Frame::new(None);
         preview.set_vexpand(true);
         preview.set_child(Some(view.widget()));
+        let started = std::time::Instant::now();
+        let request = request::active().then(|| {
+            let controls = request::Controls::new(&root, &close, &preview, started, &sender);
+            body.append(controls.widget());
+            controls
+        });
         body.append(&preview);
         let decision = label("", "state");
         decision.set_visible(false);
@@ -1105,12 +1132,22 @@ impl SimpleComponent for Demo {
             glib::ControlFlow::Break
         });
         controls(sender.clone(), reload.clone(), close.clone());
+        let request_close = request.as_ref().map(|_| close.clone());
         root.connect_close_request(move |_| {
-            sender.input(Action::Stop("close"));
+            if let Some(close) = &request_close {
+                close.emit_clicked();
+            } else {
+                sender.input(Action::Stop("close"));
+            }
             glib::Propagation::Stop
         });
         let model = Self {
             sessions: (Path::new("/lab/parser").is_file()).then(|| FixtureSessions {
+                host: if request.is_some() {
+                    Sessions::with_clock(move || started.elapsed())
+                } else {
+                    Sessions::default()
+                },
                 admitted: original,
                 history: launch.as_ref().map(|_| History::default()),
                 ..FixtureSessions::default()
@@ -1118,6 +1155,7 @@ impl SimpleComponent for Demo {
             workspace: launch,
             replacement: replacement::active().then(replacement::Flow::default),
             recovery,
+            request,
             preview: recovery::active().then_some(preview),
             retirement: None,
             shutdown: None,
@@ -1501,18 +1539,41 @@ impl Demo {
                 view.start(false);
             }
             Action::Bound(number) => {
-                self.sessions
-                    .as_mut()
-                    .expect("parser trial")
-                    .bind(number, view, sender);
+                let session = self.sessions.as_mut().expect("parser trial");
+                session.bind(number, view, sender.clone());
                 if self.workspace.is_some() {
-                    self.status.set_label(&format!(
-                        "Frame {number} bound    ·    Host test prompt pending"
-                    ));
+                    if let Some(request) = &mut self.request {
+                        self.status.set_label(&format!("Frame {number} bound"));
+                        if number == 2 {
+                            request.pending(session, &sender);
+                        }
+                    } else {
+                        self.status.set_label(&format!(
+                            "Frame {number} bound    ·    Host test prompt pending"
+                        ));
+                    }
                 }
             }
-            Action::Expire => self.sessions.as_mut().expect("parser trial").expire(view),
+            Action::Expire => {
+                let session = self.sessions.as_mut().expect("parser trial");
+                session.expire(view);
+                if let Some(request) = &mut self.request {
+                    request.pending(session, &sender);
+                }
+            }
+            Action::Request(message) => {
+                if let Some(request) = &mut self.request {
+                    request.dispatch(
+                        message,
+                        self.sessions.as_mut().expect("parser trial"),
+                        &sender,
+                    );
+                }
+            }
             Action::Reload => {
+                if let Some(request) = &mut self.request {
+                    request.retire(true);
+                }
                 self.reload.set_sensitive(false);
                 self.status.set_label("Reloading fixture");
                 if let Some(session) = &mut self.sessions {
@@ -1539,10 +1600,14 @@ impl Demo {
                                 }
                                 _ => "KSESSION reload refused",
                             };
-                            assert!(matches!(
-                                session.host.inspect(session.held.as_ref().unwrap()),
-                                Err(komori::Error::Revoked)
-                            ));
+                            if let Some(held) = &session.held {
+                                assert!(matches!(
+                                    session.host.inspect(held),
+                                    Err(komori::Error::Revoked)
+                                ));
+                            } else {
+                                assert!(session.request_end.is_some(), "resolved test request");
+                            }
                             self.name.set_label("Reload refused");
                             self.status.add_css_class("refusal");
                             self.identity.set_label(&reason.to_string());
@@ -1576,6 +1641,9 @@ impl Demo {
                 view.evaluate(c"globalThis.reloadFixture()");
             }
             Action::Retire => {
+                if let Some(request) = &mut self.request {
+                    request.retire(false);
+                }
                 self.close.set_sensitive(false);
                 if self.workspace.is_some() {
                     assert!(self.retirement.is_none());

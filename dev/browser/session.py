@@ -43,6 +43,9 @@ if storage and "KOMORI_STORAGE_PHASE" not in os.environ:
 
 sys.path.insert(0, "/lab")
 from kwin import focus, owner, verify
+request = case in ("author-request", "author-request-red", "author-request-expiry")
+if request:
+    import request_review
 window_ids = []
 if recovery:
     verify = partial(verify, identities=window_ids)
@@ -57,6 +60,8 @@ sequences = {
                          ("1", "reload"), ("refusal", "retry"), ("2", "retire")],
 }
 sequences["author-selection"] = sequences["author-workspace"]
+if request:
+    sequences[case] = request_review.captures(case)
 if pending_shutdown:
     sequences[case] = [("idle", "open"), ("inspect", "preview"), ("1", "shutdown")]
 if recovery:
@@ -126,6 +131,15 @@ class Sink(socketserver.TCPServer):
     # The control connection can still be in TIME_WAIT when the next
     # supervisor starts in the same private network namespace.
     allow_reuse_address = storage or pending_shutdown or restart is not None
+
+
+request_accepts = []
+
+class RequestServer(http.server.ThreadingHTTPServer):
+    def get_request(self):
+        peer, address = super().get_request()
+        request_accepts.append(address[1])
+        return peer, address
 
 
 class Witness(http.server.BaseHTTPRequestHandler):
@@ -355,7 +369,8 @@ def interrupt_preview(client, client_fd):
 require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 38765), Witness)
+server_type = RequestServer if request else http.server.ThreadingHTTPServer
+server = server_type(("127.0.0.1", 38765), Witness)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 if case.startswith("author-"):
     # Count accepts even when a connection never produces an HTTP request.
@@ -407,9 +422,11 @@ if workspace:
             return []
         return list(struct.iter_unpack("iIII", os.read(watch, 4096)))
 
+registry, client_env = request_review.registry() if request else (None, os.environ)
+request_edges = [time.monotonic_ns()] if request else []
 p = sp.Popen(
     ["/lab/owner"] if bound else ["/usr/bin/python3", "-IB", "/lab/probe.py"],
-    env=dict(os.environ, CASE=client_case),
+    env=dict(client_env, CASE=client_case),
     stdout=sp.PIPE,
     stdin=sp.PIPE,
     text=True,
@@ -438,6 +455,8 @@ if Path("demo").is_file():
     if workspace:
         press = keyboard(owner)
         actions = sequences[case]
+    if request:
+        request_driver = request_review.Driver(client, case, press, reads, renderer)
     for number, action in actions:
         ready, _, _ = select.select([client_fd, p.stdout], [], [])
         require(client_fd not in ready, "demo exited before capture")
@@ -456,7 +475,7 @@ if Path("demo").is_file():
         print("PNG", base64.b64encode(image).decode("ascii"))
         if action == "retry" and not replacement and not recovery:
             print("KSESSION refusal captured", file=sys.stderr, flush=True)
-        if action == "retire" and case.startswith("author-"):
+        if action == "retire" and case.startswith("author-") and not request:
             if recovery:
                 require(pending.wait(3), "fresh preview peer never opened")
             timeline["close"] = time.monotonic_ns()
@@ -547,6 +566,10 @@ if Path("demo").is_file():
                 held.rename(manifest)
             elif number in ("blocked", "refusal"):
                 html.write_bytes(original)
+            if request and number.isdigit():
+                request_driver.drive(int(number))
+                if action == "retire":
+                    timeline["close"] = time.monotonic_ns()
             if action == "shutdown":
                 verify(client)
                 continue
@@ -554,15 +577,19 @@ if Path("demo").is_file():
             if storage and number.isdigit():
                 print("KSTORE edge", number, time.monotonic_ns() // 1000, file=sys.stderr, flush=True)
             print("KSESSION key", action, file=sys.stderr, flush=True)
+            if case == "author-request-expiry" and action == "preview":
+                print("KREQSTART", time.monotonic_ns(), file=sys.stderr, flush=True)
             sent = press({"replace": "preview", "retry": "reload", "retire": "quit",
                           "history": "f12"}.get(action, action))
+            if request and action in ("open", "preview", "reload"):
+                request_edges.append(sent)
             if storage and number.isdigit():
                 storage_shortcuts.append(sent)
             if action == "retire":
                 timeline["shortcut"] = sent
         else:
             write(action)
-    if not pending_shutdown:
+    if not (pending_shutdown or request):
         os.close(client_fd)
 if case == "bind-overdue":
     require(armed.wait(10), "peers not armed")
@@ -695,11 +722,20 @@ exit_code = p.wait(6 if bound else 5)
 remaining = p.stdout.read().splitlines()
 if bound:
     ownership["exited"] = time.monotonic_ns()
-    if pending_shutdown:
+    if pending_shutdown or request:
         require(select.select([client_fd], [], [], 0)[0] and not Path(f"/proc/{client}").exists(),
                 "GTK client survived owner")
         os.close(client_fd)
-        shutdown_log("owner-exit", p.pid, ownership["exited"], exit_code)
+        if pending_shutdown:
+            shutdown_log("owner-exit", p.pid, ownership["exited"], exit_code)
+        if request:
+            require(select.select([fd], [], [], 0)[0] and not Path(f"/proc/{pid}").exists(),
+                    "renderer survived owner")
+            limit = time.monotonic() + 1
+            while request_driver.windows():
+                require(time.monotonic() < limit, "author window survived owner")
+                time.sleep(.02)
+            request_exit = [client, pid, time.monotonic_ns()]
     require(remaining and remaining[-1].startswith("reaped "), ("no owner report", remaining))
     ownership["reaped"] = json.loads(remaining.pop()[7:])
     if pending_shutdown:
@@ -708,6 +744,8 @@ require(
     exit_code == 0 and remaining == (["stop death"] if mode == "death" else []),
     (exit_code, remaining),
 )
+if registry is not None:
+    request_review.stop_registry(registry)
 deadline = time.monotonic() + 3
 reaped = []
 while True:
@@ -769,6 +807,8 @@ print(
             "run": os.environ["RUN"],
             "input": hashlib.sha256(Path("input.html").read_bytes()).hexdigest(),
             "port_times": port_times,
+            **({"request_accepts": request_accepts, "request_exit": request_exit,
+                "request_edges": request_edges} if request else {}),
         }
     ),
     flush=True,

@@ -376,6 +376,43 @@ before its first stop request. The inspector and lab share the
 [bounded recording reader](../../desktop/src/replay/recording.rs). The
 installed inspector still runs no HTML.
 
+### Review a host test request
+
+Run each case separately with the [lab prerequisites](#isolated-webkit-trial)
+and the AT-SPI registry from the [desktop test setup](../../desktop/README.md).
+
+```sh
+python3 -B dev/browser/trial.py author-request-red --replay
+python3 -B dev/browser/trial.py author-request --replay
+python3 -B dev/browser/trial.py author-request-expiry --replay
+python3 -B dev/browser/test_request_review.py
+```
+
+The first case keeps the original unanswered prompt and checks that Review
+is absent. The other two expose that same host test request in the isolated
+workspace. The installed inspector has no request controls. No case offers
+Allow, sends a profile read or grants access.
+
+In `author-request`, collapse the preview. The pending marker stays visible.
+Expand it and choose **Review**. The host shows the verified event,
+publisher, HTML hash, generation, requested read, destination and deadline.
+**Deny** gets focus. **Dismiss** returns to Review and leaves the request
+pending. Reopen it, then reload while the review is open. Each time, the
+driver uses F12 to replay the previous Deny action. Neither stale action
+may change the current review. Return denies only the current request.
+Ctrl+Q closes the window.
+
+`author-request-expiry` leaves the review open until the 20-second host
+deadline. The marker must change to expired and the actions must disappear.
+The supervisor checks elapsed time between Preview, the pending sample and
+the expired sample independently of the host clock.
+
+Replay checks GTK control ownership, focus, sampled character bounds,
+keyboard delivery, frame release, peer disconnect and process exit. The
+host compares focus before and after adding the marker. The accessibility
+observer checks focus afterward. The socket witnesses cover the lab's
+listeners. Checking for an in-process SDK call also requires source review.
+
 ### Replace while a test prompt is pending
 
 ```sh
