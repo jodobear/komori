@@ -120,6 +120,37 @@ def check_retry_capture(log):
         raise ValueError("misplaced refusal image")
 
 
+def check_first_capture(log, close, *, pending=None):
+    # check_paint has validated the attempt durations. The supervisor samples
+    # Preview before dispatch and reads the saved image before Close or sibling launch.
+    receipt, = [(i, line) for i, line in enumerate(log) if "KCAPTURE" in line]
+    match = re.fullmatch(r"KCAPTURE first ([1-9][0-9]*) ([1-9][0-9]*)", receipt[1])
+    if not match:
+        raise ValueError("invalid first preview capture interval")
+    preview_sent, captured = map(int, match.groups())
+    attempts = [i for i, line in enumerate(log) if line.startswith("KPAINT /tmp/demo-1.png ")]
+    elapsed_ns = int(log[attempts[-1]].rsplit(" end_us=", 1)[1]) * 1_000
+    # The initial 150 ms prompt must expire before the title probe and paint.
+    paired = pending is not None
+    if paired and pending < preview_sent + 150_000_000:
+        raise ValueError("primary peer opened before first prompt expiry")
+    if ((captured >= close if paired else captured != close)
+            or preview_sent + 150_000_000 + elapsed_ns > captured):
+        raise ValueError("first preview paint cannot fit before Close")
+
+    files, = [i for i, line in enumerate(log) if line.startswith("KFILES 1 ")]
+    verified = log.index(f"KBUILD preview {binding.PREPARED_BUILD}")
+    admitted = log.index("KSESSION admitted 1")
+    bound = log.index(f"KBUILD bind-1 {binding.PREPARED_BUILD}")
+    opened = log.index("KSESSION open 1")
+    if paired and not files < log.index("KSIBLING launch") < log.index("KSESSION key retire"):
+        raise ValueError("sibling launched outside the primary capture interval")
+    if not (verified < admitted < log.index("KNAV start") < bound < opened < log.index("KSESSION expired")
+            < log.index("KDIAG title probe") < attempts[0] <= attempts[-1] < receipt[0] < files
+            < log.index("KSESSION key retire")):
+        raise ValueError("first preview capture outside admitted lifetime")
+
+
 def verify(keep, case, output, log):
     if case in binding.RECOVERIES:
         return recovery.verify_images(keep, case, output, log, check_paint)

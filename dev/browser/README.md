@@ -516,6 +516,26 @@ save that image before or after release. The [image checker](demo.py) requires
 the save after rejection and before confirmation. The next frame navigation
 requires fresh verification.
 
+Run `python3 -B dev/browser/trial.py author-sibling-close --replay` to
+close a responsive preview while a second view stays bound. As in
+`author-first`, replay checks that the first GTK capture follows exact
+verification, admission, binding and expiry of the initial test prompt.
+The measured interval from Preview to capture must fit both the 150 ms
+expiry and the successful paint attempt. The capture must precede Close.
+This measures a GTK snapshot, not presentation on a physical display.
+
+The second view opens offscreen after the snapshot. Both views use the
+same prepared event, verified separately. With one prompt pending per
+view, Close retires the first prompt and port. The supervisor waits for
+the first child wrapper to release and the local peer to observe EOF.
+It rechecks the surviving renderer and its helper before allowing a local
+completion on the second view's original binding. The first renderer may
+already have exited. The host rejects the second prompt and closes the
+view. [Replay](sibling_close.py) requires both views to retire, both
+helpers to be reaped and the owner to exit within five seconds of Close.
+This tests progress in the surviving parent. It neither delivers an SDK
+result to the child nor tests a second signed build.
+
 For both interruptions, the supervisor pins the original renderer before
 opening a second, offscreen WebKit view. Each has a separate ephemeral
 session, renderer and sandbox helper. The same Rust owner keeps two distinct

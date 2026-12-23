@@ -17,6 +17,7 @@ CONTROL_ROWS = [
     "Containment controls passed",
     "Binding controls passed",
     "Request review controls passed",
+    "Sibling close controls passed",
     "Replacement controls passed",
     "Ownership controls passed",
     "Shutdown controls passed",

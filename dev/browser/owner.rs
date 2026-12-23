@@ -77,7 +77,9 @@ fn main() -> io::Result<()> {
         case.as_deref(),
         Ok("author-recover-death" | "author-recover-delay")
     );
+    let sibling_close = case.as_deref() == Ok("author-sibling-close");
     let workspace = pending_shutdown
+        || sibling_close
         || recovery
         || matches!(
             case.as_deref(),
@@ -98,6 +100,14 @@ fn main() -> io::Result<()> {
         return Err(io::Error::other("expected go"));
     }
     writeln!(input, "go")?;
+    if sibling_close {
+        for expected in ["hold", "progress-sibling"] {
+            if command()? != format!("{expected}\n") {
+                return Err(io::Error::other("unexpected sibling command"));
+            }
+            writeln!(input, "{expected}")?;
+        }
+    }
     if demo && !workspace {
         let interrupted = matches!(
             std::env::var("CASE").as_deref(),

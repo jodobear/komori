@@ -29,6 +29,7 @@ if recovery and restart is None:
         sp.run([sys.executable, "-IB", __file__], check=True,
                env=dict(os.environ, CASE=selected, KOMORI_RECOVERY_PHASE=str(phase)))
     raise SystemExit(0)
+pair_close = case == "author-sibling-close"
 pending_shutdown = case.removesuffix("-once") in ("author-quit", "author-close", "author-interrupt")
 storage = Path("/lab/storage-nonce").is_file()
 if storage and "KOMORI_STORAGE_PHASE" not in os.environ:
@@ -42,7 +43,7 @@ if storage and "KOMORI_STORAGE_PHASE" not in os.environ:
     raise SystemExit(0)
 
 sys.path.insert(0, "/lab")
-from kwin import focus, owner, verify
+from kwin import focus, owner, verify, windows
 request = case in ("author-request", "author-request-red", "author-request-expiry")
 if request:
     import request_review
@@ -62,6 +63,8 @@ sequences = {
 sequences["author-selection"] = sequences["author-workspace"]
 if request:
     sequences[case] = request_review.captures(case)
+if pair_close:
+    sequences[case] = sequences["author-first"]
 if pending_shutdown:
     sequences[case] = [("idle", "open"), ("inspect", "preview"), ("1", "shutdown")]
 if recovery:
@@ -85,10 +88,10 @@ full_workspace = case in ("author-workspace", "author-selection")
 blank = ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")
 workspace = case in sequences
 before_preview = case in ("author-idle", "author-inspect")
-client_case = "author-workspace" if workspace and not replacement and not pending_shutdown and not recovery else case
+client_case = "author-workspace" if workspace and not replacement and not pending_shutdown and not recovery and not pair_close else case
 if pending_shutdown:
     client_case = case.removesuffix("-once")
-paired = case in ("author-death", "author-suspend")
+paired = case in ("author-death", "author-suspend") or pair_close
 bound = Path("bind.html").is_file()
 mode = case.removeprefix("author-").removeprefix("bind-").removesuffix("-once") if bound else case
 if Path("plans.json").is_file():
@@ -135,6 +138,7 @@ class Sink(socketserver.TCPServer):
 
 request_accepts = []
 
+
 class RequestServer(http.server.ThreadingHTTPServer):
     def get_request(self):
         peer, address = super().get_request()
@@ -169,6 +173,7 @@ class Witness(http.server.BaseHTTPRequestHandler):
                 old_disconnected.set()
             return
         if self.path == "/pending":
+            require(not pair_close or not pending.is_set(), "duplicate primary peer")
             timeline["pending"] = time.monotonic_ns()
             if pending_shutdown:
                 shutdown_log("peer-pending", timeline["pending"])
@@ -177,6 +182,8 @@ class Witness(http.server.BaseHTTPRequestHandler):
                 timeline["disconnect"] = time.monotonic_ns()
                 if pending_shutdown:
                     shutdown_log("peer-disconnect", timeline["disconnect"])
+                if pair_close:
+                    print("KPAIROBS eof", timeline["disconnect"], file=sys.stderr, flush=True)
                 disconnected.set()
             return
         self.send_response(200)
@@ -291,6 +298,25 @@ def observe_retirement(report, retirement):
         raise ValueError(("unexpected retirement report", report))
 
 
+def pair_report(prefix):
+    line = read()
+    require(line.startswith(prefix + " "), ("missing paired report", prefix, line))
+    return json.loads(line[len(prefix) + 1:])
+
+
+def pair_sample(stage, client, client_fd, primary, peer, peer_fd):
+    target, parent = shutdown_target(client, p.pid, client_fd)
+    require(not select.select([peer_fd], [], [], 0)[0], "original sibling exited")
+    renderers = renderers_except()
+    require(set(renderers) in ({primary, peer}, {peer}) and
+            (stage != "ready" or len(renderers) == 2), "unexpected renderer population")
+    helper = parent_of(peer)
+    require(Path(f"/proc/{helper}/comm").read_text().strip() == "bwrap", "wrong sibling helper")
+    sample = [target, parent, primary, primary_helper, peer, helper]
+    print("KPAIROBS", stage, json.dumps(sample), file=sys.stderr, flush=True)
+    return sample
+
+
 def renderers_except(exclude=None):
     renderers = []
     for path in Path("/proc").glob("[0-9]*/cmdline"):
@@ -369,7 +395,7 @@ def interrupt_preview(client, client_fd):
 require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
-server_type = RequestServer if request else http.server.ThreadingHTTPServer
+server_type = RequestServer if request or pair_close else http.server.ThreadingHTTPServer
 server = server_type(("127.0.0.1", 38765), Witness)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 if case.startswith("author-"):
@@ -457,6 +483,7 @@ if Path("demo").is_file():
         actions = sequences[case]
     if request:
         request_driver = request_review.Driver(client, case, press, reads, renderer)
+    preview_sent = None
     for number, action in actions:
         ready, _, _ = select.select([client_fd, p.stdout], [], [])
         require(client_fd not in ready, "demo exited before capture")
@@ -475,10 +502,14 @@ if Path("demo").is_file():
         print("PNG", base64.b64encode(image).decode("ascii"))
         if action == "retry" and not replacement and not recovery:
             print("KSESSION refusal captured", file=sys.stderr, flush=True)
-        if action == "retire" and case.startswith("author-") and not request:
+        if action == "retire" and case.startswith("author-") and not (request or pair_close):
             if recovery:
                 require(pending.wait(3), "fresh preview peer never opened")
             timeline["close"] = time.monotonic_ns()
+        if action == "retire" and (case == "author-first" or pair_close):
+            captured = time.monotonic_ns() if pair_close else timeline["close"]
+            require(preview_sent is not None, "missing first Preview input")
+            print("KCAPTURE first", preview_sent, captured, file=sys.stderr, flush=True)
         if paired and action == "hold":
             pid = renderer()
             fd = os.pidfd_open(pid)
@@ -570,6 +601,25 @@ if Path("demo").is_file():
                 request_driver.drive(int(number))
                 if action == "retire":
                     timeline["close"] = time.monotonic_ns()
+            if pair_close and action == "retire":
+                require(pending.wait(3) and not disconnected.is_set(), "primary peer was not held")
+                pid = renderer()
+                fd = os.pidfd_open(pid)
+                primary_helper = parent_of(pid)
+                require(Path(f"/proc/{primary_helper}/comm").read_text().strip() == "bwrap",
+                        "wrong primary helper")
+                write("hold")
+                pair_ready = pair_report("sibling ready")
+                pair_access = reads()
+                require(pair_access == [(i, mask, 0, 0) for i in (1, 2) for mask in (access, closed)],
+                        ("wrong sibling recording reads", pair_access))
+                print("KPAIROBS files", [(i, mask) for i, mask, _, _ in pair_access], file=sys.stderr, flush=True)
+                peer = renderer(exclude=pid)
+                peer_fd = os.pidfd_open(peer)
+                require(not select.select([fd, peer_fd], [], [], 0)[0] and not disconnected.is_set(),
+                        "renderer or pending peer lost before Close")
+                pair_before = pair_sample("ready", client, client_fd, pid, peer, peer_fd)
+                timeline["close"] = time.monotonic_ns()
             if action == "shutdown":
                 verify(client)
                 continue
@@ -581,6 +631,8 @@ if Path("demo").is_file():
                 print("KREQSTART", time.monotonic_ns(), file=sys.stderr, flush=True)
             sent = press({"replace": "preview", "retry": "reload", "retire": "quit",
                           "history": "f12"}.get(action, action))
+            if (case == "author-first" or pair_close) and action == "preview":
+                preview_sent = sent
             if request and action in ("open", "preview", "reload"):
                 request_edges.append(sent)
             if storage and number.isdigit():
@@ -589,7 +641,7 @@ if Path("demo").is_file():
                 timeline["shortcut"] = sent
         else:
             write(action)
-    if not (pending_shutdown or request):
+    if not (pending_shutdown or request or pair_close):
         os.close(client_fd)
 if case == "bind-overdue":
     require(armed.wait(10), "peers not armed")
@@ -618,6 +670,28 @@ if before_preview:
     require(not renderers_except() and not hits, "unexpected preview")
     observation = []
     pid = None
+elif pair_close:
+    retirement = {}
+    for _ in range(2):
+        observe_retirement(read(), retirement)
+    require(set(retirement) == {"title", "release"} and read() == "primary detached",
+            "missing primary retirement")
+    observation = retirement["title"]
+    timeline["detached"] = time.monotonic_ns()
+    require(disconnected.wait(2), "primary peer survived detachment")
+    pair_after = pair_sample("survived", client, client_fd, pid, peer, peer_fd)
+    require(pair_before == pair_after, "sibling changed at primary Close")
+    verify(client)
+    timeline["progress"] = time.monotonic_ns()
+    print("KPAIROBS progress", timeline["progress"], file=sys.stderr, flush=True)
+    write("progress-sibling")
+    pair_progress = pair_report("sibling progress")
+    reports = [read(), read()]
+    require(reports.count("sibling released") == 1, "missing sibling frame release")
+    reports.remove("sibling released")
+    require(reports[0].startswith("sibling retired "), "missing sibling retirement")
+    pair_retired = json.loads(reports[0][len("sibling retired "):])
+    stat = Path(f"/proc/{pid}/status")
 else:
     require(pending.wait(18), ("pending request absent", hits))
     verify(client)
@@ -657,12 +731,13 @@ if bound:
     # parent before signaling. A random abnormal helper exit is not proof.
     require(parent_of(client) == p.pid, "client owner mismatch")
     if not before_preview:
-        parent = parent_of(pid)
+        parent = primary_helper if pair_close else parent_of(pid)
         ownership["parent"] = parent
-        ownership["helper"] = Path(f"/proc/{parent}/comm").read_text().strip()
+        ownership["helper"] = "bwrap" if pair_close else Path(f"/proc/{parent}/comm").read_text().strip()
         if paired:
-            helper = parent_of(peer)
-            require(Path(f"/proc/{helper}/comm").read_text().strip() == "bwrap", "unexpected sibling parent")
+            helper = pair_after[-1] if pair_close else parent_of(peer)
+            if not pair_close:
+                require(Path(f"/proc/{helper}/comm").read_text().strip() == "bwrap", "unexpected sibling parent")
             ownership.update(sibling=peer, sibling_parent=helper)
 if workspace and not pending_shutdown:
     # The GTK reply and, for a live preview, both removal reports preceded this sample.
@@ -722,7 +797,7 @@ exit_code = p.wait(6 if bound else 5)
 remaining = p.stdout.read().splitlines()
 if bound:
     ownership["exited"] = time.monotonic_ns()
-    if pending_shutdown or request:
+    if pending_shutdown or request or pair_close:
         require(select.select([client_fd], [], [], 0)[0] and not Path(f"/proc/{client}").exists(),
                 "GTK client survived owner")
         os.close(client_fd)
@@ -736,6 +811,8 @@ if bound:
                 require(time.monotonic() < limit, "author window survived owner")
                 time.sleep(.02)
             request_exit = [client, pid, time.monotonic_ns()]
+        if pair_close:
+            require(not renderers_except(), "renderer survived owner")
     require(remaining and remaining[-1].startswith("reaped "), ("no owner report", remaining))
     ownership["reaped"] = json.loads(remaining.pop()[7:])
     if pending_shutdown:
@@ -760,9 +837,19 @@ while True:
         time.sleep(0.03)
 if not before_preview:
     require(not stat.exists() and disconnected.wait(1), ("teardown", pid, hits))
+if pair_close:
+    require(select.select([fd], [], [], 0)[0], "primary renderer survived")
+    os.close(fd)
 if paired:
     require(select.select([peer_fd], [], [], 0)[0] and not Path(f"/proc/{peer}").exists(),
             "sibling survived")
+if pair_close:
+    os.close(peer_fd)
+    limit = time.monotonic() + 1
+    while windows():
+        require(time.monotonic() < limit, "author window survived owner")
+        time.sleep(.02)
+    print("KPAIROBS gone", json.dumps([client, pid, peer]), file=sys.stderr, flush=True)
 if workspace:
     require(not reads(), "workspace read on close")
     os.close(watch)
@@ -803,6 +890,9 @@ print(
             "timeline": timeline,
             **({"shutdown_targets": targets} if pending_shutdown else {}),
             **({"recovery": interrupted, "window_ids": window_ids} if recovery else {}),
+            **({"pair_close": {"ready": pair_ready, "progress": pair_progress,
+                                "retired": pair_retired, "accepts": request_accepts}}
+               if pair_close else {}),
             "case": case,
             "run": os.environ["RUN"],
             "input": hashlib.sha256(Path("input.html").read_bytes()).hexdigest(),
