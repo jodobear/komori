@@ -152,8 +152,15 @@ impl Flow {
                 demo.status.set_label("Ready to preview");
             } else {
                 demo.name.set_label("Open refused");
-                demo.identity.set_label(description);
-                demo.status.set_label("No code ran");
+                if controls.pin.is_some() {
+                    demo.identity
+                        .set_label(&workspace::Failure::Unprepared.to_string());
+                } else {
+                    demo.identity.set_label(description);
+                }
+                demo.publisher
+                    .set_label("No bound document    ·    No grant");
+                demo.status.set_label("Preview blank");
             }
         }
         controls
