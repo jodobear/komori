@@ -105,6 +105,18 @@ impl Inspection {
         }
     }
 
+    fn cancel(&mut self) -> Option<ChoiceFocus> {
+        if self.state.cancel_recording_choice() {
+            Some(ChoiceFocus::Recording)
+        } else if self.state.can_edit_address() && self.pair.is_none() {
+            self.clear_address();
+            Some(ChoiceFocus::Address)
+        } else {
+            self.state.cancel();
+            None
+        }
+    }
+
     fn clear_build(&mut self) {
         if self.pair.take().is_some() {
             self.state.note("Previous inspection cleared");
@@ -480,6 +492,13 @@ enum Action {
     DecideDuplicate(gio::Cancellable, DuplicateChoice),
 }
 
+impl Action {
+    fn interrupts_choice(&self, state: &State) -> bool {
+        matches!(self, Self::Cancel)
+            || (matches!(self, Self::AddressEdited) && state.can_edit_address())
+    }
+}
+
 const WINDOW_ACTIONS: &[(&str, Action, &[&str])] = &[
     ("focus-address", Action::FocusAddress, &["<Primary>l"]),
     (
@@ -807,6 +826,8 @@ impl Component for Window {
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
         let app = relm4::main_application();
+        // A transient decision belongs to its inspector, not every open window.
+        gtk::WindowGroup::new().add_window(&root);
         for (name, message, _) in WINDOW_ACTIONS {
             let action = gio::SimpleAction::new(name, None);
             let sender = sender.input_sender().clone();
@@ -826,14 +847,27 @@ impl Component for Window {
             phase: Phase::Empty(ADDRESS_PROMPT),
             ..State::default()
         };
-        if let Some(pair) = &pair {
-            load(pair.clone(), state.read_pair(), &sender);
-        }
+        // Another inspector may finish first while the startup pair is being read.
+        let transaction = pair.as_ref().map(|pair| {
+            let previous = Inspection {
+                pair: None,
+                state: state.clone(),
+            };
+            let ticket = state.read_pair();
+            load(pair.clone(), ticket.clone(), &sender);
+            Transaction {
+                ticket,
+                previous,
+                view: SavedView::default(),
+                repeat: false,
+                prompt: None,
+            }
+        });
         let model = Self {
             owner,
             id,
             inspection: Inspection { pair, state },
-            transaction: None,
+            transaction,
             _hold: app.hold(),
         };
         model.inspection.sync_actions(&root);
@@ -927,32 +961,23 @@ impl Component for Window {
             }
             return;
         }
-        if self
-            .transaction
-            .as_ref()
-            .is_some_and(|transaction| transaction.prompt.is_some())
+        // Relm4 can deliver a worker result ahead of a queued inspector
+        // cancellation or address edit. Drain that result after cancelling its
+        // ticket. The prompt itself sends DecideDuplicate, handled above.
+        let held = if let Some(transaction) = self.transaction.as_mut()
+            && transaction.prompt.is_some()
         {
             match message {
-                Action::CloseWindow => owner.close(self.id),
-                Action::AddressEdited if self.inspection.state.can_edit_address() => {
-                    // A recording reply can reach Relm4 before an edit queued
-                    // by GTK. Retire that read and consume its held reply.
-                    let transaction = self
-                        .transaction
-                        .take()
-                        .expect("active duplicate transaction");
-                    let (candidate, prompt) = transaction.prompt.expect("active duplicate prompt");
-                    drop(prompt);
-                    self.inspection.edit_address(&entry.text());
-                    candidate.commit(&mut self.inspection.state, transaction.ticket);
-                    owner.select(self.id, self.inspection.state.selected_event());
-                    self.inspection.sync_actions(root);
-                    self.update_view(widgets, sender);
-                }
-                _ => {}
+                Action::CloseWindow => return owner.close(self.id),
+                _ if message.interrupts_choice(&self.inspection.state) => {}
+                _ => return,
             }
-            return;
-        }
+            let (candidate, prompt) = transaction.prompt.take().expect("active duplicate prompt");
+            drop(prompt);
+            Some((candidate, transaction.ticket.clone()))
+        } else {
+            None
+        };
         let inspection = &mut self.inspection;
         let snapshot = |ticket: &gio::Cancellable, previous, repeat| Transaction {
             ticket: ticket.clone(),
@@ -1072,19 +1097,17 @@ impl Component for Window {
             }
             Action::Cancel => {
                 self.transaction = None;
-                if inspection.state.cancel_recording_choice() {
-                    choice_focus = Some(ChoiceFocus::Recording);
-                } else if inspection.state.can_edit_address() && inspection.pair.is_none() {
-                    inspection.clear_address();
+                choice_focus = inspection.cancel();
+                if choice_focus == Some(ChoiceFocus::Address) {
                     entry.set_text("");
-                    entry.grab_focus();
-                } else {
-                    inspection.state.cancel();
                 }
             }
             Action::NewWindow => return owner.open(&relm4::main_application(), Start::Blank),
             Action::CloseWindow => return owner.close(self.id),
             Action::DecideDuplicate(..) => unreachable!("duplicate decision already handled"),
+        }
+        if let Some((candidate, ticket)) = held {
+            candidate.commit(&mut inspection.state, ticket);
         }
         owner.select(self.id, inspection.state.selected_event());
         inspection.sync_actions(root);
@@ -1149,6 +1172,55 @@ mod fixture;
 mod tests {
     use super::*;
     use crate::pointers::{EVENT_ID, PUBLISHER, encode, exact, named, tlv};
+
+    #[test]
+    fn inspector_cancel_drains_a_held_duplicate_reply_without_applying_it() {
+        let record = fixture::Recording::new("duplicate-held-cancel");
+        let mut inspection = Inspection {
+            pair: None,
+            state: State {
+                recording: Recording::new(Some(record.0.clone())),
+                ..State::default()
+            },
+        };
+        let draft = encode("nevent", &exact(EVENT_ID));
+        inspection.edit_address(&draft);
+        let read = inspection
+            .state
+            .recording
+            .begin(&draft, Request::Resolve)
+            .unwrap();
+        let held = Candidate::Recording(Box::new(crate::replay::resolve(
+            &read.input,
+            &read.directory,
+            || false,
+        )));
+        assert!(held.event().is_some());
+        assert!(Action::Cancel.interrupts_choice(&inspection.state));
+        assert!(Action::AddressEdited.interrupts_choice(&inspection.state));
+        assert!(!Action::Open.interrupts_choice(&inspection.state));
+        assert_eq!(inspection.cancel(), Some(ChoiceFocus::Address));
+        assert!(read.cancel.is_cancelled());
+        held.commit(&mut inspection.state, read.cancel);
+        assert_eq!(inspection.state.title(), ADDRESS_PROMPT);
+        assert!(inspection.state.current.is_none());
+        assert!(inspection.state.history.is_empty());
+        assert!(inspection.state.can_open());
+
+        let request = inspection.choose().unwrap();
+        let pair = Pair::new(record.0.join("events/valid"), record.0.join(fixture::HASH));
+        let (pair, ticket) = inspection.selected(&request, Ok(pair)).unwrap();
+        let held = Candidate::Pair(pair.inspect());
+        assert!(held.event().is_some());
+        assert!(Action::Cancel.interrupts_choice(&inspection.state));
+        assert!(!Action::AddressEdited.interrupts_choice(&inspection.state));
+        assert_eq!(inspection.cancel(), None);
+        assert!(ticket.is_cancelled());
+        held.commit(&mut inspection.state, ticket);
+        assert_eq!(inspection.state.title(), "Inspection cancelled");
+        assert!(inspection.state.current.is_none());
+        assert!(inspection.state.can_open());
+    }
 
     #[test]
     fn duplicate_identity_is_the_full_verified_event_across_sources() {

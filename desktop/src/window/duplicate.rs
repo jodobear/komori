@@ -74,6 +74,7 @@ impl Candidate {
     }
 }
 
+#[derive(Default)]
 pub(super) struct View {
     focus: Option<glib::WeakRef<gtk::Widget>>,
     position: i32,
@@ -98,6 +99,8 @@ impl View {
     pub fn restore(self, entry: &gtk::Entry, report: &gtk::ScrolledWindow) {
         if let Some(target) = self.focus.and_then(|focus| focus.upgrade()) {
             super::keyboard::restore_focus(&target);
+        } else {
+            entry.grab_focus();
         }
         entry.select_region(self.selection_bound, self.position);
         report.vadjustment().set_value(self.scroll);

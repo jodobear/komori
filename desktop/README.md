@@ -29,8 +29,10 @@ other copy alone. The dialog starts on Cancel.
 Komori compares the full verified event ID. Matching names, addresses or
 HTML alone never trigger this choice. A recording can identify a signed
 event even when its artifact fails verification. Keeping that copy also
-keeps the refusal. A failed file pair has no verified selection. Checking
-the same event again in its own window skips the prompt.
+keeps the refusal. A failed file pair has no verified selection.
+Reload, Resolve, Pin and Refresh skip the prompt when the event stays
+the same in that window. Open starts a new selection, even for the same
+files.
 
 Ctrl+W and the window close button close only that window. Closing the
 active window asks the desktop to focus the next numbered window or,
