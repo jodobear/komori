@@ -13,6 +13,11 @@ window.komori-inspector:not(:backdrop) .host-controls {
   box-shadow: inset 0 1px #64eadc;
 }
 
+window.komori-inspector .session-bar-static {
+  background-color: #101622;
+  box-shadow: inset 0 -1px #526078;
+}
+
 window.komori-inspector button,
 window.komori-inspector entry {
   background-image: none;

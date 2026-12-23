@@ -1,5 +1,8 @@
 //! Live inspector controls in one window's Sessions popover.
-use super::session::{InstanceId, Session, Start};
+use super::{
+    bar::{Bar, Mode},
+    session::{InstanceId, Session, Start},
+};
 use gtk::{glib, prelude::*};
 use std::{
     cell::RefCell,
@@ -17,12 +20,28 @@ pub(super) fn attach(
     menu: &gtk::MenuButton,
     owner: &Weak<Session>,
     id: InstanceId,
+    bar: Bar,
 ) -> Controls {
     let popover = gtk::Popover::builder()
         .accessible_role(gtk::AccessibleRole::Group)
         .build();
     popover.update_property(&[gtk::accessible::Property::Label("Sessions")]);
     let list = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let settings = gtk::Expander::new(Some("Session bar"));
+    let choices = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let modes = [
+        (Mode::Static, gtk::CheckButton::with_label("Static")),
+        (Mode::Floating, gtk::CheckButton::with_label("Floating")),
+        (Mode::Collapsed, gtk::CheckButton::with_label("Collapsed")),
+    ];
+    let (_, first_mode) = &modes[0];
+    for (_, button) in &modes[1..] {
+        button.set_group(Some(first_mode));
+    }
+    for (_, button) in &modes {
+        choices.append(button);
+    }
+    settings.set_child(Some(&choices));
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .max_content_height(240)
@@ -39,6 +58,7 @@ pub(super) fn attach(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.append(&first);
     content.append(&scroll);
+    content.append(&settings);
     popover.set_child(Some(&content));
     menu.set_popover(Some(&popover));
 
@@ -50,8 +70,22 @@ pub(super) fn attach(
         list,
         first: first.clone(),
         rows: RefCell::new(BTreeMap::new()),
+        bar,
+        modes,
     });
     drawer.bind(&first, Action::New);
+    for (mode, button) in &drawer.modes {
+        let mode = *mode;
+        let owner = owner.clone();
+        button.connect_toggled(move |button| {
+            if button.is_active()
+                && button.is_mapped()
+                && let Some(owner) = owner.upgrade().filter(|owner| owner.is_live(id))
+            {
+                owner.set_bar_mode(mode);
+            }
+        });
+    }
     if let Some(owner) = owner.upgrade() {
         owner.attach_drawer(id, &drawer);
     }
@@ -72,10 +106,24 @@ pub(super) struct Drawer {
     list: gtk::Box,
     first: gtk::Button,
     rows: RefCell<BTreeMap<InstanceId, Row>>,
+    bar: Bar,
+    modes: [(Mode, gtk::CheckButton); 3],
 }
 
 impl Drawer {
+    pub(super) fn set_bar_mode(&self, mode: Mode) {
+        self.bar.set_mode(mode);
+        if let Some((_, button)) = self.modes.iter().find(|(choice, _)| *choice == mode) {
+            button.set_active(true);
+        }
+    }
+
     pub(super) fn refresh(self: &Rc<Self>, windows: &BTreeMap<InstanceId, bool>) {
+        self.bar.set_focused(
+            windows
+                .iter()
+                .find_map(|(&id, &active)| active.then_some(id)),
+        );
         let Some(root) = self.root.upgrade() else {
             return;
         };

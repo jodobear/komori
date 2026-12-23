@@ -1,5 +1,5 @@
 //! Owns the GTK application and the live inspector controllers.
-use super::{Init, WINDOW_ACTIONS, Window, drawer::Drawer, shell};
+use super::{Init, WINDOW_ACTIONS, Window, bar::Mode, drawer::Drawer, shell};
 use crate::inspect::Pair;
 use gtk::{gio, glib, prelude::*};
 use nostr::event::EventId;
@@ -100,6 +100,7 @@ pub(super) struct Session {
     live: RefCell<BTreeMap<InstanceId, Controller<Window>>>,
     active_close: Cell<Option<InstanceId>>,
     drawers: RefCell<BTreeMap<InstanceId, Weak<Drawer>>>,
+    bar_mode: Cell<Mode>,
     selected: RefCell<BTreeMap<InstanceId, EventId>>,
 }
 
@@ -110,6 +111,15 @@ impl Session {
 
     pub(super) fn attach_drawer(&self, id: InstanceId, drawer: &Rc<Drawer>) {
         self.drawers.borrow_mut().insert(id, Rc::downgrade(drawer));
+        drawer.set_bar_mode(self.bar_mode.get());
+    }
+
+    pub(super) fn set_bar_mode(&self, mode: Mode) {
+        if self.bar_mode.replace(mode) != mode {
+            for drawer in self.drawers() {
+                drawer.set_bar_mode(mode);
+            }
+        }
     }
 
     pub(super) fn drawer_windows(&self) -> BTreeMap<InstanceId, bool> {
@@ -123,15 +133,17 @@ impl Session {
             .collect()
     }
 
-    fn refresh_drawers(&self) {
-        let drawers: Vec<_> = self
-            .drawers
+    fn drawers(&self) -> Vec<Rc<Drawer>> {
+        self.drawers
             .borrow()
             .values()
             .filter_map(Weak::upgrade)
-            .collect();
+            .collect()
+    }
+
+    fn refresh_drawers(&self) {
         let windows = self.drawer_windows();
-        for drawer in drawers {
+        for drawer in self.drawers() {
             drawer.refresh(&windows);
         }
     }

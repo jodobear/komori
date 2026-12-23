@@ -1,4 +1,5 @@
 //! GTK owns controls and text only. No renderer or message bridge.
+mod bar;
 mod drawer;
 mod duplicate;
 mod keyboard;
@@ -561,30 +562,43 @@ impl Component for Window {
                         set_margin_all: 12,
                         set_spacing: 8,
 
-                        #[name(sessions_button)]
-                        gtk::MenuButton {
-                            set_halign: gtk::Align::End,
-                            set_label: "Sessions",
-                            set_tooltip_text: Some("Sessions (Ctrl+Shift+S)"),
-                            update_property: &[
-                                gtk::accessible::Property::Label("Sessions"),
-                                gtk::accessible::Property::KeyShortcuts("Control+Shift+s"),
-                            ],
-                            #[watch]
-                            set_sensitive: !model.inspection.state.choosing_recording() && !matches!(model.inspection.state.phase, Phase::Choosing(_)),
+                        #[name(session_bar)]
+                        gtk::Box {
+                            set_spacing: 8,
+
+                            #[name(new_window_button)]
+                            gtk::Button {
+                                set_label: "New window",
+                                set_action_name: Some("win.new-window"),
+                                set_tooltip_text: Some("New window (Ctrl+N)"),
+                                update_property: &[gtk::accessible::Property::KeyShortcuts("Control+n")],
+                            },
+
+                            #[name(focused_window_name)]
+                            gtk::Inscription {
+                                set_hexpand: true,
+                                set_min_chars: 0,
+                                set_text_overflow: gtk::InscriptionOverflow::EllipsizeEnd,
+                                set_xalign: 0.5,
+                                add_css_class: "heading",
+                            },
+
+                            #[name(sessions_button)]
+                            gtk::MenuButton {
+                                set_label: "Sessions",
+                                set_tooltip_text: Some("Sessions (Ctrl+Shift+S)"),
+                                update_property: &[
+                                    gtk::accessible::Property::Label("Sessions"),
+                                    gtk::accessible::Property::KeyShortcuts("Control+Shift+s"),
+                                ],
+                                #[watch]
+                                set_sensitive: !model.inspection.state.choosing_recording() && !matches!(model.inspection.state.phase, Phase::Choosing(_)),
+                            },
                         },
 
                         gtk::Box {
                             set_spacing: 8,
-                            gtk::Button {
-                                set_icon_name: "window-new-symbolic",
-                                set_action_name: Some("win.new-window"),
-                                set_tooltip_text: Some("New window (Ctrl+N)"),
-                                update_property: &[
-                                    gtk::accessible::Property::Label("New window"),
-                                    gtk::accessible::Property::KeyShortcuts("Control+n"),
-                                ],
-                            },
+
                             #[name(recording_button)]
                             gtk::Button {
                                 set_label: "Recording…",
@@ -890,7 +904,13 @@ impl Component for Window {
         model.inspection.sync_actions(&root);
 
         let widgets = view_output!();
-        let drawer = drawer::attach(&root, &widgets.sessions_button, &model.owner, id);
+        let bar = bar::Bar::new(
+            &widgets.session_bar,
+            &widgets.new_window_button,
+            &widgets.focused_window_name,
+            &widgets.sessions_button,
+        );
+        let drawer = drawer::attach(&root, &widgets.sessions_button, &model.owner, id, bar);
         keyboard::attach(
             &root,
             &widgets.keys_button,
