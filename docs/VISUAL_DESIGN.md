@@ -12,6 +12,30 @@ Try the layout icon, activity trace, bell and rightmost drawer. Customize change
 height, widgets, gaps and title bars. The controls below the scene belong to
 the study only.
 
+## Keyboard navigation
+
+Press **F6** in the study, or click **Keys** if the browser reserves F6.
+A strip names the selected window. Try Right, Down, Enter on the initial wide
+layout to reach Wave. Press F6 again, then O, type Orbit and press Enter.
+
+| While the strip is visible | Action |
+|---|---|
+| Arrows or H J K L | Select left, down, up or right. Stop at the edge. |
+| Shift + Arrow | Swap with a neighboring tile. Selection follows the napplet. |
+| Ctrl + Arrow | Move the vertical or horizontal split on wide tiled layouts. |
+| 1, 2, 3 | Select a workspace. |
+| T, V, F | Tile, float or toggle Focus. |
+| O, W | Search napplets or list running windows. |
+| S, P | Open the session drawer or requests. Review remains a separate step. |
+| ? | Show or hide the key guide. |
+| Tab | Move into the panel. Continue with Tab or Shift+Tab. |
+| Enter or F6 | Switch to the selection. |
+| Escape | Return to the starting selection. Keep any swaps or resizes. |
+
+In search, use Up and Down to browse matches. Enter in the field opens the
+first match. Escape closes search. The strip has no timeout. Its single-key
+commands stop when focus leaves it. No desktop shortcuts change.
+
 ## What the videos changed
 
 These examples informed the layout. Shortcuts, reveal behavior and timing are

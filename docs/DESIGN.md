@@ -44,6 +44,29 @@ focus and close it. Offer compact and full title bars. Keep essential commands
 reachable by keyboard and pointer with the panel collapsed and optional
 widgets hidden. Never require hover to discover the only way back.
 
+## Navigate by keyboard
+
+Every frequent task should work without reaching for the pointer. Give
+window navigation a deliberate entry key and a visible exit. While writing
+in a napplet, letters, arrows and editing shortcuts belong to that napplet.
+Keep existing desktop and [inspector shortcuts](../desktop/README.md) intact.
+
+- **Follow the layout.** Move to the nearest window in the chosen direction.
+  Stop at the edge. Keep the selected napplet when swapping tiles. Resize in
+  small repeatable steps. Use the window list when targets overlap.
+- **Make shortcuts discoverable.** Show the active selection and available
+  commands while navigating. Include a searchable launcher and a keyboard
+  guide reachable from the screen. Let people rebind conflicts. Support arrow
+  keys regardless of keyboard layout.
+- **Keep a return path.** Tab and Shift+Tab follow the visual order. Escape
+  dismisses the innermost temporary view and returns focus to its opener.
+  When the opener disappears, choose a visible neighbor or Open.
+- **Separate navigation from decisions.** Finding a request never approves
+  it. Never bind a general window shortcut to Allow or Quit.
+
+See [keyboard navigation in the study](VISUAL_DESIGN.md#keyboard-navigation)
+for example bindings. The behavior matters more than a particular key.
+
 ## Keep identity and decisions clear
 
 Distinguish two windows of the same napplet in the running list. When opening

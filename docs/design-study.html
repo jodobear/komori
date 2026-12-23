@@ -172,7 +172,16 @@ small,.muted{font-size:11px;color:var(--muted)}
 #empty button{background:#080b13db;padding:8px 14px;color:var(--bright)}
 #controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:10px 0 0;font-size:12px}
 #controls>div{display:flex;gap:2px;align-items:center}
-#controls button{padding:6px 9px}
+#controls button{padding:6px 7px}
+#keys{position:absolute;z-index:12;bottom:13px;left:50%;translate:-50% 0;width:max-content;max-width:94%;background:#0d1220;color:#dbe5ef;border-radius:8px;box-shadow:0 8px 24px #0008;font-size:12px;padding:10px 14px}
+#keys:focus{outline:1px solid var(--ice)}
+#keys .row{flex-wrap:wrap;gap:6px 12px}
+#keyStatus{color:var(--ice);min-width:40px}
+#keyGuide{margin-top:9px;border-top:1px solid var(--line);padding-top:6px}
+#keyGuide div{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+kbd{color:var(--ice,currentColor);font:inherit;font-weight:600}
+#keyToggle kbd{font-size:10px;border:1px solid #80808066;border-radius:3px;padding:0 3px}
+@media(max-width:710px){#controls{justify-content:center}}
 #controls button[aria-pressed=true]{background:var(--secondary,#8793a51f);box-shadow:inset 0 0 0 1px var(--border,#80808044)}
 #controls svg{width:14px;height:14px}
 @keyframes drop{from{transform:translateY(-5px)}}
@@ -245,13 +254,26 @@ small,.muted{font-size:11px;color:var(--muted)}
   <div class="split" id="splitX" tabindex="0" role="separator" aria-label="Main split" aria-orientation="vertical"></div>
   <div class="split y" id="splitY" tabindex="0" role="separator" aria-label="Stack split"></div>
  </div>
+ <div id="keys" tabindex="-1" role="group" aria-label="Window keys" aria-describedby="keyGuide" hidden>
+  <div class="row"><b id="keyStatus" aria-live="polite"></b><span>← ↑ ↓ → Select</span><span>Enter Switch</span><span>? Keys</span></div>
+  <div id="keyGuide" hidden>
+   <div>Select neighbor <kbd>Arrows or H J K L</kbd></div>
+   <div>Swap tiles <kbd>Shift + Arrow</kbd></div>
+   <div>Move split <kbd>Ctrl + Arrow</kbd></div>
+   <div>Workspace <kbd>1 2 3</kbd></div>
+   <div>Tile · Float · Focus <kbd>T V F</kbd></div>
+   <div>Open · Windows <kbd>O W</kbd></div>
+   <div>Session · Requests <kbd>S P</kbd></div>
+   <div>Panel · Exit keys <kbd>Tab Esc</kbd></div>
+  </div>
+ </div>
  <aside id="popup" class="pop" hidden></aside>
  <section id="sheet" class="pop" hidden aria-label="Sample approval"></section>
 </main>
 <nav id="controls" aria-label="Mockup controls">
  <div><button data-bar="floating" data-icon="islands">Floating</button><button data-bar="static" data-icon="fixed">Static</button><button data-bar="collapse" data-icon="up">Collapse</button></div>
  <div><button data-mode="tile" data-icon="tile">Tile</button><button data-mode="float" data-icon="float">Float</button><button data-mode="focus" data-icon="focus">Focus</button></div>
- <div><button data-open="panel" data-icon="tune">Customize</button><button id="reset" data-icon="reset" title="Reset study"></button></div>
+ <div><button id="keyToggle" aria-keyshortcuts="F6" title="Window shortcuts">Keys <kbd>F6</kbd></button><button data-open="panel" data-icon="tune">Customize</button><button id="reset" data-icon="reset" title="Reset study"></button></div>
 </nav>
 <script>
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
@@ -641,7 +663,7 @@ function openView(type,from){
  const requests=action('requests','Requests','bell',pending?'1 pending':'None');
  const v=visible();
  const list={
-  launch:()=>head('Open napplet')+'<input id="filter" type="search" placeholder="Find a napplet" aria-label="Find a napplet">'+wins.map(w=>action('show-'+w.id,names[w.id],w.id,owner[w.id]===-1?'Open':'Show · '+groups[owner[w.id]])).join(''),
+  launch:()=>head('Open napplet')+'<input id="filter" type="search" placeholder="Find a napplet" aria-label="Find a napplet">'+wins.map(w=>action('show-'+w.id,names[w.id],w.id,owner[w.id]===-1?'Open':'Show · '+groups[owner[w.id]])).join('')+'<p id="noMatch" role="status" hidden>No matching napplets</p>',
   layout:()=>head('Arrange windows')+Object.entries(layouts).map(([k,label])=>action('mode-'+k,label,k,desk.dataset.layout===k?'Selected':'')).join('')+(v.length>1?action('swap','Swap with next','swap'):'')+panel,
   windows:()=>head('Running napplets')+running()+'<hr>'+launch,
   session:()=>head('Session')+`<div class="quick">${Object.entries(layouts).map(([key,name])=>`<button data-do="mode-${key}" aria-pressed="${desk.dataset.layout===key}">${icon(key)}${name}</button>`).join('')}</div>`+
@@ -728,13 +750,16 @@ document.addEventListener('click',e=>{
  else if(cmd==='review')review();
  else if(cmd==='swap'){
   const v=visible(),a=$('#'+selected),next=v[(v.indexOf(a)+1)%v.length];
-  const anchor=document.createComment('swap');a.replaceWith(anchor);next.replaceWith(a);anchor.replaceWith(next);
+  swap(a,next);
   mode('tile');
  }else openView(cmd,opener);
 });
 document.addEventListener('input',e=>{
  const el=e.target;
- if(el.id==='filter')for(const b of all('#popup .line'))b.hidden=!b.textContent.toLowerCase().includes(el.value.toLowerCase());
+ if(el.id==='filter'){
+  for(const b of all('#popup .line'))b.hidden=!b.textContent.toLowerCase().includes(el.value.trim().toLowerCase());
+  $('#noMatch').hidden=!!$('#popup .line:not([hidden])');
+ }
  if(el.id==='draft')tabDraft=el.value;
  if(el.id==='gain'){volume=+el.value;$('#level').textContent=volume+'%'}
  if(el.id==='height'){barHeight=heights[desk.dataset.bar]=+el.value;$('#heightText').textContent=barHeight+' px';sync()}
@@ -743,21 +768,126 @@ document.addEventListener('input',e=>{
  if(el.id==='barType')changeBar(el.value);
  if(el.dataset.widget){enabled[el.dataset.widget]=el.checked;sync()}
 });
+// Window commands only apply while the visible shortcut strip has focus.
+const keys=$('#keys');
+let returnTo=null,initialSpace,initialWindow;
+function focusWindow(){
+ (selected?$('#'+selected):$('#empty button')).focus({preventScroll:true});
+}
+function keyStatus(message=''){
+ $('#keyStatus').textContent=message||names[selected]||groups[space];
+}
+function windowKeys(help=false){
+ if(view||!sheet.hidden)return;
+ returnTo=document.activeElement;initialSpace=space;initialWindow=selected;
+ if(desk.dataset.bar==='collapse')desk.classList.add('peek');
+ keys.hidden=false;$('#keyGuide').hidden=!help;keyStatus();
+ keys.focus({preventScroll:true});
+}
+keys.onblur=()=>{
+ keys.hidden=true;
+ if(desk.dataset.bar==='collapse')foldLater();
+};
+$('#keyToggle').onclick=()=>{dismiss();sheet.hidden=true;windowKeys(true)};
+function neighbor(direction){
+ const active=$('#'+selected);
+ const horizontal=direction==='left'||direction==='right';
+ const sign=direction==='left'||direction==='up'?-1:1;
+ const center=w=>[w.offsetLeft+w.offsetWidth/2,w.offsetTop+w.offsetHeight/2];
+ const [x,y]=center(active);
+ let best=Infinity,target;
+ for(const w of visible()){
+  if(w.hidden||w===active)continue;
+  const [u,v]=center(w);
+  const dx=(horizontal?u-x:v-y)*sign,dy=Math.abs(horizontal?v-y:u-x);
+  if(dx<=0||dy>dx)continue;
+  const cost=dx+dy*1.5;
+  if(cost<best){target=w;best=cost}
+ }
+ return target;
+}
+function swap(a,b){
+ const anchor=document.createComment('swap');
+ a.replaceWith(anchor);b.replaceWith(a);anchor.replaceWith(b);
+}
+function navigate(direction,shift,resize){
+ if(!selected)return keyStatus('Empty');
+ if(resize){
+  const horizontal=['left','right'].includes(direction);
+  const edge=horizontal?$('#splitX'):$('#splitY');
+  if(edge.hidden)return keyStatus('No split');
+  resizeSplit(edge,direction);
+  return keyStatus(edge.getAttribute('aria-valuenow')+'%');
+ }
+ const target=neighbor(direction);
+ if(!target)return keyStatus('Edge');
+ if(shift){
+  if(desk.dataset.layout!=='tile')return keyStatus('Tile first');
+  swap($('#'+selected),target);arrange(true);
+ }else activate(target.id);
+ keyStatus();
+}
+function resizeSplit(edge,direction){
+ const horizontal=edge.id==='splitX';
+ if(horizontal!==['left','right'].includes(direction))return;
+ const n=['left','up'].includes(direction)?-.025:.025;
+ if(horizontal)ratio=clamp(ratio+n,.4,.66);else stack=clamp(stack+n,.4,.62);
+ arrange();
+}
+keys.onkeydown=e=>{
+ if(e.altKey||e.metaKey||e.isComposing)return;
+ const key=e.key.toLowerCase();
+ const direction={arrowleft:'left',arrowright:'right',arrowdown:'down',arrowup:'up',h:'left',l:'right',j:'down',k:'up'}[key];
+ if(e.ctrlKey&&!key.startsWith('arrow'))return;
+ e.preventDefault();e.stopPropagation();
+ if(direction)return navigate(direction,e.shiftKey,e.ctrlKey);
+ if(e.repeat)return;
+ if(key==='?'){$('#keyGuide').hidden=!$('#keyGuide').hidden;return}
+ if(key==='tab'){
+  const target=e.shiftKey?$('#bar [data-open=session]'):$('.logo');
+  target.focus({preventScroll:true});return;
+ }
+ if(['1','2','3'].includes(key)){
+  space=Number(key)-1;sync(true);keyStatus();return;
+ }
+ const menu={o:'launch',w:'windows',s:'session',p:'requests'}[key];
+ const layout={t:'tile',v:'float',f:'focus'}[key];
+ if(menu){openView(menu,selected?$('#'+selected):$('#empty button'));return}
+ if(layout)mode(layout);
+ else if(!['escape','enter','f6'].includes(key))return;
+ if(key==='escape'){
+  space=initialSpace;selected=initialWindow;sync();
+ }
+ if(key==='escape'&&returnTo?.isConnected&&returnTo!==document.body&&returnTo.getClientRects().length){
+  returnTo.focus({preventScroll:true});
+ }else focusWindow();
+};
+function launcherKeys(e){
+ const rows=all('#popup .line:not([hidden])');
+ if(e.key==='Enter'&&e.target.id==='filter'){
+  e.preventDefault();rows[0]?.click();return;
+ }
+ if(!rows.length||!['ArrowDown','ArrowUp'].includes(e.key))return;
+ e.preventDefault();
+ const i=rows.indexOf(e.target);
+ const next=e.key==='ArrowDown'?i+1:(i<0?rows.length-1:i-1);
+ if(next<0||next>=rows.length)$('#filter').focus();
+ else rows[next].focus();
+}
 document.addEventListener('keydown',e=>{
+ if(e.isComposing||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey)return;
+ if(view==='launch'&&popup.contains(e.target))launcherKeys(e);
  if(e.key==='Escape'){
-  if(view)dismiss(true);
+  if(view){e.preventDefault();dismiss(true)}
   else if(!sheet.hidden){sheet.hidden=true;$('#relay').focus({preventScroll:true})}
   else if(desk.classList.contains('peek')){desk.classList.remove('peek');$('#handle').focus()}
   else if(desk.dataset.layout==='focus')mode(priorLayout);
  }
- if(e.key==='F6'){
-  e.preventDefault();if(desk.dataset.bar==='collapse')desk.classList.add('peek');
-  $('.logo').focus({preventScroll:true});
+ if(e.key==='F6'&&!e.repeat&&!view&&sheet.hidden){
+  e.preventDefault();windowKeys();
  }
  if(e.target instanceof Element&&e.target.matches('.split')&&e.key.startsWith('Arrow')){
-  e.preventDefault();const n=['ArrowLeft','ArrowUp'].includes(e.key)?-.025:.025;
-  if(e.target.id==='splitX')ratio=clamp(ratio+n,.4,.66);else stack=clamp(stack+n,.4,.62);
-  arrange();
+  e.preventDefault();resizeSplit(e.target,e.key.slice(5).toLowerCase());
  }
 });
 $('#desk').addEventListener('pointerdown',e=>{
@@ -768,7 +898,7 @@ let revealTimer;
 function foldLater(){
  clearTimeout(revealTimer);
  revealTimer=setTimeout(()=>{
-  if(!view&&!$('#bar').matches(':hover,:focus-within'))desk.classList.remove('peek');
+  if(!view&&keys.hidden&&!$('#bar').matches(':hover,:focus-within'))desk.classList.remove('peek');
  },450);
 }
 $('#handle').onpointerenter=e=>{
