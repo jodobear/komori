@@ -219,7 +219,7 @@ def launch(case, disable, saved=None, storage=False):
         files.append(HERE / "stage.js")
     if case == "bind-demo" or case in binding.AUTHOR:
         files += [HERE / "demo.rs", HERE / "demo.py", HERE / "workspace.rs", HERE / "history.rs",
-                  HERE / "replacement.rs", HERE / "replacement.py",
+                  HERE / "replacement.rs", HERE / "replacement.py", HERE / "trace.rs",
                   ROOT / "desktop/src/address.rs", ROOT / "desktop/src/pair.rs",
                   ROOT / "desktop/src/replay/recording.rs", ROOT / "desktop/src/replay/artifact.rs",
                   ROOT / "desktop/Cargo.toml",

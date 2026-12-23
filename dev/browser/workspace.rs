@@ -58,10 +58,10 @@ fn verify(
     let Recording { count, winner } = Recording::select(target, Path::new(RECORDING), &|| false)
         .map_err(|_| Failure::Recording)?;
     let Some(Winner { reason, manifest }) = winner else {
-        eprintln!("KSELECT {count} missing");
+        observe!("KSELECT {count} missing");
         return Err(Refusal::Identity.into());
     };
-    eprintln!("KSELECT {count} {reason:?}");
+    observe!("KSELECT {count} {reason:?}");
     let selected = manifest?;
     history.push(Event::Selected);
     let manifest = selected.manifest();
@@ -107,7 +107,7 @@ pub(super) struct Pin {
 impl Pin {
     pub(super) fn verify(&self, history: &mut History) -> Result<Build, Failure> {
         if replacement::active() {
-            eprintln!("KPIN exact {} {}", self.event_id, self.publisher);
+            observe!("KPIN exact {} {}", self.event_id, self.publisher);
         }
         verify(
             ManifestTarget::Exact {
