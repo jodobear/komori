@@ -45,7 +45,7 @@ GUIDE_DISMISS = {
 GUIDE_CASES = tuple(GUIDE_DISMISS)
 POPUP_CASES = (*GUIDE_CASES, 'sessions')
 COMPACT_CASES = ('compact', *POPUP_CASES)
-SESSION_BUTTONS = ['New window', f'Show {INSPECTOR_TITLE}', f'Close {INSPECTOR_TITLE}']
+SESSION_BUTTONS = ['New window', f'Show {INSPECTOR_TITLE}', f'Close {INSPECTOR_TITLE}', 'Session bar']
 COMPACT_TRAVERSAL = ('Keyboard guide', 'Resolve', 'Pin', 'Refresh', 'Open', 'Clear address', 'Quit',
                      'Show recording details')
 ENTRY_CASES = (*COMPACT_CASES, *ADDRESS_CASES, *RECORDING_CASES, *FOLDER_CASES)
@@ -1561,6 +1561,8 @@ def compact_trial(press, tree, events, guard, mode):
         for direction, step, name in [
             ('tab', 'show', SESSION_BUTTONS[1]),
             ('tab', 'close', SESSION_BUTTONS[2]),
+            ('tab', 'settings', SESSION_BUTTONS[3]),
+            ('backtab', 'close-back', SESSION_BUTTONS[2]),
             ('backtab', 'show-back', SESSION_BUTTONS[1]),
             ('backtab', 'new-back', 'New window'),
         ]:
@@ -2419,7 +2421,7 @@ def verify_sessions(lines, trace, pid, width):
     import re
 
     samples = [json.loads(line[9:]) for line in lines if line.startswith(b'SESSIONS ')]
-    steps = ['before', 'opened', 'show', 'close', 'show-back', 'new-back', 'dismissed']
+    steps = ['before', 'opened', 'show', 'close', 'settings', 'close-back', 'show-back', 'new-back', 'dismissed']
     require([sample[0] for sample in samples] == steps, 'incomplete Sessions observations')
     _, [parent], opener, address, window, viewport = samples[0]
     _, [_, child], *_ = samples[1]
@@ -2433,15 +2435,15 @@ def verify_sessions(lines, trace, pid, width):
             'Sessions changed inspector geometry')
     rects = [sample[2] for sample in samples[1:-1]]
     paths = [sample[3] for sample in samples[1:-1]]
-    require(rects == rects[::-1] and len(set(map(tuple, rects))) == 3
-            and paths == paths[::-1] and len(set(paths)) == 3 and address not in paths,
+    require(rects == rects[::-1] and len(set(map(tuple, rects))) == len(SESSION_BUTTONS)
+            and paths == paths[::-1] and len(set(paths)) == len(SESSION_BUTTONS) and address not in paths,
             'wrong Sessions focus bounds or control identity')
-    order = ['Napplet address', *SESSION_BUTTONS, *SESSION_BUTTONS[1::-1], 'Napplet address',
+    order = ['Napplet address', *SESSION_BUTTONS, *SESSION_BUTTONS[-2::-1], 'Napplet address',
              *COMPACT_TRAVERSAL, 'Napplet address']
     visible = [line[14:].decode() for line in lines if line.startswith(b'VISIBLE_FOCUS ')]
     require(visible == order, 'wrong Sessions focus order')
     keys = [line[4:].decode() for line in lines if line.startswith(b'KEY ')]
-    require(keys == ['typed fixture', 'preview', 'sessions', 'tab', 'tab', 'backtab', 'backtab',
+    require(keys == ['typed fixture', 'preview', 'sessions', *(['tab'] * 3), *(['backtab'] * 3),
                      'cancel', *(['tab'] * len(COMPACT_TRAVERSAL)), 'focus', 'typed fixture', 'quit'],
             'wrong Sessions action order')
 
@@ -2482,7 +2484,7 @@ def verify_sessions(lines, trace, pid, width):
             < returned.start() < last_key and grab[1] in chord_serials, 'wrong Sessions popup lifetime')
     delivered = [match[1:] for match in re.findall(events, trace[entered_popup.end():destroyed.start()])]
     tab = [('15', '1'), ('15', '0')]
-    navigation = tab * 2 + [('42', '1'), *tab, ('42', '0')] * 2 + [('1', '1')]
+    navigation = tab * 3 + [('42', '1'), *tab, ('42', '0')] * 3 + [('1', '1')]
     require(delivered in (navigation, [*navigation, ('1', '0')]), 'wrong Sessions popup keyboard delivery')
 
     mapping = trace[grab.end():entered_popup.start()]

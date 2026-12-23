@@ -322,6 +322,20 @@ paint, keyboard interaction and renderer cost. Never substitute a live session.
    Only that inspector should close. Open the list in the remaining
    window and press F12. The session should exit.
 
+### Session bar modes
+
+1. Open a signed pair, press Ctrl+Shift+S and expand **Session bar**.
+   Select **Floating**. Dismiss the list. The report should keep its
+   size and contents. Open a new window and check that it starts with
+   the same bar mode.
+2. Select **Collapsed** in the new window. Check that both windows show
+   a centered **Sessions** button. Use it to open the list. Check that
+   **New window**, **Show** and **Close** remain available.
+3. Press Escape. Reopen the list with Ctrl+Shift+S, restore **Static**
+   and check that both windows show the focused inspector's number.
+   Repeat with larger text. Both buttons must stay visible even if the
+   number no longer fits.
+
 ### Duplicate choice
 
 In window 1, open the signed pair from `dev/admission/valid.json` and
@@ -436,7 +450,7 @@ the popup parent, keyboard delivery, focus and unchanged selected event.
 
 | Option | Expected result |
 | --- | --- |
-| `--sessions` | Ctrl+Shift+S focuses **New window**. Tab reaches **Show Komori #1** and **Close Komori #1**. Escape restores the address. The report keeps its size. |
+| `--sessions` | Ctrl+Shift+S focuses **New window**. Tab reaches **Show Komori #1**, **Close Komori #1** and **Session bar**. Escape restores the address. The report keeps its size. |
 | `--guide` | F6 opens the guide. Tab and Shift+Tab move between buttons. Escape returns to the address. |
 | `--guide-toggle` | A second F6 closes the guide and restores address focus. |
 | `--guide-details` | Escape returns to the recording details button. |

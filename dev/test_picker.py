@@ -19,17 +19,20 @@ def session_evidence():
         ('opened', [parent, popup], new, '/new'),
         ('show', [parent, popup], show, '/show'),
         ('close', [parent, popup], close, '/close'),
+        ('settings', [parent, popup], [225, 145, 100, 30], '/settings'),
+        ('close-back', [parent, popup], close, '/close'),
         ('show-back', [parent, popup], show, '/show'),
         ('new-back', [parent, popup], new, '/new'),
         ('dismissed', [parent], addr, '/addr'),
     ]
     focus = [
-        'Napplet address', 'New window', 'Show Komori #1', 'Close Komori #1', 'Show Komori #1',
+        'Napplet address', 'New window', 'Show Komori #1', 'Close Komori #1',
+        'Session bar', 'Close Komori #1', 'Show Komori #1',
         'New window', 'Napplet address', 'Keyboard guide', 'Resolve', 'Pin', 'Refresh',
         'Open', 'Clear address', 'Quit', 'Show recording details', 'Napplet address',
     ]
     keys = [
-        'typed fixture', 'preview', 'sessions', 'tab', 'tab', 'backtab', 'backtab', 'cancel',
+        'typed fixture', 'preview', 'sessions', 'tab', 'tab', 'tab', 'backtab', 'backtab', 'backtab', 'cancel',
         *(['tab'] * 8), 'focus', 'typed fixture', 'quit',
     ]
     return (
@@ -53,31 +56,33 @@ def wayland_evidence():
         'xdg_popup#25.grab(wl_seat#17, 4)',
         'xdg_popup#25.configure(220, 60, 120, 70)',
         *keys((5, 31, 0), (6, 42, 0), (7, 29, 0)),
-        'xdg_popup#25.configure(220, 60, 120, 90)',
+        'xdg_popup#25.configure(220, 60, 120, 120)',
         'wl_surface#23.attach(wl_buffer#27, 0, 0)',
         'wl_surface#23.commit()',
         'wl_keyboard#18.leave(8, wl_surface#19)',
         'wl_keyboard#18.enter(8, wl_surface#23, array[0])',
         *keys((9, 15, 1), (10, 15, 0), (11, 15, 1), (12, 15, 0),
-              (13, 42, 1), (14, 15, 1), (15, 15, 0), (16, 42, 0),
-              (17, 42, 1), (18, 15, 1), (19, 15, 0), (20, 42, 0), (21, 1, 1)),
+              (13, 15, 1), (14, 15, 0), (15, 42, 1), (16, 15, 1), (17, 15, 0), (18, 42, 0),
+              (19, 42, 1), (20, 15, 1), (21, 15, 0), (22, 42, 0),
+              (23, 42, 1), (24, 15, 1), (25, 15, 0), (26, 42, 0), (27, 1, 1)),
         'xdg_popup#25.destroy()',
-        'wl_keyboard#18.leave(22, wl_surface#23)',
-        'wl_keyboard#18.enter(22, wl_surface#19, array[0])',
-        *keys((23, 1, 0), (24, 15, 1)),
+        'wl_keyboard#18.leave(28, wl_surface#23)',
+        'wl_keyboard#18.enter(28, wl_surface#19, array[0])',
+        *keys((29, 1, 0), (30, 15, 1)),
     ])
 
 
 class SessionsTest(unittest.TestCase):
     def test_drawer_needs_its_own_named_buttons_and_toolbar_button(self):
         toolbar = ('button', 'New window', '/toolbar')
-        buttons = [('New window', '/new'), ('Show Komori #1', '/show'), ('Close Komori #1', '/close')]
+        buttons = [('New window', '/new'), ('Show Komori #1', '/show'), ('Close Komori #1', '/close'),
+                   ('Session bar', '/settings')]
         labels = [toolbar, *(('button', name, path) for name, path in buttons)]
         self.assertEqual(check_sessions_tree(labels, [buttons], True), '/toolbar')
         self.assertEqual(check_sessions_tree([toolbar], [], False), '/toolbar')
         with self.assertRaisesRegex(RuntimeError, 'missing or duplicate toolbar'):
             check_sessions_tree(labels[1:], [buttons], True)
-        for observed in (buttons[:-1], [buttons[0], ('Show', '/show'), ('Close', '/close')]):
+        for observed in (buttons[:-1], [buttons[0], ('Show', '/show'), ('Close', '/close'), buttons[-1]]):
             with self.subTest(buttons=observed), self.assertRaisesRegex(RuntimeError, 'wrong Sessions actions'):
                 check_sessions_tree(labels, [observed], True)
         with self.assertRaisesRegex(RuntimeError, 'wrong number of accessible Sessions'):
@@ -88,9 +93,9 @@ class SessionsTest(unittest.TestCase):
         lines = session_evidence()
         verify_sessions(lines, trace, 17, 480)
         for row, old, new, error in [
-            (6, b'"/addr"', b'"/replacement"', 'restore the same address'),
-            (4, b'[0, 300, 480, 340]', b'[0, 301, 480, 339]', 'changed inspector geometry'),
-            (5, b'"/new"', b'"/toolbar"', 'focus bounds or control identity'),
+            (8, b'"/addr"', b'"/replacement"', 'restore the same address'),
+            (6, b'[0, 300, 480, 340]', b'[0, 301, 480, 339]', 'changed inspector geometry'),
+            (7, b'"/new"', b'"/toolbar"', 'focus bounds or control identity'),
         ]:
             stale = lines.copy()
             stale[row] = stale[row].replace(old, new)
@@ -100,7 +105,7 @@ class SessionsTest(unittest.TestCase):
     def test_buffer_must_follow_the_last_popup_configure(self):
         lines = session_evidence()
         trace = wayland_evidence()
-        resize = 'xdg_popup#25.configure(220, 60, 120, 90)\n'
+        resize = 'xdg_popup#25.configure(220, 60, 120, 120)\n'
         enter = 'wl_keyboard#18.leave(8, wl_surface#19)'
         stale = trace.replace(resize, '').replace(enter, resize + enter)
         with self.assertRaisesRegex(RuntimeError, 'lacked a committed buffer'):
@@ -120,14 +125,14 @@ class SessionsTest(unittest.TestCase):
         released = '\n'.join(line for line in trace.splitlines() if 'configure' not in line)
         released = released.replace(early_grab, '').replace(
             'wl_keyboard#18.key(7, 1234, 29, 0)',
-            f'wl_keyboard#18.key(7, 1234, 29, 0)\n{late_grab}\nxdg_popup#25.configure(220, 60, 120, 90)',
+            f'wl_keyboard#18.key(7, 1234, 29, 0)\n{late_grab}\nxdg_popup#25.configure(220, 60, 120, 120)',
         )
         verify_sessions(lines, released, 17, 480)
         for old, new, error in [
             ('4, 1234, 31, 1', '4, 1234, 32, 1', 'shortcut did not reach'),
             ('wl_seat#17, 4', 'wl_seat#17, 2', 'wrong Sessions popup lifetime'),
             ('8, wl_surface#23, array', '8, wl_surface#19, array', 'wrong Sessions Wayland focus route'),
-            ('21, 1234, 1, 1', '21, 1234, 28, 1', 'wrong Sessions popup keyboard delivery'),
+            ('27, 1234, 1, 1', '27, 1234, 28, 1', 'wrong Sessions popup keyboard delivery'),
         ]:
             with self.subTest(error=error), self.assertRaisesRegex(RuntimeError, error):
                 verify_sessions(lines, trace.replace(old, new), 17, 480)
