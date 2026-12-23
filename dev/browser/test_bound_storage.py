@@ -117,6 +117,33 @@ class StorageReceipt(unittest.TestCase):
                 with self.subTest(store=store, operation=operation), self.assertRaises(ValueError):
                     bound_storage.check_stores(f"{NONCE}-1-1", rows)
 
+    def test_store_clocks_allow_time_for_all_completed_captures(self):
+        for prior, at in (("idle", 0), ("repaired", 1)):
+            log = trace()
+            inserted = 0 if not at else log.index("KFRAME release 7 11 0") + 1
+            log.insert(inserted, f"KPAINT /tmp/{prior}.png Saved start_us=1 end_us=7")
+            with self.subTest(prior=prior), self.assertRaisesRegex(ValueError, "interval"):
+                self.check(log)
+
+        log = trace()
+        start = log.index("KREPLACE prompt live 4")
+        begin = next(i for i, row in enumerate(log) if row.startswith(f"KSTORE begin {NONCE}-1-4 "))
+        for count in (1, 2):
+            moved = log.copy()
+            rows = moved[begin:begin+count]
+            del moved[begin:begin+count]
+            moved[start:start] = rows
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, "capture"):
+                self.check(moved)
+
+        # A result logged before the saved image cannot postdate Close.
+        early_close = dict(RECORD, timeline=dict(RECORD["timeline"], close=40_500))
+        with self.assertRaisesRegex(ValueError, "Close"):
+            self.check(log, early_close)
+        # An asynchronous result can still arrive after capture, before the edge.
+        log[begin + 1], log[begin + 2] = log[begin + 2], log[begin + 1]
+        self.check(log, early_close)
+
     def test_positive_requires_exact_marker_and_prior_absence(self):
         attempt = f"{NONCE}-1-2"
         rows = [
@@ -140,7 +167,7 @@ class StorageReceipt(unittest.TestCase):
     def test_silent_cookie_cannot_hide_later_errors(self):
         log = trace()
         original = json.dumps(DENIALS)
-        rows = [["cookie", "empty", "done", "empty"], *DENIALS[1:]]
+        rows = [["cookie", "empty", "done", "empty"], *deepcopy(DENIALS[1:])]
         with self.assertRaises(bound_storage.SilentCookie):
             bound_storage.check_stores(f"{NONCE}-1-1", rows)
         silent = [line.replace(original, json.dumps(rows)) for line in log]
@@ -184,6 +211,6 @@ class StorageReceipt(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 7 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 8 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete bound storage controls")
     print("Bound storage receipt controls passed")
