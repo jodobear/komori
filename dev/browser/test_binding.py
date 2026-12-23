@@ -376,7 +376,13 @@ class BindingTest(unittest.TestCase):
                 if extra not in body:
                     with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):
                         demo.check_workspace_labels(f"{extra} {text}", "author-workspace", stage)
-            for extra in ("Frame 3 bound", "Frame 4 retired", "Test prompt expired",
+            if stage:
+                joined = text.replace(f"Frame {stage} bound", f"Frame{stage}bound")
+                demo.check_workspace_labels(joined, "author-workspace", stage)
+                with self.assertRaises(ValueError):
+                    demo.check_workspace_labels(joined.replace(f"Frame{stage}bound", "Frame3bound"),
+                                                "author-workspace", stage)
+            for extra in ("Frame 3 bound", "Frame3bound", "Frame 4 retired", "Test prompt expired",
                           "Stale prompt rejected", "Reload admitted", "Navigation denied",
                           "Reload" if stage is None else "Retry"):
                 with self.subTest(stage=stage, extra=extra), self.assertRaises(ValueError):

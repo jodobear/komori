@@ -204,6 +204,9 @@ def check_workspace_labels(text, case, stage):
                            "Stale prompt rejected"]
 
     body, heading, history = " ".join(text.split()).partition("Host history")
+    # OCR can join the three tokens on a single line. Preserve the exact
+    # number, including any unexpected or additional frame in the panel.
+    body = re.sub(r"\bFrame *(\d+) *bound\b", r"Frame \1 bound", body)
     if (not heading or history.strip() != " ".join(histories[stage])
             or re.search(r"untrusted\s*title\s*marker|\b(?:bind|observed|remove)-[12]\b",
                          text, re.IGNORECASE)):
