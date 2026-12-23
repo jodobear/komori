@@ -1,8 +1,13 @@
 //! Offline verification of signed kind 35129 manifests and exact HTML bytes.
 //! A verified build carries provenance only. Launch and grants remain host decisions.
 
-use applecider::{Event, event::VerifiedEvent};
+use applecider::{
+    Event,
+    event::{VerifiedEvent, candidate_wins},
+};
 use bitcoin_hashes::Sha256;
+
+const MANIFEST_KIND: u64 = 35129;
 
 /// Maximum wire size of the signed event, including extensions.
 pub const MANIFEST_LIMIT: usize = 64 * 1024;
@@ -73,12 +78,12 @@ enum Input<'a> {
 }
 
 impl ManifestTarget<'_> {
-    fn matches(self, event: &Event, d: &str) -> bool {
+    fn matches(self, event: &Event) -> bool {
         match self {
             Self::Named {
                 publisher,
                 identifier,
-            } => event.pubkey == publisher && d == identifier,
+            } => event.pubkey == publisher && event.has_tag_value("d", identifier),
             Self::Exact {
                 event_id,
                 publisher,
@@ -118,6 +123,52 @@ impl VerifiedManifest {
         Self::check(manifest, Input::Address(target))
     }
 
+    /// Select from a complete, bounded batch of original event JSON. Performs no I/O.
+    /// Limit the event count and total bytes before allocating. Reject the
+    /// entire batch if any event exceeds [`MANIFEST_LIMIT`].
+    ///
+    /// Skip malformed JSON, unverified events, and events outside the requested
+    /// identity and kind. Rank matching events newest first, then lowest event ID.
+    /// Return `Ok(None)` on a miss. A winning event that fails manifest checks
+    /// returns its refusal.
+    ///
+    /// ```
+    /// use komori::admission::{ManifestTarget, Refusal, VerifiedManifest};
+    ///
+    /// fn selected_hash(
+    ///     target: ManifestTarget<'_>,
+    ///     candidates: &[&[u8]],
+    /// ) -> Result<Option<String>, Refusal> {
+    ///     Ok(VerifiedManifest::select(target, candidates)?.map(|winner| winner.hash().to_owned()))
+    /// }
+    /// ```
+    pub fn select(
+        target: ManifestTarget<'_>,
+        candidates: &[&[u8]],
+    ) -> Result<Option<Self>, Refusal> {
+        if candidates.iter().any(|raw| raw.len() > MANIFEST_LIMIT) {
+            return Err(Refusal::ManifestTooLarge);
+        }
+        let mut winner: Option<VerifiedEvent> = None;
+        for raw in candidates {
+            let Ok(candidate) = verify_event(raw) else {
+                continue;
+            };
+            let event = candidate.as_event();
+            if event.kind == MANIFEST_KIND
+                && target.matches(event)
+                && winner
+                    .as_ref()
+                    .is_none_or(|current| candidate_wins(event, current.as_event()))
+            {
+                winner = Some(candidate);
+            }
+        }
+        winner
+            .map(|event| Self::check_event(event, Input::Address(target)))
+            .transpose()
+    }
+
     fn check(manifest: &[u8], input: Input<'_>) -> Result<Self, Refusal> {
         if manifest.len() > MANIFEST_LIMIT {
             return Err(Refusal::ManifestTooLarge);
@@ -125,11 +176,12 @@ impl VerifiedManifest {
         if let Input::Local(artifact) = input {
             check_artifact_input(artifact)?;
         }
-        let event: Event = serde_json::from_slice(manifest).map_err(|_| Refusal::Manifest)?;
-        let event = VerifiedEvent::try_from(event)
-            .map_err(|_| Refusal::Signature)?
-            .into_event();
-        if event.kind != 35129 {
+        Self::check_event(verify_event(manifest)?, input)
+    }
+
+    fn check_event(event: VerifiedEvent, input: Input<'_>) -> Result<Self, Refusal> {
+        let event = event.into_event();
+        if event.kind != MANIFEST_KIND {
             return Err(Refusal::Kind);
         }
         if event.content.trim().is_empty() {
@@ -143,7 +195,7 @@ impl VerifiedManifest {
         match input {
             Input::Local(artifact) => check_artifact_hash(artifact, hash)?,
             Input::Address(target) => {
-                if !target.matches(&event, identifier) {
+                if !target.matches(&event) {
                     return Err(Refusal::Identity);
                 }
             }
@@ -268,6 +320,11 @@ impl Build {
     pub fn artifact(&self) -> &[u8] {
         &self.artifact
     }
+}
+
+fn verify_event(raw: &[u8]) -> Result<VerifiedEvent, Refusal> {
+    let event: Event = serde_json::from_slice(raw).map_err(|_| Refusal::Manifest)?;
+    VerifiedEvent::try_from(event).map_err(|_| Refusal::Signature)
 }
 
 fn check_artifact_input(artifact: &[u8]) -> Result<(), Refusal> {

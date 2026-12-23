@@ -41,13 +41,25 @@ pinned request it checks the event ID and any supplied publisher. Two
 events can share the same HTML and declare different domains. Pin the
 event ID to reproduce a specific declaration.
 
+For offline replay, pass a complete, bounded batch of original events to
+`VerifiedManifest::select`. Bound the number of records and total bytes
+before collecting them. An event over 64 KiB invalidates the batch.
+Malformed JSON and events with invalid signatures cannot win.
+
+Named selection matches kind 35129, the publisher and any literal `d`
+value. The newest matching signed event wins, with the lowest event ID
+breaking ties. A winner with duplicate `d` tags or another invalid manifest
+field causes a refusal. Komori never substitutes an older event. A missing
+pin or an empty match returns `Ok(None)`. These results describe only the
+supplied batch. They say nothing about newer events elsewhere.
+
 Pass the original event JSON, including extensions, within 64 KiB. Check
 the result before requesting any artifact. The signed `x` tells the caller
 which bytes to retrieve. It grants no network access. Use
 `verify_artifact` on the returned manifest to check the exact UTF-8 HTML
 within 4 MiB and reject unavailable required domains. Callers with both
-inputs can keep using `Build::verify`. Neither API selects a relay,
-downloads content or launches a document.
+inputs can keep using `Build::verify`. These checks perform no I/O and
+launch no document.
 
 ### Document handoff
 

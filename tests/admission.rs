@@ -1,16 +1,26 @@
 //! Call the production boundary directly with frozen, independently signed bytes.
-use komori::admission::{Build, ManifestTarget, Refusal, VerifiedManifest};
+use komori::admission::{Build, MANIFEST_LIMIT, ManifestTarget, Refusal, VerifiedManifest};
 
 const MANIFEST: &[u8] = include_bytes!("../dev/admission/valid.json");
+const OPTIONAL: &[u8] = include_bytes!("../dev/admission/optional.json");
 const HTML: &[u8] = include_bytes!("../dev/admission/index.html");
 const CHANGED_HTML: &[u8] = include_bytes!("../dev/admission/changed.html");
 const EVENT_ID: &str = "eb0e03ae3dc74b24050b989b0ca88ffb6c88e24e9b3b510aaea6f9a6c13602d1";
+const OPTIONAL_ID: &str = "ef297d9a85650f31d0d55fe8fcf388f4d2ffc7658d2a8713d4e0e0c922a2cdcd";
 const PUBLISHER: &str = "dfc115eed56fc7e6ecda002391bcde3ebb47c1adc7cc888b6a0070ca958831b9";
 const OTHER_PUBLISHER: &str = "68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd";
 const HASH: &str = "a714daf7e639bc250b95c83983bfe84d37692a3a170a36a29905a679cc94bcf8";
 const TARGET: ManifestTarget<'static> = ManifestTarget::Named {
     publisher: PUBLISHER,
     identifier: "koodu-test",
+};
+const OLDER: &[u8] = include_bytes!("../dev/admission/replay/older.json");
+const NEWER: &[u8] = include_bytes!("../dev/admission/replay/newer.json");
+const NEWER_ID: &str = "b2075fafbb7c0b95d712a99e7e7e59fd73603d1030b66d2fb6673ad47fe90f5a";
+const OLDER_ID: &str = "3e802cd2181adc7dd025f13311bb3e7e0ca8020abe56f90505c043721e5ca4da";
+const REPLAY_TARGET: ManifestTarget<'static> = ManifestTarget::Named {
+    publisher: "119a01fa4dd61fb80c949b393442f3e8503ea907ac2aca683d9a22fd1fb1685a",
+    identifier: "replay-test",
 };
 
 #[test]
@@ -36,7 +46,7 @@ fn verified_build_preserves_identity_and_exact_bytes_without_authority() {
     assert_eq!(build.hash(), HASH);
     assert_eq!(build.artifact(), HTML);
     assert!(build.optional().is_empty());
-    let optional = Build::verify(include_bytes!("../dev/admission/optional.json"), HTML).unwrap();
+    let optional = Build::verify(OPTIONAL, HTML).unwrap();
     assert_eq!(optional.optional(), ["shell"]);
     let html = include_bytes!("../dev/admission/independent.html");
     let independent =
@@ -154,19 +164,17 @@ fn verified_manifest_matches_literal_named_identity_before_receiving_html() {
 
 #[test]
 fn exact_pin_distinguishes_signed_events_with_the_same_artifact() {
-    let optional_manifest = include_bytes!("../dev/admission/optional.json");
-    let pin = "ef297d9a85650f31d0d55fe8fcf388f4d2ffc7658d2a8713d4e0e0c922a2cdcd";
     for publisher in [None, Some(PUBLISHER)] {
         let target = ManifestTarget::Exact {
-            event_id: pin,
+            event_id: OPTIONAL_ID,
             publisher,
         };
         assert_eq!(
             VerifiedManifest::verify(MANIFEST, target).err(),
             Some(Refusal::Identity)
         );
-        let manifest = VerifiedManifest::verify(optional_manifest, target).unwrap();
-        assert_eq!(manifest.manifest_id(), pin);
+        let manifest = VerifiedManifest::verify(OPTIONAL, target).unwrap();
+        assert_eq!(manifest.manifest_id(), OPTIONAL_ID);
         assert_eq!(manifest.hash(), HASH);
         assert_eq!(manifest.created_at(), 1_797_724_800);
         assert_eq!(
@@ -175,11 +183,11 @@ fn exact_pin_distinguishes_signed_events_with_the_same_artifact() {
         );
     }
     let target = ManifestTarget::Exact {
-        event_id: pin,
+        event_id: OPTIONAL_ID,
         publisher: Some(OTHER_PUBLISHER),
     };
     assert_eq!(
-        VerifiedManifest::verify(optional_manifest, target).err(),
+        VerifiedManifest::verify(OPTIONAL, target).err(),
         Some(Refusal::Identity)
     );
 }
@@ -214,4 +222,155 @@ fn staged_verification_checks_original_lengths_and_required_domains() {
         manifest.verify_artifact(HTML).err(),
         Some(Refusal::Required(vec!["shell".into()]))
     );
+}
+
+#[test]
+fn named_selection_prefers_newer_time_then_lower_id() {
+    for candidates in [[OLDER, NEWER], [NEWER, OLDER]] {
+        let selected = VerifiedManifest::select(REPLAY_TARGET, &candidates)
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected.manifest_id(), NEWER_ID);
+        assert_eq!(selected.created_at(), 1_797_724_801);
+    }
+
+    for candidates in [[OPTIONAL, MANIFEST], [MANIFEST, OPTIONAL]] {
+        let selected = VerifiedManifest::select(TARGET, &candidates)
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected.manifest_id(), EVENT_ID);
+        assert_eq!(selected.created_at(), 1_797_724_800);
+    }
+}
+
+#[test]
+fn named_selection_refuses_invalid_winner_without_fallback() {
+    let blank = include_bytes!("../dev/admission/blank.json");
+    assert_eq!(
+        VerifiedManifest::select(TARGET, &[MANIFEST, blank]).err(),
+        Some(Refusal::Description)
+    );
+    let required = include_bytes!("../dev/admission/required.json");
+    let selected = VerifiedManifest::select(TARGET, &[blank, required])
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected.required(), ["shell"]);
+
+    let mixed = include_bytes!("../dev/admission/replay/mixed.json");
+    assert_eq!(
+        VerifiedManifest::select(REPLAY_TARGET, &[mixed, NEWER]).err(),
+        Some(Refusal::Identifier)
+    );
+}
+
+#[test]
+fn named_selection_skips_malformed_and_unverified_events_before_ranking() {
+    let mut modified: serde_json::Value = serde_json::from_slice(NEWER).unwrap();
+    let older: serde_json::Value = serde_json::from_slice(OLDER).unwrap();
+    modified["sig"] = older["sig"].clone();
+    let bad_signature = serde_json::to_vec(&modified).unwrap();
+    assert_eq!(
+        VerifiedManifest::verify(&bad_signature, REPLAY_TARGET).err(),
+        Some(Refusal::Signature)
+    );
+    let selected = VerifiedManifest::select(REPLAY_TARGET, &[b"{", &bad_signature, OLDER])
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected.manifest_id(), OLDER_ID);
+    // An invalid copy must not mask the valid event with the same ID.
+    let selected = VerifiedManifest::select(REPLAY_TARGET, &[&bad_signature, NEWER])
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected.manifest_id(), NEWER_ID);
+}
+
+#[test]
+fn named_selection_filters_kind_publisher_and_literal_identifier() {
+    let wrong_kind = include_bytes!("../dev/admission/kind.json");
+    assert!(
+        VerifiedManifest::select(TARGET, &[wrong_kind])
+            .unwrap()
+            .is_none()
+    );
+    for (publisher, identifier) in [(OTHER_PUBLISHER, "koodu-test"), (PUBLISHER, "Koodu-test")] {
+        let target = ManifestTarget::Named {
+            publisher,
+            identifier,
+        };
+        assert!(
+            VerifiedManifest::select(target, &[MANIFEST])
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert!(VerifiedManifest::select(TARGET, &[]).unwrap().is_none());
+}
+
+#[test]
+fn exact_selection_preserves_distinct_pins_and_requires_supplied_publisher() {
+    for (event_id, publisher, optional) in [
+        (EVENT_ID, Some(PUBLISHER), [].as_slice()),
+        (OPTIONAL_ID, None, ["shell"].as_slice()),
+    ] {
+        let target = ManifestTarget::Exact {
+            event_id,
+            publisher,
+        };
+        let selected = VerifiedManifest::select(target, &[MANIFEST, OPTIONAL])
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected.manifest_id(), event_id);
+        assert_eq!(selected.hash(), HASH);
+        assert_eq!(selected.optional(), optional);
+    }
+    let missing = ManifestTarget::Exact {
+        event_id: OPTIONAL_ID,
+        publisher: None,
+    };
+    assert!(
+        VerifiedManifest::select(missing, &[MANIFEST])
+            .unwrap()
+            .is_none()
+    );
+    let wrong_publisher = ManifestTarget::Exact {
+        event_id: OPTIONAL_ID,
+        publisher: Some(OTHER_PUBLISHER),
+    };
+    assert!(
+        VerifiedManifest::select(wrong_publisher, &[OPTIONAL])
+            .unwrap()
+            .is_none()
+    );
+    let wrong_kind = ManifestTarget::Exact {
+        event_id: "7f8c92221ee76f0f84e85bf916e95c8031b8638567d831a18542a6930f16fd9d",
+        publisher: Some(PUBLISHER),
+    };
+    let raw = include_bytes!("../dev/admission/kind.json");
+    assert!(
+        VerifiedManifest::select(wrong_kind, &[raw])
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn selection_checks_original_byte_budget_for_every_candidate() {
+    // Deserializing to Event discards this extension and hides its wire size.
+    let mut event: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+    event["extension"] = "".into();
+    let remaining = MANIFEST_LIMIT - serde_json::to_vec(&event).unwrap().len();
+    event["extension"] = "a".repeat(remaining).into();
+    let mut padded = serde_json::to_vec(&event).unwrap();
+    assert_eq!(padded.len(), MANIFEST_LIMIT);
+    let selected = VerifiedManifest::select(TARGET, &[&padded])
+        .unwrap()
+        .unwrap();
+    assert_eq!(selected.manifest_id(), EVENT_ID);
+    padded.push(b' ');
+    for oversized in [padded, vec![0xff; MANIFEST_LIMIT + 1]] {
+        assert_eq!(
+            VerifiedManifest::select(TARGET, &[MANIFEST, &oversized]).err(),
+            Some(Refusal::ManifestTooLarge)
+        );
+    }
 }
