@@ -3,6 +3,7 @@ import json
 import unittest
 from chooser import check_cancel_trace, verify
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
+from picker import check_recording_hold
 from picker import POLICY, check_address_sockets, check_read_sample, check_read_states, check_restart
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
@@ -27,6 +28,27 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_recording_action_during_read(self):
+        path = '/tmp/recording/events/valid.json'
+        held = (1_200_000_000, 1_300_000_000, 7, 8)
+        start = f'8 1.100000 read(12<{path}>, '
+        stopped = start + ' <unfinished ...>\n8 1.400000 <... read resumed> <unfinished ...>) = ?'
+        read = start + '""..., 32) = 32 (DELAYED) <4.000010>\n' + f'8 5.110000 close(12<{path}>) = 0 <0.000010>'
+        read += f'\n8 5.120000 read(12<{path}>, ""..., 32) = 32 <0.000010>\n8 5.130000 close(12<{path}>) = 0 <0.000010>'
+        for mode, observed in [('recording-close-event', stopped), ('recording-cancel', read)]:
+            trace = '\n'.join([observed, '8 5.200000 +++ exited with 0 +++', '7 5.300000 +++ exited with 0 +++'])
+            check_recording_hold(mode, 7, held, trace)
+            for bad in [(900_000_000, *held[1:]), (held[0], 5_150_000_000, 7, 8), (*held[:2], 7, 9)]:
+                with self.assertRaises(RuntimeError):
+                    check_recording_hold(mode, 7, bad, trace)
+            for bad in [trace.replace(path, '/tmp/other'), trace.replace('with 0', 'with 1', 1),
+                        trace.replace(observed, read if observed == stopped else stopped),
+                        trace.replace('8 5.200000', '8 6.200000'),
+                        trace.replace(observed, observed.replace('8 1.400000', '8 1.100100')
+                                      .replace('4.000010', '0.010000'))]:
+                with self.assertRaises(RuntimeError):
+                    check_recording_hold(mode, 7, held, bad)
+
     def test_address_sockets(self):
         local = '7 connect(3, {sa_family=AF_UNIX}, 20) = 0\n'
         exit_row = '7 +++ exited with 0 +++\n'
@@ -261,6 +283,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 11 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 12 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')

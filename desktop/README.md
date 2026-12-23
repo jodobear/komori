@@ -228,7 +228,18 @@ Run `python3 -B dev/picker.py "$binary" --recording` and repeat with
 event, pin it, remove it and retry. Refresh should select the other event
 with the same HTML hash and a different optional request. File watches
 require no recording files to open on paste and no artifact to open on a
-pin miss. They cannot identify the reader.
+pin miss. They cannot identify the reader. Damage the HTML, Pin, restore
+and retry. Repeat the damage and repair on the same pin. F5 checks the
+original address again. Each repair must restore the same event and hash.
+
+For pending recording reads run the same command with each of
+`--recording-cancel`, `--recording-close-event` and `--recording-close-html`.
+These cases trace one file instead of sockets. They delay the first read
+for four seconds. Check the worker belongs to the inspector. Escape must
+clear the old address. Entering another pin must keep Resolve disabled
+until the cancelled read finishes. Verify the new event on retry. For each
+Close case, require an interrupted read, successful exit and no children.
+Trace delays model pending work. They cannot measure normal exit latency.
 
 For delayed file reads, run `python3 -B dev/picker.py "$binary" --cancel-read`.
 The scripted portal returns both paths. The tracer delays the worker
