@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "dev"))
+from admission.check import decide
 from boundaries import current
 from isolated import command
 
@@ -179,6 +180,14 @@ def launch(case, disable, saved=None):
         files.append(directory / "frames.so")
     if case in binding.WORKSPACE:
         files.extend([manifest, HERE.parent / "picker.py"])
+    if case == "author-workspace":
+        substitute = HERE / "substitute.json"
+        raw = substitute.read_bytes()
+        if (digest(substitute) != "8aafc9be5fbcc60f60b590aa256e7d1d5ca90a293aa0347e508062b102262210"
+                or json.loads(raw)["id"] == json.loads(manifest.read_bytes())["id"]
+                or decide(raw, body, current()) != "allow"):
+            raise ValueError("expected a different valid event for the same HTML")
+        files.append(substitute)
     args = command(directory, keep, files, case, disable)
     if case in binding.WORKSPACE:
         import picker
@@ -192,7 +201,7 @@ def launch(case, disable, saved=None):
         files.append(HERE / "stage.js")
     if case == "bind-demo" or case in binding.AUTHOR:
         files += [HERE / "demo.rs", HERE / "demo.py", HERE / "workspace.rs",
-                  ROOT / "desktop/src/pair.rs", ROOT / "desktop/Cargo.toml",
+                  ROOT / "desktop/src/address.rs", ROOT / "desktop/src/pair.rs", ROOT / "desktop/Cargo.toml",
                   ROOT / "desktop/Cargo.lock", Path("/usr/bin/tesseract")]
     if guarded or bound:
         files.extend([generator, HERE.parent / "kehto/source.mjs"])

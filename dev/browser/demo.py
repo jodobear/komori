@@ -41,7 +41,7 @@ def build(root):
 
 def capture_count(case):
     if case in binding.WORKSPACE:
-        return {"author-idle": 1, "author-inspect": 2, "author-first": 3, "author-workspace": 6}[case]
+        return {"author-idle": 1, "author-inspect": 2, "author-first": 3, "author-workspace": 9}[case]
     return 3 if case in binding.RETRIES else 2
 
 
@@ -99,7 +99,8 @@ def verify(directory, keep, case):
         elif case == "author-first":
             expected_frames = before + [(1, first)]
         else:
-            expected_frames[:0] = before + [("blocked", [])]
+            expected_frames[:0] = [(name, []) for name in
+                                   ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")]
         check_keyboard(log, case)
     paints = []
     for n, state in expected_frames:
@@ -118,7 +119,7 @@ def verify(directory, keep, case):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
-        if generation in ("idle", "inspect", "blocked"):
+        if generation in ("idle", "miss", "unqualified", "inspect", "swapped", "blocked"):
             check_inspection(text, generation)
             continue
         check_labels(text, generation, second)
@@ -159,9 +160,13 @@ def check_labels(text, index, second):
 
 def check_keyboard(log, case="author-workspace"):
     # Pair each observed read and delivered shortcut with the next host effect.
+    opening = ("idle", "open", 24, "inspected")
     steps = [
-        ("idle", "open", 24, "inspected"),
-        ("inspect", "preview", 28, "preview refused"),
+        ("idle", "open", 24, "address refused"),
+        ("miss", "open", 24, "unqualified"),
+        ("unqualified", "open", 24, "inspected"),
+        ("inspect", "preview", 28, "identity refused"),
+        ("swapped", "preview", 28, "preview refused"),
         ("blocked", "preview", 28, "admitted 1"),
         ("1", "reload", 19, "disconnect 1"),
         ("refusal", "retry", 19, "admitted 2"),
@@ -170,13 +175,17 @@ def check_keyboard(log, case="author-workspace"):
     if case == "author-idle":
         steps = [("idle", "retire", 16, "empty")]
     elif case == "author-inspect":
-        steps = [steps[0], ("inspect", "retire", 16, "empty")]
+        steps = [opening, ("inspect", "retire", 16, "empty")]
     elif case == "author-first":
-        steps = [steps[0], ("inspect", "preview", 28, "admitted 1"), ("1", "retire", 16, "disconnect 1")]
+        steps = [opening, ("inspect", "preview", 28, "admitted 1"), ("1", "retire", 16, "disconnect 1")]
     expected, edges = [], []
     effects = {"KSESSION " + effect for _, _, _, effect in steps}
     for stage, action, key, effect in steps:
-        files = [] if stage == "idle" else [(1, 1), (1, 16), (2, 1), (2, 16)]
+        pointer = [(3, 1), (3, 16)]
+        event = [(1, 1), (1, 16)]
+        pair = event + [(2, 1), (2, 16)]
+        files = {"idle": [], "miss": pointer + event, "unqualified": pointer + event,
+                 "inspect": pointer + pair, "swapped": event}.get(stage, pair)
         expected.extend([f"KFILES {stage} {files}", f"KSESSION key {action}", key, "KSESSION " + effect])
         edges.extend([(29, 1), (key, 1), (key, 0), (29, 0)])
     actual, events = [], []
@@ -197,7 +206,15 @@ def check_inspection(text, stage):
     required = ["Open", "Preview", "No bound document", "No grant"]
     forbidden = ["Conformant napplet fixture", "Frame 1 bound", "Host navigation blocked"]
     identity = ["Verified fixture", "SHA-256", "Publisher", "napplet-web", "4163"]
-    if stage == "blocked":
+    if stage == "unqualified":
+        required.extend(["Open refused", "No prepared preview for this event", "No code ran"])
+        forbidden.extend(identity + ["Manifest does not match"])
+    elif stage in ("miss", "swapped"):
+        required.extend(["Manifest does not match", "No code ran"])
+        required.extend(["Open refused"] if stage == "miss" else
+                        ["Preview refused", "Restore the signed manifest"])
+        forbidden.extend(identity + ["HTML differs from the signed hash"])
+    elif stage == "blocked":
         required.extend(["Preview refused", "HTML differs from the signed hash", "No code ran",
                          "Restore the signed HTML"])
         forbidden.extend(identity)

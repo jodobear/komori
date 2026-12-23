@@ -207,14 +207,21 @@ class BindingTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sessions(case, bad)
 
+        launch = [first[0], HOST[0], first[1], HOST[1], *first[2:-1]]
         workspace = [
+            "KSESSION key open", "KSESSION address refused", "KSESSION key open", "KSESSION unqualified",
             "KSESSION key open", "KSESSION inspected", "KSESSION key preview",
-            "KSESSION preview refused", "KSESSION key preview", *first[:-1],
+            "KSESSION identity refused", "KSESSION key preview",
+            "KSESSION preview refused", "KSESSION key preview", *launch,
             "KSESSION key reload", first[-1], "KSESSION rejected bytes", *RELEASE,
             "KSESSION refusal captured", "KSESSION key retry", "KSESSION admitted 2",
             *second, "KSESSION key retire", *end, release, "KSESSION release confirmed", stopped,
         ]
         sessions("author-workspace", workspace)
+        early = [line for line in workspace if line not in HOST]
+        early[1:1] = HOST
+        with self.assertRaisesRegex(ValueError, "Rust session lifecycle mismatch"):
+            sessions("author-workspace", early)
         # DOM removal used to let the owner stop before the wrapper was released.
         for bad in [workspace[:-3] + [stopped, release], *mutations(workspace)]:
             with self.assertRaises(ValueError):
@@ -224,7 +231,7 @@ class BindingTest(unittest.TestCase):
         for case, trace in [
             ("author-idle", ["KSESSION key retire", "KSESSION empty", stopped]),
             ("author-inspect", inspect + ["KSESSION key retire", "KSESSION empty", stopped]),
-            ("author-first", inspect + ["KSESSION key preview", *first[:-1], "KSESSION key retire",
+            ("author-first", inspect + ["KSESSION key preview", *launch, "KSESSION key retire",
                                         first[-1], "KSESSION empty", *RELEASE,
                                         "KSESSION release confirmed", stopped]),
         ]:
@@ -235,15 +242,19 @@ class BindingTest(unittest.TestCase):
 
     def test_workspace_observations(self):
         trace = []
-        for number, key, code, effect in [
-            ("idle", "open", 24, "inspected"),
-            ("inspect", "preview", 28, "preview refused"),
-            ("blocked", "preview", 28, "admitted 1"),
-            ("1", "reload", 19, "disconnect 1"),
-            ("refusal", "retry", 19, "admitted 2"),
-            ("2", "retire", 16, "disconnect 2"),
+        for number, key, code, effect, files in [
+            ("idle", "open", 24, "address refused", []),
+            ("miss", "open", 24, "unqualified", [3, 1]),
+            ("unqualified", "open", 24, "inspected", [3, 1]),
+            ("inspect", "preview", 28, "identity refused", [3, 1, 2]),
+            ("swapped", "preview", 28, "preview refused", [1]),
+            ("blocked", "preview", 28, "admitted 1", [1, 2]),
+            ("1", "reload", 19, "disconnect 1", [1, 2]),
+            ("refusal", "retry", 19, "admitted 2", [1, 2]),
+            ("2", "retire", 16, "disconnect 2", [1, 2]),
         ]:
-            trace.append(f"KFILES {number} " + ("[]" if number == "idle" else "[(1, 1), (1, 16), (2, 1), (2, 16)]"))
+            observed = [(file, event) for file in files for event in (1, 16)]
+            trace.append(f"KFILES {number} {observed}")
             trace.append("KSESSION key " + key)
             for k, edge in [(29, 1), (code, 1), (code, 0), (29, 0)]:
                 trace.append(f"wl_keyboard#26.key(12, 17, {k}, {edge})")
@@ -254,6 +265,9 @@ class BindingTest(unittest.TestCase):
                     log.replace("(1, 16)", "(1, 16), (1, 1), (1, 16)", 1),
                     log.replace("(2, 16)", "(2, 16), (2, 1), (2, 16)", 1),
                     log.replace("KFILES idle []", "KFILES idle [1, 2]"),
+                    log.replace("KFILES swapped [(1, 1), (1, 16)]",
+                                "KFILES swapped [(1, 1), (1, 16), (2, 1), (2, 16)]"),
+                    log.replace("(3, 1), (3, 16), ", "", 1),
                     *("\n".join(trace[:i] + trace[i+1:]) for i in range(len(trace)))]:
             with self.assertRaises(ValueError):
                 demo.check_keyboard(bad)
@@ -261,7 +275,12 @@ class BindingTest(unittest.TestCase):
         ready = ("Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
                  "Required: none Optional: none Available: none")
         refusal = "Preview refused HTML differs from the signed hash No code ran Restore the signed HTML"
-        for stage, body in [("idle", "Open staged build"), ("inspect", ready), ("blocked", refusal)]:
+        for stage, body in [
+            ("idle", "Open staged build"), ("inspect", ready), ("blocked", refusal),
+            ("miss", "Open refused Manifest does not match No code ran"),
+            ("unqualified", "Open refused No prepared preview for this event No code ran"),
+            ("swapped", "Preview refused Manifest does not match No code ran Restore the signed manifest"),
+        ]:
             demo.check_inspection(common + body, stage)
             for wrong in [body, common + body + " Conformant napplet fixture",
                           common + (refusal if stage == "inspect" else ready)]:
