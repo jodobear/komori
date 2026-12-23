@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Local pre-push checks. Keep one private, revision-bound transcript per stage."""
+import contextlib
 import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -183,8 +185,9 @@ def stage(dest, name, command, env):
     return hashlib.sha256(raw).hexdigest()
 
 
-def revision():
-    if subprocess.check_output(["git", "status", "--porcelain"]):
+def revision(*, ignored=False):
+    command = ["git", "status", "--porcelain"] + (["--ignored"] if ignored else [])
+    if subprocess.check_output(command):
         raise SystemExit("local CI requires a clean committed checkout")
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 
@@ -217,6 +220,46 @@ def finish(dest, head, hashes):
     verify(dest, head)
 
 
+@contextlib.contextmanager
+def frozen_checkout(head, scratch, dest):
+    """Test an independent committed tree; caller edits cannot alter its inputs."""
+    source = scratch / "source"
+    caller = Path.cwd()
+    try:
+        with (dest / "source.log").open("xb") as log:
+            subprocess.run(["git", "clone", "--no-hardlinks", "--no-checkout", "--quiet",
+                            str(ROOT), str(source)], stdout=log, stderr=subprocess.STDOUT, check=True)
+            subprocess.run(["git", "-C", str(source), "checkout", "--quiet", "--detach", head],
+                           stdout=log, stderr=subprocess.STDOUT, check=True)
+        os.chdir(source)
+        if revision(ignored=True) != head:
+            raise SystemExit("isolated CI checkout differs from requested commit")
+        yield
+    finally:
+        os.chdir(caller)
+        if source.exists():
+            status = subprocess.run(["git", "-C", str(source), "status", "--porcelain", "--ignored"],
+                                    capture_output=True, check=False)
+            tip = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"],
+                                 capture_output=True, text=True, check=False)
+            if status.returncode or status.stdout or tip.returncode or tip.stdout.strip() != head:
+                retained = dest / "source-changed"
+                shutil.move(str(source), str(retained))
+                print(f"Changed CI source retained at {retained}", file=sys.stderr)
+            else:
+                shutil.rmtree(source)
+
+
+def check_environment(dest):
+    path = dest / "prerequisites.log"
+    with path.open("xb") as log:
+        result = subprocess.run([sys.executable, "-B", "dev/readiness.py", "desktop"],
+                                stdout=log, stderr=subprocess.STDOUT)
+    if result.returncode:
+        print(path.read_text(), file=sys.stderr, end="")
+        raise SystemExit(f"CI prerequisites failed before checks; see {path}")
+
+
 def main():
     os.chdir(ROOT)
     head = revision()
@@ -239,10 +282,17 @@ def main():
                CARGO_TERM_VERBOSE="false", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
     env.pop("KOMORI_MUTATION_ROOT", None)
     env.setdefault("CARGO_BUILD_JOBS", "2")
+    with frozen_checkout(head, scratch, dest):
+        if not controls_only:
+            check_environment(dest)
+        run_checks(head, dest, target, env, controls_only)
+
+
+def run_checks(head, dest, target, env, controls_only):
     gate = stage(dest, "gate", [sys.executable, "-B", "dev/test_ci.py"], env)
     if controls_only:
         stage(dest, "controls", ["bash", "dev/check-u1", "controls"], env)
-        if revision() != head:
+        if revision(ignored=True) != head:
             raise SystemExit("checkout changed during controls")
         print((dest / "controls.log").read_text(), end="")
         print(f"Synthetic controls passed {head}. Full CI not run.")
@@ -256,7 +306,7 @@ def main():
     ]:
         env["CARGO_TARGET_DIR"] = str(target / ("desktop" if name == "desktop" else "core"))
         hashes[name] = stage(dest, name, command, env)
-        if revision() != head:
+        if revision(ignored=True) != head:
             raise SystemExit("checkout changed during local CI")
     finish(dest, head, hashes)
     print(f"Local CI passed {head}  {dest}")

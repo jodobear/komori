@@ -47,6 +47,11 @@ and exact HTML on both sides. The Rust CLI verifies the signature. Kehto receive
 the artifact as a trusted host input. Compare only refusal before assignment or
 eligibility with no domains. No author code runs.
 
+The comparison checks complete GTK flags and a real Node child spawn before
+fixture checks or builds. A reported spawn error remains a refusal even when
+the child reports exit status zero. Fix the environment through its existing
+approval process; the check does not request broader execution permissions.
+
 The [transport trial](../dev/kehto/tripwire.mjs) checks nine module hashes,
 loads them in memory and requires five named outcomes. Run
 `node dev/kehto/tripwire.mjs "$KEHTO_WEB"` alone for the synthetic side of
@@ -89,6 +94,15 @@ browser or Lean credit.
 ## Before pushing
 
 Run [dev/ci](../dev/ci) on a clean commit with the root and [desktop](../desktop/README.md) prerequisites and both locked graphs cached. The command needs no display. The native log must contain each of the ten required focused passes exactly once. Challenge substitutions and duplicates with `python3 -B dev/test_ci.py`. Use a dedicated absolute target directory outside source. A fresh temporary target is the default.
+
+Full CI checks the pinned toolchain and complete GTK compiler/linker flags
+before starting its stages. A GTK version lookup alone does not qualify.
+CI runs from an independent Git copy of the starting commit. Edits or branch
+changes in the caller's checkout cannot change those test inputs. The receipt
+names the tested commit; it cannot qualify later edits. Changes within the
+test copy still fail revision checks and retain that source for inspection.
+Only committed configuration enters the copy; use normal Cargo environment
+settings for configuration outside the repository.
 
 ```sh
 env -u CARGO_NET_OFFLINE cargo +1.100.1 fetch --locked --manifest-path desktop/Cargo.toml

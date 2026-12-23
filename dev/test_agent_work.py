@@ -271,6 +271,7 @@ def validate(name, log):
     if log != 'retention observation\\n':
         raise ValueError('unexpected retention fixture output')
 namespace['validate'] = validate
+namespace['check_environment'] = lambda dest: None
 def produce(dest, name, command, env):
     code = ("import os,pathlib; print('retention observation'); "
             "pathlib.Path(os.environ['TMPDIR'],'scratch-marker').touch(); "
@@ -294,7 +295,7 @@ ci['main']()
             if failure == "none":
                 expected += ("mutations",)
             self.assertEqual(sorted(p.name for p in dest.glob("*.log")),
-                             sorted(name + ".log" for name in expected))
+                             sorted([*(name + ".log" for name in expected), "source.log"]))
             for name in expected:
                 self.assertEqual((dest / (name + ".log")).read_text(), "retention observation\n")
             if failure == "none":
