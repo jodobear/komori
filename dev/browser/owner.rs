@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 const PR_SET_CHILD_SUBREAPER: i32 = 36;
 const ECHILD: i32 = 10;
+const SHUTDOWN_BUDGET: Duration = Duration::from_secs(5);
 
 unsafe extern "C" {
     fn prctl(option: i32, ...) -> i32;
@@ -67,10 +68,16 @@ fn main() -> io::Result<()> {
         python.args(["-IB", "/lab/probe.py"]);
         python
     };
-    let workspace = matches!(
-        std::env::var("CASE").as_deref(),
-        Ok("author-workspace" | "author-replacement" | "author-replacement-close")
+    let case = std::env::var("CASE");
+    let pending_shutdown = matches!(
+        case.as_deref(),
+        Ok("author-quit" | "author-close" | "author-interrupt")
     );
+    let workspace = pending_shutdown
+        || matches!(
+            case.as_deref(),
+            Ok("author-workspace" | "author-replacement" | "author-replacement-close")
+        );
     if workspace {
         client.env("WAYLAND_DEBUG", "client");
     }
@@ -112,13 +119,20 @@ fn main() -> io::Result<()> {
         thread::sleep(deadline.saturating_duration_since(Instant::now()));
         println!("overdue");
     }
+    if pending_shutdown {
+        if command()? != "inspect-stop\n" {
+            return Err(io::Error::other("expected pending inspection"));
+        }
+        writeln!(input, "inspect-stop")?;
+    }
     let shutdown = command()?;
     let before_preview = shutdown == "stop-empty\n";
-    let quit = match shutdown.as_str() {
-        "stop\n" => true,
-        "stop-empty\n" if workspace => true,
-        "loss\n" => false,
-        "deadline\n" => {
+    let quit = match (pending_shutdown, shutdown.as_str()) {
+        (true, "arm-shutdown\n") => false,
+        (false, "stop\n") => true,
+        (false, "stop-empty\n") if workspace => true,
+        (false, "loss\n") => false,
+        (false, "deadline\n") => {
             let deadline = Instant::now() + Duration::from_millis(500);
             thread::sleep(deadline.saturating_duration_since(Instant::now()));
             println!("expired");
@@ -126,17 +140,29 @@ fn main() -> io::Result<()> {
         }
         _ => return Err(io::Error::other("expected shutdown action")),
     };
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let started = Instant::now();
+    let deadline = started + SHUTDOWN_BUDGET;
+    let owner_pid = std::process::id();
+    if pending_shutdown {
+        println!("armed {owner_pid} {}", SHUTDOWN_BUDGET.as_nanos());
+    }
     if quit {
         writeln!(input, "quit")?;
     }
 
     let finish = move || {
+        if (quit || pending_shutdown) && command()? != "again\n" {
+            return Err(io::Error::other("expected again"));
+        }
         if quit {
-            if command()? != "again\n" {
-                return Err(io::Error::other("expected again"));
-            }
             writeln!(input, "quit")?;
+        } else if pending_shutdown {
+            let now = Instant::now();
+            println!(
+                "repeat {owner_pid} {} {}",
+                now.duration_since(started).as_nanos(),
+                deadline.saturating_duration_since(now).as_nanos()
+            );
         }
         let status = probe.wait()?;
         let reaped = helpers(before_preview)?;

@@ -8,6 +8,7 @@ import containment
 import frames
 import ownership
 import replacement
+import shutdown
 import hashlib
 import json
 import os
@@ -227,6 +228,8 @@ def launch(case, disable, saved=None, storage=False):
         files.extend([generator, HERE.parent / "kehto/source.mjs"])
     if bound:
         files.extend([HERE / "owner.rs", HERE / "ownership.py", HERE / "binding.py", HERE / "test_binding.py"])
+    if case in binding.SHUTDOWNS:
+        files.extend([HERE / "shutdown.py", HERE / "test_shutdown.py"])
     if case == "guard-shell":
         files.append(HERE.parent / "kehto/transport.mjs")
     if guarded:
@@ -323,6 +326,8 @@ def verify_run(case, run, body, keep, output, log):
         raise ValueError("different run or input")
     print(records, flush=True)
     check(case, records[0])
+    if case in binding.SHUTDOWNS:
+        shutdown.check(case, records[0], log)
     if guarded or bound:
         lines = log
         if author:
@@ -338,7 +343,7 @@ def verify_run(case, run, body, keep, output, log):
             expected = ["KNAV start", "KNAV srcdoc", "KNAV refused", "KNAV srcdoc"]
             if case in binding.NO_PREVIEW:
                 expected = []
-            elif case == "author-first":
+            elif case in binding.FIRST:
                 expected = expected[:3]
             elif case in binding.REPLACEMENTS:
                 expected = expected[:3] + (["KNAV srcdoc"] * 3 if case == "author-replacement" else [])
@@ -422,9 +427,11 @@ def check(case, record):
         control = record["control"]
         if type(control) is not int or not 0 < control < 65536 or not exact(record["accepted"], [control]):
             raise ValueError("unexpected TCP contact or missing positive control")
-        if case not in binding.INTERRUPTED:
+        if case in binding.SHUTDOWNS:
+            fields.update(shutdown.TIMES)
+        elif case not in binding.INTERRUPTED:
             fields.add("close")
-        if case in binding.WORKSPACE:
+        if case in binding.WORKSPACE and case not in binding.SHUTDOWNS:
             fields.update(("shortcut", "retired"))
         demo.resources(record, "renderer", "web_samples")
     if (
@@ -434,7 +441,7 @@ def check(case, record):
         or (not before_preview and not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"])
     ):
         raise ValueError("work did not span first stop")
-    if case in binding.WORKSPACE:
+    if case in binding.WORKSPACE and case not in binding.SHUTDOWNS:
         ready = timeline["retired"]
         if not (timeline["close"] < timeline["shortcut"] < ready < timeline["stop"]
                 and (before_preview or timeline["shortcut"] < timeline["pending"] < ready)):
@@ -617,7 +624,8 @@ def challenge(record):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     selection = {"all": CASES, "containment": containment.CASES, "binding": binding.BINDING,
-                 "author": binding.AUTHOR, "workspace": binding.WORKSPACE}
+                 "author": binding.AUTHOR, "workspace": binding.WORKSPACE,
+                 "author-shutdown": binding.SHUTDOWNS}
     parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--bound-storage", action="store_true",

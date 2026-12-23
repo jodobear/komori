@@ -20,6 +20,7 @@ from pathlib import Path
 import sys
 
 case = os.environ["CASE"]
+pending_shutdown = case in ("author-quit", "author-close", "author-interrupt")
 storage = Path("/lab/storage-nonce").is_file()
 if storage and "KOMORI_STORAGE_PHASE" not in os.environ:
     # Restart inside the same private home, namespace, origin and compositor.
@@ -44,6 +45,8 @@ sequences = {
                          ("1", "reload"), ("refusal", "retry"), ("2", "retire")],
 }
 sequences["author-selection"] = sequences["author-workspace"]
+if pending_shutdown:
+    sequences[case] = [("idle", "open"), ("inspect", "preview"), ("1", "shutdown")]
 replacement = case in ("author-replacement", "author-replacement-close")
 if replacement:
     sequences[case] = [
@@ -59,7 +62,7 @@ full_workspace = case in ("author-workspace", "author-selection")
 blank = ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")
 workspace = case in sequences
 before_preview = case in ("author-idle", "author-inspect")
-client_case = "author-workspace" if workspace and not replacement else case
+client_case = "author-workspace" if workspace and not replacement and not pending_shutdown else case
 paired = case in ("author-death", "author-suspend")
 bound = Path("bind.html").is_file()
 mode = case.removeprefix("author-").removeprefix("bind-") if bound else case
@@ -120,9 +123,13 @@ class Witness(http.server.BaseHTTPRequestHandler):
             barrier.set()
         if self.path == "/pending":
             timeline["pending"] = time.monotonic_ns()
+            if pending_shutdown:
+                shutdown_log("peer-pending", timeline["pending"])
             pending.set()
             if self.connection.recv(1) == b"":
                 timeline["disconnect"] = time.monotonic_ns()
+                if pending_shutdown:
+                    shutdown_log("peer-disconnect", timeline["disconnect"])
                 disconnected.set()
             return
         self.send_response(200)
@@ -150,6 +157,90 @@ def read():
 def require(value, message):
     if not value:
         raise ValueError(message)
+
+
+def shutdown_log(*fields):
+    print("KSTOP", *fields, file=sys.stderr, flush=True)
+
+
+def parent_of(process):
+    for line in Path(f"/proc/{process}/status").read_text().splitlines():
+        if line.startswith("PPid:"):
+            return int(line.split()[1])
+    raise ValueError("missing process ancestry")
+
+
+def shutdown_target(client, owner_pid, client_fd):
+    info = Path(f"/proc/self/fdinfo/{client_fd}").read_text().splitlines()
+    target, = [int(line.split()[1]) for line in info if line.startswith("Pid:")]
+    parent = parent_of(client)
+    require(target == client and parent == owner_pid
+            and Path(f"/proc/{client}/exe").readlink() == Path("/lab/demo")
+            and Path(f"/proc/{owner_pid}/exe").readlink() == Path("/lab/owner")
+            and os.path.samefile(f"/proc/{client}/ns/pid", "/proc/self/ns/pid")
+            and not select.select([client_fd], [], [], 0)[0], "wrong shutdown target")
+    return target, parent
+
+
+def shutdown_pending(client, owner_pid, client_fd):
+    write("inspect-stop")
+    require(read() == "pending decision", "no live native decision")
+    timeline["inspected"] = time.monotonic_ns()
+    shutdown_log("inspection-seen", timeline["inspected"])
+    write("arm-shutdown")
+    armed = read()
+    timeline["armed"] = time.monotonic_ns()
+    require(armed == f"armed {owner_pid} 5000000000", "wrong owner deadline")
+    shutdown_log("owner", armed, timeline["armed"])
+
+    reports, stops, retirement = [], [], {}
+    for attempt in (1, 2):
+        if attempt == 2:
+            write("again")
+            # Repeat and WebKit disposal reports can arrive in either order.
+            while not (repeat := read()).startswith("repeat "):
+                observe_retirement(repeat, retirement)
+            timeline["repeat"] = time.monotonic_ns()
+            shutdown_log("owner", repeat, timeline["repeat"])
+        target, parent = shutdown_target(client, owner_pid, client_fd)
+        if action != "close":
+            verify(client)
+        sent = time.monotonic_ns()
+        timeline["stop" if attempt == 1 else "stop_again"] = sent
+        shutdown_log("intent", action, attempt, target, parent, sent)
+        if action == "quit":
+            press("quit")
+        elif action == "close":
+            verify(client, close=True)
+        else:
+            signal.pidfd_send_signal(client_fd, signal.SIGINT)
+        dispatched = time.monotonic_ns()
+        timeline["dispatched" if attempt == 1 else "dispatched_again"] = dispatched
+        shutdown_log("dispatched", action, attempt, dispatched)
+
+        while not (report := read()).startswith("stop "):
+            observe_retirement(report, retirement)
+        require(report == f"stop {action}", "wrong native stop")
+        seen = time.monotonic_ns()
+        timeline["ack" if attempt == 1 else "ack_again"] = seen
+        shutdown_log("seen", action, attempt, seen)
+        reports.append([target, parent])
+        stops.append(report)
+
+    while len(retirement) < 2:
+        observe_retirement(read(), retirement)
+    timeline["retired"] = time.monotonic_ns()
+    shutdown_log("retired", timeline["retired"])
+    return stops, reports, retirement["title"]
+
+
+def observe_retirement(report, retirement):
+    if report == "released" and "release" not in retirement:
+        retirement["release"] = True
+    elif report.startswith("title ") and "title" not in retirement:
+        retirement["title"] = json.loads(report[6:])
+    else:
+        raise ValueError(("unexpected retirement report", report))
 
 
 def renderers_except(exclude=None):
@@ -351,6 +442,9 @@ if Path("demo").is_file():
                 held.rename(manifest)
             elif number in ("blocked", "refusal"):
                 html.write_bytes(original)
+            if action == "shutdown":
+                verify(client)
+                continue
             verify(client)
             if storage and number.isdigit():
                 print("KSTORE edge", number, time.monotonic_ns() // 1000, file=sys.stderr, flush=True)
@@ -362,7 +456,8 @@ if Path("demo").is_file():
                 timeline["shortcut"] = sent
         else:
             write(action)
-    os.close(client_fd)
+    if not pending_shutdown:
+        os.close(client_fd)
 if case == "bind-overdue":
     require(armed.wait(10), "peers not armed")
     verify(client)
@@ -393,17 +488,21 @@ if before_preview:
 else:
     require(pending.wait(18), ("pending request absent", hits))
     verify(client)
-    title = read()
+    if pending_shutdown:
+        title = ""
+    else:
+        title = read()
     if replacement:
         require(read() == "retired", "workspace did not retire")
-    elif workspace:
+    elif workspace and not pending_shutdown:
         other = read()
         if title == "released":
             title, other = other, title
         require(other == "released", "no native release before shutdown")
         print("KSESSION release confirmed", file=sys.stderr, flush=True)
-    require(title.startswith("title "), title)
-    observation = json.loads(title[6:])
+    if not pending_shutdown:
+        require(title.startswith("title "), title)
+        observation = json.loads(title[6:])
     if paired:
         peer = renderer(exclude=pid)
         peer_fd = os.pidfd_open(peer)
@@ -423,12 +522,6 @@ else:
 if bound:
     # WebKit runs the renderer below a sandbox helper. Record its direct
     # parent before signaling. A random abnormal helper exit is not proof.
-    def parent_of(process):
-        for line in Path(f"/proc/{process}/status").read_text().splitlines():
-            if line.startswith("PPid:"):
-                return int(line.split()[1])
-        raise ValueError("missing process ancestry")
-
     require(parent_of(client) == p.pid, "client owner mismatch")
     if not before_preview:
         parent = parent_of(pid)
@@ -438,13 +531,16 @@ if bound:
             helper = parent_of(peer)
             require(Path(f"/proc/{helper}/comm").read_text().strip() == "bwrap", "unexpected sibling parent")
             ownership.update(sibling=peer, sibling_parent=helper)
-if workspace:
+if workspace and not pending_shutdown:
     # The GTK reply and, for a live preview, both removal reports preceded this sample.
     timeline["retired"] = time.monotonic_ns()
 action = mode if mode in ("death", "close", "interrupt") else "quit"
-verify(client)
+if not pending_shutdown:
+    verify(client)
 stops = []
-if mode == "death":
+if pending_shutdown:
+    stops, targets, observation = shutdown_pending(client, p.pid, client_fd)
+elif mode == "death":
     if bound:
         write("loss")
     if paired:
@@ -493,8 +589,15 @@ exit_code = p.wait(6 if bound else 5)
 remaining = p.stdout.read().splitlines()
 if bound:
     ownership["exited"] = time.monotonic_ns()
+    if pending_shutdown:
+        require(select.select([client_fd], [], [], 0)[0] and not Path(f"/proc/{client}").exists(),
+                "GTK client survived owner")
+        os.close(client_fd)
+        shutdown_log("owner-exit", p.pid, ownership["exited"], exit_code)
     require(remaining and remaining[-1].startswith("reaped "), ("no owner report", remaining))
     ownership["reaped"] = json.loads(remaining.pop()[7:])
+    if pending_shutdown:
+        shutdown_log("owner-reaped", json.dumps(ownership["reaped"]))
 require(
     exit_code == 0 and remaining == (["stop death"] if mode == "death" else []),
     (exit_code, remaining),
@@ -554,6 +657,7 @@ print(
             "pending_disconnected": disconnected.is_set(),
             "children": 0,
             "timeline": timeline,
+            **({"shutdown_targets": targets} if pending_shutdown else {}),
             "case": case,
             "run": os.environ["RUN"],
             "input": hashlib.sha256(Path("input.html").read_bytes()).hexdigest(),

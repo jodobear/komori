@@ -33,6 +33,9 @@ fn main() -> io::Result<()> {
                 | "author-parser"
                 | "author-retry"
                 | "author-workspace"
+                | "author-quit"
+                | "author-close"
+                | "author-interrupt"
                 | "author-replacement"
                 | "author-replacement-close"
                 | "author-death"
@@ -416,6 +419,7 @@ enum Action {
     Expire,
     Reload,
     Retire,
+    InspectStop,
     Stop(&'static str),
     Invalid,
 }
@@ -576,6 +580,7 @@ struct Demo {
     workspace: Option<workspace::Controls>,
     replacement: Option<replacement::Flow>,
     retirement: Option<WorkspaceRetirement>,
+    shutdown: Option<(&'static str, u8)>,
     reload: gtk::Button,
     close: gtk::Button,
     status: gtk::Label,
@@ -635,11 +640,16 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
             .chain(automated.then_some(match env::var("CASE").as_deref() {
                 Ok("author-death" | "author-suspend") => ("hold", Action::Hold),
                 _ => ("retire", Action::ClickClose),
-            }))
-            .chain([
+            }));
+        let stop = if workspace::pending_shutdown() {
+            &[("inspect-stop", Action::InspectStop)][..]
+        } else {
+            &[
                 ("quit", Action::Stop("quit")),
                 ("quit", Action::Stop("quit")),
-            ]);
+            ][..]
+        };
+        let commands = commands.chain(stop.iter().cloned());
         for (expected, action) in commands {
             if !matches!(lines.next(), Some(Ok(line)) if line == expected) {
                 let _ = input.send(Action::Invalid);
@@ -651,11 +661,18 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
         }
     });
     let interrupt = sender.clone();
-    glib::spawn_future_local(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
+    if workspace::pending_shutdown() {
+        glib::unix_signal_add_local(libc::SIGINT, move || {
             interrupt.input(Action::Stop("interrupt"));
-        }
-    });
+            glib::ControlFlow::Continue
+        });
+    } else {
+        glib::spawn_future_local(async move {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                interrupt.input(Action::Stop("interrupt"));
+            }
+        });
+    }
     if !workspace::active() {
         let click = sender.clone();
         reload.connect_clicked(move |_| click.input(Action::Reload));
@@ -1011,6 +1028,7 @@ impl SimpleComponent for Demo {
             workspace: launch,
             replacement: replacement::active().then(replacement::Flow::default),
             retirement: None,
+            shutdown: None,
             sibling: None,
             view: Some(view),
             root,
@@ -1029,6 +1047,14 @@ impl SimpleComponent for Demo {
     }
 
     fn update(&mut self, message: Action, sender: ComponentSender<Self>) {
+        if self.shutdown.is_some()
+            && !matches!(
+                &message,
+                Action::Title(_) | Action::Released(_) | Action::Stop(_)
+            )
+        {
+            return;
+        }
         if let Some(mut flow) = self.replacement.take() {
             if let Some(message) = flow.dispatch(self, message, sender.clone()) {
                 self.dispatch(message, sender);
@@ -1038,12 +1064,14 @@ impl SimpleComponent for Demo {
             let message = match message {
                 Action::Title(title) if self.workspace.is_some() && self.view.is_some() => {
                     self.workspace_report(title);
+                    self.finish_shutdown();
                     return;
                 }
                 message => message,
             };
             self.dispatch(message, sender);
         }
+        self.finish_shutdown();
         if let Some(history) = self
             .sessions
             .as_ref()
@@ -1055,6 +1083,74 @@ impl SimpleComponent for Demo {
 }
 
 impl Demo {
+    fn acknowledge_shutdown(&mut self, reason: &'static str) {
+        if let Some((first, count)) = &mut self.shutdown {
+            assert_eq!(reason, *first);
+            assert_eq!(*count, 1);
+            *count = 2;
+        } else {
+            let session = self.sessions.as_mut().expect("workspace");
+            let held = session.held.take().expect("pending decision at stop");
+            session.host.inspect(&held).expect("live at stop");
+            eprintln!("KSTOP live {reason}");
+            let port = session.live.take().expect("bound port at stop");
+            session.host.stop();
+            assert!(session.host.is_empty() && session.disconnected.replace(false));
+            assert_eq!(session.host.reject(held), Err(komori::Error::Revoked));
+            assert_eq!(session.host.deny(&port), Err(komori::Error::Revoked));
+            assert!(session.admitted.is_none());
+            eprintln!("KSTOP stale {reason}");
+            eprintln!("KSESSION empty");
+            session.record(Event::Closed(session.generation));
+            session.record(Event::StalePromptRejected);
+            let controls = self.workspace.as_mut().expect("workspace");
+            controls.pin = None;
+            for button in [&controls.open, &controls.preview, &self.reload, &self.close] {
+                button.set_sensitive(false);
+            }
+            self.retirement = Some(WorkspaceRetirement::Frame {
+                generation: session.generation,
+                released: false,
+                removal_reported: false,
+            });
+            self.shutdown = Some((reason, 1));
+            self.view
+                .as_ref()
+                .expect("live view")
+                .evaluate(c"globalThis.retireFixture()");
+        }
+        let (_, count) = self.shutdown.unwrap();
+        eprintln!("KSTOP ack {reason} {count}");
+        println!("stop {reason}");
+    }
+
+    fn finish_shutdown(&mut self) {
+        if matches!(self.shutdown, Some((_, 2)))
+            && matches!(
+                self.retirement,
+                Some(WorkspaceRetirement::Frame {
+                    released: true,
+                    removal_reported: true,
+                    ..
+                })
+            )
+            && self.view.is_some()
+        {
+            eprintln!("KSESSION stopped");
+            self.dispose_view();
+        }
+    }
+
+    fn dispose_view(&mut self) {
+        self.view.as_ref().unwrap().stop();
+        self.root.set_child(gtk::Widget::NONE);
+        // Drop the view while GTK can still report main-frame disposal.
+        self.view.take();
+        glib::timeout_add_local_once(Duration::from_millis(250), || {
+            relm4::main_application().quit();
+        });
+    }
+
     fn dispatch(&mut self, message: Action, sender: ComponentSender<Self>) {
         let Some(view) = self.view.as_ref() else {
             if let Action::Stop(reason) = message {
@@ -1064,6 +1160,17 @@ impl Demo {
         };
         match message {
             Action::Ready => view.report(),
+            Action::InspectStop => {
+                assert!(workspace::pending_shutdown());
+                let session = self.sessions.as_mut().expect("workspace");
+                let (build, _) = session
+                    .host
+                    .inspect(session.held.as_ref().expect("pending decision"))
+                    .expect("live decision");
+                assert_eq!(build.hash(), DIGEST);
+                eprintln!("KSTOP inspected");
+                println!("pending decision");
+            }
             Action::NavigationBlocked => {
                 if let Some(session) = &mut self.sessions {
                     session.record(Event::NavigationDenied);
@@ -1127,6 +1234,7 @@ impl Demo {
                 host.stop();
                 assert!(host.is_empty());
                 assert_eq!(host.reject(unanswered), Err(komori::Error::Revoked));
+                eprintln!("KSIBLING final stale rejected");
                 eprintln!("KSESSION empty");
                 sibling.view.evaluate(c"globalThis.retireSibling()");
             }
@@ -1162,6 +1270,7 @@ impl Demo {
                 session.host.stop();
                 assert!(session.host.is_empty());
                 assert_eq!(session.host.reject(fresh), Err(komori::Error::Revoked));
+                eprintln!("KSIBLING final stale rejected");
                 eprintln!("KSESSION empty");
                 sibling.view.evaluate(c"globalThis.retireSibling()");
             }
@@ -1433,6 +1542,10 @@ impl Demo {
                 self.snapshot(view, heading, path, title);
             }
             Action::Stop(reason) => {
+                if workspace::pending_shutdown() {
+                    self.acknowledge_shutdown(reason);
+                    return;
+                }
                 if self.workspace.is_some()
                     && !replacement::active()
                     && !matches!(
@@ -1469,6 +1582,7 @@ impl Demo {
                     } else {
                         assert_eq!(session.host.reject(held), Err(komori::Error::Revoked));
                     }
+                    eprintln!("KSIBLING original stale rejected");
                     assert_eq!(session.host.len(), 1);
                     eprintln!("KSIBLING release {reason}");
                     sibling.view.evaluate(c"globalThis.confirmFixture(1)");
@@ -1479,14 +1593,7 @@ impl Demo {
                     session.host.stop();
                     eprintln!("KSESSION stopped");
                 }
-                view.stop();
-                self.root.set_child(gtk::Widget::NONE);
-                // Drop the model's last view reference while WebKit can
-                // still report main-frame disposal through the live loop.
-                self.view.take();
-                glib::timeout_add_local_once(Duration::from_millis(250), || {
-                    relm4::main_application().quit();
-                });
+                self.dispose_view();
                 println!("stop {reason}");
             }
             Action::Invalid | Action::ReplacementReport(_) => {

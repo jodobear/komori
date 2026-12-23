@@ -13,7 +13,16 @@ use recording::{Recording, Winner};
 const RECORDING: &str = "/tmp/recording";
 
 pub(super) fn active() -> bool {
-    env::var("CASE").as_deref() == Ok("author-workspace") || replacement::active()
+    env::var("CASE").as_deref() == Ok("author-workspace")
+        || replacement::active()
+        || pending_shutdown()
+}
+
+pub(super) fn pending_shutdown() -> bool {
+    matches!(
+        env::var("CASE").as_deref(),
+        Ok("author-quit" | "author-close" | "author-interrupt")
+    )
 }
 
 #[derive(Debug)]
@@ -193,7 +202,16 @@ pub(super) fn install(
             }
         });
         app.add_action(&action);
-        app.set_accels_for_action(&format!("app.{name}"), &[key]);
+        if name != "close" || !pending_shutdown() {
+            app.set_accels_for_action(&format!("app.{name}"), &[key]);
+        }
+    }
+    if pending_shutdown() {
+        let quit = gtk::gio::SimpleAction::new("quit", None);
+        let input = sender.clone();
+        quit.connect_activate(move |_, _| input.input(Action::Stop("quit")));
+        app.add_action(&quit);
+        app.set_accels_for_action("app.quit", &["<Primary>q"]);
     }
     Controls {
         open,

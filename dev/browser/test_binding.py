@@ -149,7 +149,8 @@ class BindingTest(unittest.TestCase):
             "author-partial": ("bind-2 incomplete-frame-lock" + refused, "incomplete-frame-lock"),
         }
         self.assertEqual(("author-parser", "author-retry", "author-workspace", "author-selection", "author-death", "author-suspend",
-                          "author-idle", "author-inspect", "author-first", "author-replacement",
+                          "author-idle", "author-inspect", "author-first", "author-quit",
+                          "author-close", "author-interrupt", "author-replacement",
                           "author-replacement-close", *cases), AUTHOR)
         site = ("module code@about:srcdoc:5:19 "
                 "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034")
@@ -454,7 +455,7 @@ class BindingTest(unittest.TestCase):
         stop = ["KSESSION pending at stop", "KSESSION disconnect 2"]
         done = [
             "KSIBLING refused", "KSIBLING resolved", "KSIBLING pending at stop",
-            "KSIBLING disconnect", "KSESSION empty",
+            "KSIBLING disconnect", "KSIBLING final stale rejected", "KSESSION empty",
             "KFRAME release 8 21 0",
             'KSIBLING closed ["policy","open-1","bind-1","invalidate-1","close-1","remove-1"]',
             "KSESSION stopped", "KFRAME release 8 20 1",
@@ -463,7 +464,9 @@ class BindingTest(unittest.TestCase):
             ("author-death", "terminate", "death", []),
             ("author-suspend", "frozen", "quit", ["KFAULT resume", SECOND[2], *END]),
         ]:
-            body = opened + ["KFAULT " + fault] + stop + ["KSIBLING release " + reason] + done
+            body = opened + ["KFAULT " + fault] + stop + [
+                "KSIBLING original stale rejected", "KSIBLING release " + reason,
+            ] + done
             if case == "author-death":
                 with self.assertRaises(ValueError):
                     sibling(case, prefix + body)
@@ -475,7 +478,8 @@ class BindingTest(unittest.TestCase):
                     "932470bfc0376a4529bff12ec46bd21abfc2897dd70b21df28854f4938945034",
                     "KFRAME message 1", "KPHASE 22 DOMContentLoaded", "KPHASE 22 load",
                     "KFRAME gate 22 observed", "KSIBLING stale rejected", "KSIBLING pending at stop",
-                    "KSIBLING replacement disconnect", "KSESSION empty", "KFRAME release 8 22 0",
+                    "KSIBLING replacement disconnect", "KSIBLING final stale rejected",
+                    "KSESSION empty", "KFRAME release 8 22 0",
                     'KSIBLING closed ["policy","open-1","bind-1","invalidate-1","close-1","remove-1",'
                     '"open-2","bind-2","late-discard","fresh-delivery","invalidate-2","close-2","remove-2"]',
                 ]
