@@ -186,12 +186,7 @@ impl State {
 
     fn detail(&self) -> &str {
         match &self.phase {
-            Phase::Address(Ok(_)) if self.recording.pinned() => {
-                "Pinned event · Resolve retries this pin. Refresh checks the original address."
-            }
-            Phase::Address(Ok(_)) if self.recording.directory.is_some() => {
-                "Local recording · Resolve reads the selected folder. Freshness unknown."
-            }
+            Phase::Address(Ok(_)) if self.recording.directory.is_some() => self.recording.detail(),
             Phase::Address(Ok(_)) => NO_RESOLVER,
             Phase::Address(Err(reason)) => reason,
             Phase::Empty(ADDRESS_PROMPT) if self.recording.directory.is_some() => {
@@ -695,7 +690,11 @@ mod tests {
         assert_eq!(window.state.title(), "Verified build");
         assert_eq!(
             window.state.recording.summary,
-            "Selected event eb0e03ae3dc7… · No active build",
+            "Verified artifact · Selected event eb0e03ae3dc7… · No active build",
+        );
+        assert_eq!(
+            window.state.detail(),
+            "Local recording · Resolve follows this named address. Freshness unknown."
         );
         assert!(!window.state.show_identity());
         window.state.toggle_recording_details();
@@ -706,11 +705,25 @@ mod tests {
         resolve(&mut window.state);
         assert!(window.state.show_identity());
         assert_eq!(window.state.title(), "No matching manifest");
-        let refusal = "No selected event · No active build\nCheck the recording or request a different address.";
+        let refusal = "Recording read · No selected event · No active build\n\
+            Check the recording or request a different address.\n\
+            Last checked artifact    eb0e03ae3dc7… · No required domains";
         assert_eq!(window.state.recording.summary, refusal);
         window.state.toggle_recording_details();
         assert!(!window.state.show_identity());
         assert_eq!(window.state.recording.summary, refusal);
+
+        fixture.add("blank");
+        resolve(&mut window.state);
+        assert_eq!(window.state.title(), "Manifest refused");
+        assert!(!window.state.show_identity());
+        assert_eq!(
+            window.state.recording.summary,
+            "Recording read · No selected event · No active build\n\
+             Missing plain-text description. Restore a valid signed recording.\n\
+             Last checked artifact    eb0e03ae3dc7… · No required domains",
+        );
+        assert!(!window.state.recording.can_pin());
 
         window.state.toggle_recording_details();
         window.edit_address(&encode("nevent", &exact(fixture::OTHER)));
@@ -752,7 +765,7 @@ mod tests {
         window.edit_address(&replacement);
         assert!(old.is_cancelled());
         assert!(!window.state.can_resolve());
-        window.state.replayed(old, held);
+        window.state.replayed(old.clone(), held);
         assert_eq!(window.state.title(), UNVERIFIED_ADDRESS);
         assert!(window.state.timeline().is_empty());
         assert!(window.state.identity().contains(fixture::OTHER));
@@ -761,10 +774,36 @@ mod tests {
         assert!(window.state.can_resolve());
 
         let (fresh, report) = resolve(&mut window, &replacement);
+        let stale = || crate::replay::resolve(&address, &record.0, || false);
+        window.state.replayed(old.clone(), stale());
+        assert_eq!(window.state.title(), "Reading recording…");
+        assert!(!window.state.can_resolve());
+        assert!(window.state.recording.summary.is_empty());
+        assert!(window.state.timeline().is_empty());
+
         window.state.replayed(fresh, report);
+        let summary = window.state.recording.summary.clone();
+        window.state.replayed(old.clone(), stale());
         assert_eq!(window.state.title(), "Verified build");
         assert!(window.state.identity().contains(fixture::OTHER));
         assert!(!window.state.identity().contains(EVENT_ID));
+        assert_eq!(window.state.recording.summary, summary);
+        assert_eq!(
+            window.state.detail(),
+            "Local recording · Resolve retries this exact event. Freshness unknown."
+        );
+        assert_eq!(
+            window.state.timeline(),
+            "Resolve: Verified build (First signed event)"
+        );
+
+        window.edit_address("invalid");
+        window.state.replayed(old, stale());
+        assert_eq!(window.state.title(), "Address refused");
+        assert!(window.state.identity().is_empty());
+        assert!(window.state.recording.summary.is_empty());
+        assert!(!window.state.recording.can_pin());
+        assert!(!window.state.can_resolve());
         assert_eq!(
             window.state.timeline(),
             "Resolve: Verified build (First signed event)"
@@ -812,6 +851,10 @@ mod tests {
         std::fs::write(artifact, fixture::HTML).unwrap();
         replay(&mut window.state, Request::Pin);
         assert_eq!(window.state.title(), "Launch refused");
+        assert_eq!(
+            window.state.detail(),
+            "Pinned event · Resolve retries this pin. Refresh checks the original address."
+        );
         assert_eq!(
             window.state.timeline(),
             "Pin: Verified artifact, required domains unavailable (Same event as last selection)   ·   \

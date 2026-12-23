@@ -1,7 +1,7 @@
 //! One explicit local recording, with a cancellable read and a remembered pin.
 use crate::{
     inspect,
-    replay::{Eligibility, Outcome, Selected},
+    replay::{Eligibility, Outcome, Selected, SelectionMode},
 };
 use gtk::{gio, prelude::*};
 use komori::admission::VerifiedManifest;
@@ -15,6 +15,7 @@ pub(super) struct Recording {
     last_selected: Option<String>,
     last_checked: Option<Observation>,
     pinned: bool,
+    mode: Option<SelectionMode>,
     pub summary: String,
     pub details_expanded: bool,
 }
@@ -53,12 +54,23 @@ impl Recording {
             .is_some_and(|(cancel, _)| cancel.is_cancelled())
     }
 
-    pub fn pinned(&self) -> bool {
-        self.pinned
-    }
-
     pub fn can_pin(&self) -> bool {
         self.pin_candidate.is_some() && !self.pinned
+    }
+
+    pub fn detail(&self) -> &'static str {
+        if self.pinned {
+            return "Pinned event · Resolve retries this pin. Refresh checks the original address.";
+        }
+        match self.mode {
+            Some(SelectionMode::Named) => {
+                "Local recording · Resolve follows this named address. Freshness unknown."
+            }
+            Some(SelectionMode::Exact) => {
+                "Local recording · Resolve retries this exact event. Freshness unknown."
+            }
+            None => "Local recording · Resolve reads the selected folder. Freshness unknown.",
+        }
     }
 
     pub fn reset(&mut self) {
@@ -69,6 +81,7 @@ impl Recording {
         self.last_selected = None;
         self.last_checked = None;
         self.pinned = false;
+        self.mode = None;
         self.summary.clear();
         self.details_expanded = false;
     }
@@ -92,6 +105,7 @@ impl Recording {
         let cancel = gio::Cancellable::new();
         self.pending = Some((cancel.clone(), request));
         self.summary.clear();
+        self.mode = None;
         Some(Read {
             directory,
             input,
@@ -115,6 +129,7 @@ impl Recording {
         }
         let (mut report, recovery) = outcome.report();
         let selected = outcome.selected();
+        self.mode = outcome.mode();
         let decision = match selected {
             Some(selected) => {
                 let id = selected.manifest.manifest_id();
@@ -135,13 +150,11 @@ impl Recording {
             }
             None => format!("{}: {}", request.label(), report.title),
         };
-        self.summary = match selected {
-            Some(selected) => format!(
-                "Selected event {}… · No active build",
-                &selected.manifest.manifest_id()[..12],
-            ),
-            None => "No selected event · No active build".into(),
-        };
+        let selection = selected.map_or_else(
+            || "No selected event".into(),
+            |selected| format!("Selected event {}", short_id(&selected.manifest)),
+        );
+        self.summary = format!("{} · {selection} · No active build", outcome.last_stage());
         if !recovery.is_empty() {
             self.summary.push('\n');
             self.summary.push_str(&recovery);
@@ -165,14 +178,22 @@ impl Recording {
                 eligibility,
             });
         } else if let Some(last) = &self.last_checked {
+            let eligibility = eligibility_label(last.eligibility);
             report.identity.push_str(&format!(
-                "\nLast checked artifact    {} · {}",
+                "\nLast checked artifact    {} · {eligibility}",
                 last.manifest.manifest_id(),
-                eligibility_label(last.eligibility),
+            ));
+            self.summary.push_str(&format!(
+                "\nLast checked artifact    {} · {eligibility}",
+                short_id(&last.manifest),
             ));
         }
         Some((report, decision))
     }
+}
+
+fn short_id(manifest: &VerifiedManifest) -> String {
+    format!("{}…", &manifest.manifest_id()[..12])
 }
 
 struct Observation {
@@ -364,7 +385,7 @@ mod tests {
                     .contains(&format!("Last checked artifact    {EVENT_ID}"))
             );
             assert!(!report.identity.contains(fixture::OTHER));
-            assert!(source.pinned());
+            assert!(source.pinned);
         }
 
         let next = read(&mut source, &address, Request::Refresh);
@@ -378,7 +399,7 @@ mod tests {
                 .contains("Optional declarations    Added shell · Removed None")
         );
         assert!(!next.identity.contains("Domain check"));
-        assert!(!source.pinned());
+        assert!(!source.pinned);
     }
 
     #[test]
@@ -444,6 +465,21 @@ mod tests {
                 .identity
                 .contains("Domain check    Unchecked for this read")
         );
+        assert!(
+            source
+                .summary
+                .starts_with("Verified manifest · Selected event 2c3c376cee17… · No active build")
+        );
+        assert!(
+            source
+                .summary
+                .contains("Last checked artifact    eb0e03ae3dc7… · No required domains")
+        );
+        assert!(
+            source
+                .summary
+                .contains("Required declarations    Added shell · Removed None")
+        );
         assert!(source.can_pin());
 
         fs::write(record.0.join(fixture::HASH), fixture::HTML).unwrap();
@@ -457,6 +493,11 @@ mod tests {
                 .contains("Since last verified artifact · Different signed event")
         );
         assert_eq!(policy.title, "Launch refused");
+        assert!(
+            source
+                .summary
+                .starts_with("Verified artifact · Selected event 2c3c376cee17…")
+        );
         assert!(policy.identity.contains("Verified artifact · 119 bytes"));
         assert!(
             policy

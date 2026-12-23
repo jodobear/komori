@@ -40,7 +40,7 @@ struct Decoded {
 }
 
 #[derive(Clone, Copy)]
-enum SelectionMode {
+pub(super) enum SelectionMode {
     Named,
     Exact,
 }
@@ -205,6 +205,22 @@ fn select_artifact(
 }
 
 impl Outcome {
+    pub fn mode(&self) -> Option<SelectionMode> {
+        self.0.as_ref().ok().map(|decoded| decoded.mode)
+    }
+
+    pub fn last_stage(&self) -> &'static str {
+        match &self.0 {
+            Err(_) => "Address unverified",
+            Ok(decoded) if decoded.recording.is_err() => "Address decoded",
+            Ok(_) => match self.selected() {
+                Some(selected) if selected.eligibility().is_some() => "Verified artifact",
+                Some(_) => "Verified manifest",
+                None => "Recording read",
+            },
+        }
+    }
+
     pub fn selected(&self) -> Option<&Selected> {
         self.0
             .as_ref()

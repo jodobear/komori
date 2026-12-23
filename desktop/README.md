@@ -56,12 +56,13 @@ reading the recording. Use these actions to check versions.
 | Refresh | Ctrl+R or F5 | Drop the pin and reread the original address. A pasted `nevent` still requests its exact event. |
 | Clear address | Escape | Cancel pending work and clear the address, report and pin. |
 
-The summary shows a short selected event ID, what changed since the last
-checked artifact and how to recover from a refusal. The inspector has no
-active build. To see the full verified identity, exact pin, selection reason
-and domain declarations, Tab to **Show recording details** and press Space.
-Press Space again to collapse the details. The summary and recovery controls
-stay available. Required and optional domains are signed declarations.
+The collapsed summary shows how far the latest read got, the short event ID
+when a manifest passed verification, and how to recover from a refusal.
+Resolve follows a named address, retries an exact address, or retries the
+remembered pin. Refresh checks the address in the entry again.
+Tab to **Show recording details** and press Space to see the full identity,
+exact pin, selection reason and signed domain declarations. Press Space again
+to collapse the details.
 An unavailable required domain can block eligibility after a successful
 artifact check. The inspector never requests permissions, binds a document
 or attempts execution.
@@ -69,19 +70,22 @@ or attempts execution.
 Recent decisions show the latest six completed actions, newest first.
 Recording entries name Resolve, Pin or Refresh and the outcome. History
 compares each signed event with the previous selection for this address.
-The summary compares it with the last event whose artifact was verified.
-If the artifact for a new selection is missing, repairing it and retrying
-repeats that selection while the summary still compares it with the earlier
-verified build.
+The summary compares the current selection with the last event whose artifact
+passed verification. If selection fails or the artifact is refused, the
+summary keeps the earlier artifact's short event ID and eligibility visible.
 History stays in window memory and contains no paths, hints, identifiers
 or event IDs. The selected event ID remains in the current report.
 
 A missing pin stays pinned. Use Refresh to check the original address.
 A verified manifest remains available to pin after an artifact refusal.
-Restore its original bytes and resolve again. Every read verifies the
-recording anew.
+Restore its original bytes. Use Pin to retry that event or Resolve if
+the event is already pinned. Every read verifies the
+recording anew. If a local artifact read returns after the five-second
+deadline, the inspector discards its bytes and reports the timeout. A read
+still blocked in the filesystem keeps Resolve disabled.
 
-Editing the address or opening a local build clears the previous selection.
+Editing the address or opening a local build clears the previous selection,
+pin and artifact comparison.
 A cancelled read must finish before another replay starts. Its result cannot
 replace the new selection or add a decision. Closing the window forgets the
 recording, pin and history.
@@ -307,6 +311,11 @@ require no recording files to open on paste and no artifact to open on a
 pin miss. They cannot identify the reader. Damage the HTML, Pin, restore
 and retry. Repeat the damage and repair on the same pin. F5 checks the
 original address again. Each repair must restore the same event and hash.
+Check the collapsed stage and last checked artifact on a named miss and an
+invalid selected manifest. A verified artifact with unavailable required
+domains must show the declaration change and refuse launch. Restore the
+eligible event and resolve again. Replace the address with invalid text, then
+an exact pointer, and check that the prior pin and comparison disappear.
 
 For pending recording reads run the same command with each of
 `--recording-cancel`, `--recording-close-event` and `--recording-close-html`.
@@ -316,6 +325,14 @@ clear the old address. Entering another pin must keep Resolve disabled
 until the cancelled read finishes. Verify the new event on retry. For each
 Close case, require an interrupted read, successful exit and no children.
 Trace delays model pending work. They cannot measure normal exit latency.
+
+Run `python3 -B dev/picker.py "$binary" --recording-timeout` to delay the
+first real artifact read by seven seconds. Require Resolve to stay disabled
+past the five-second deadline while the read is pending. The trace must put
+the worker's read return and close before the observed timeout refusal.
+Resolve the same address again without editing the recording. Require
+a full artifact read, EOF and close before successful verification. The
+trial checks keyboard input, collapsed and expanded reports, and clean exit.
 
 For delayed file reads, run `python3 -B dev/picker.py "$binary" --cancel-read`.
 The scripted portal returns both paths. The tracer delays the worker
