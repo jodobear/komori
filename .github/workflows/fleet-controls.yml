@@ -7,7 +7,7 @@ on:
         description: Fleet worker
         required: true
         type: choice
-        options: [fleet-poi]
+        options: [fleet-sam]
       revision:
         description: Reviewed full commit SHA
         required: true
@@ -35,8 +35,8 @@ jobs:
       github.triggering_actor == 'jodobear' &&
       github.ref_type == 'branch' &&
       github.sha == inputs.revision &&
-      inputs.target == 'fleet-poi'
-    runs-on: fleet-poi
+      inputs.target == 'fleet-sam'
+    runs-on: fleet-sam
     timeout-minutes: 10
     steps:
       - name: Verify selected worker before checkout
@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           # The runner keeps its registration name across repository renames.
-          [[ "$RUNNER_NAME" == "${TARGET#fleet-}-nappr" ]]
+          [[ "$RUNNER_NAME" == "${TARGET#fleet-}-koodu" ]]
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$REVISION" ]]
       - name: Require the reviewed master or current same-repository PR head
         shell: bash
