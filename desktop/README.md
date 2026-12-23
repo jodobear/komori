@@ -276,7 +276,9 @@ private display prerequisites and `strace`. Start with a blank inspector.
 Press Ctrl+N twice. Ctrl+W should close window 3, then 2, then 1.
 The trial checks each key against the active window, the surviving
 windows' identities, and the order of Wayland surface creation and
-destruction. It requires a clean exit with no children or IP socket attempts.
+destruction. Each closed window must lose every command even if GTK still
+lists an empty action group. The last close must leave no children or
+D-Bus owner. The trial rejects IP socket attempts.
 Run `python3 -B dev/test_windows.py` to check the observer without a display.
 
 ### Offline picker trial

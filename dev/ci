@@ -34,6 +34,7 @@ address_refusal_gives_reason_and_recovery_without_echoing_input
 address_report_escapes_and_bounds_identity_and_omits_hints
 choose::tests::accepts_one_local_uri_only
 choose::tests::cancelled_portal_reply_needs_no_uris_and_cannot_select_files
+choose::tests::closing_between_file_prompts_retires_the_owner
 exact_address_report_distinguishes_requested_and_absent_fields
 help_explains_offline_decisions_without_display_or_inputs
 inspect::tests::untrusted_fields_are_short_and_cannot_inject_terminal_or_bidi_controls
@@ -108,7 +109,9 @@ def validate(name, log):
         passes = 0
         suites = 0
         for row in rows:
-            if re.fullmatch(r"test \S+ \.\.\. ok", row):
+            if case := re.fullmatch(r"test (\S+) \.\.\. ok", row):
+                if case[1] not in DESKTOP:
+                    raise ValueError(f"unexpected desktop test {case[1]}")
                 passes += 1
             elif row.startswith("test result:"):
                 summary = re.match(r"test result: ok\. ([1-9]\d*) passed; 0 failed; 0 ignored;", row)

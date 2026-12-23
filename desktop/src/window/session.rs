@@ -177,9 +177,14 @@ impl Session {
             }) else {
                 return;
             };
-            (id, live.remove(&id))
+            (id, live.remove(&id).expect("found live inspector"))
         };
         let (id, controller) = removed;
+        // GTK on Wayland can keep the exported action group after window removal.
+        // Retire its commands and their senders while we still own the window.
+        for (name, _, _) in WINDOW_ACTIONS {
+            controller.widget().remove_action(name);
+        }
         drop(controller);
         if self.active_close.get() != Some(id) {
             return;

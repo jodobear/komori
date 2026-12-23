@@ -15,7 +15,8 @@ import time
 
 if __file__ == '/lab/session.py':
     sys.path.insert(0, '/lab')
-from picker import check_address_sockets, keyboard, keyboard_display, require, wait_for
+from picker import (WINDOW_ACTIONS, action_groups, check_address_sockets, keyboard, keyboard_display,
+                    require, wait_for, window_groups)
 
 CASE = 'three-windows'
 TITLES = ('Komori #1', 'Komori #2', 'Komori #3')
@@ -169,6 +170,20 @@ def check_state(rows, pid, protocol, step, bindings):
     return target
 
 
+def check_actions(ids, groups, opened, live):
+    if opened > len(ids):
+        new = set(groups) - set(ids)
+        require(len(new) == 1, ('missing or ambiguous action group', groups))
+        ids.extend(new)
+    require(len(ids) == opened and set(groups) <= set(ids), 'unexpected window action group')
+    for index, key in enumerate(ids):
+        if index < len(live):
+            require(groups.get(key) == sorted(WINDOW_ACTIONS), ('wrong live commands', key, groups))
+        else:
+            # Some GTK versions keep an empty object path until the app exits.
+            require(not groups.get(key), ('commands survived window close', key, groups))
+
+
 def check_final(protocol, chords):
     require(tuple(root.title for root in protocol.roots) == TITLES, 'wrong Wayland roots at exit')
     targets = [(code, protocol.roots[len(live) - 1].generation) for _, live, _, code in STEPS]
@@ -207,7 +222,12 @@ def reap_tracer():
 
 
 def observe():
+    import dbus
     from kwin import bus, owner, windows
+
+    daemon = 'org.freedesktop.DBus'
+    pid_for = dbus.Interface(bus.get_object(daemon, '/org/freedesktop/DBus'), daemon).GetConnectionUnixProcessID
+    initial = set(bus.list_names())
 
     require(os.environ['CASE'] == CASE and os.environ['DBUS_SESSION_BUS_ADDRESS'].startswith('unix:path=/run/test/'),
             'expected private window trial')
@@ -252,8 +272,10 @@ def observe():
                     bindings[target.title] = (identity, target.surface, target.generation)
                 return len(trace.splitlines()), target
 
+            client = None
+            ids = []
             for step in STEPS:
-                _, live, key, code = step
+                opened, live, key, code = step
                 state = None
 
                 def ready():
@@ -263,6 +285,14 @@ def observe():
 
                 wait_for(ready, f'missing active root {live[-1]} with live set {live}')
                 cursor, target = state
+                if client is None:
+                    clients = [n for n in set(bus.list_names()) - initial if n.startswith(':') and pid_for(n) == app.pid]
+                    client, _, _ = action_groups(bus, clients)
+                require(pid_for(client) == app.pid, 'window action owner changed')
+                groups = {key: sorted(map(str, actions.List(timeout=2)))
+                          for key, actions in window_groups(bus, client).items()}
+                record('COMMANDS', groups)
+                check_actions(ids, groups, opened, live)
                 chords.append((code, cursor, target.generation))
                 record('ROUTE', dict(key=key, title=target.title, binding=bindings[target.title], live=live, cursor=cursor))
                 started = press(key) / 1_000_000_000
@@ -271,6 +301,7 @@ def observe():
             elapsed = time.monotonic() - started
             require(status == 0 and 0 < elapsed <= 5, ('unclean inspector exit', status, elapsed))
             wait_for(lambda: not sample(), 'KWin root survived exit')
+            wait_for(lambda: client not in bus.list_names(), 'action owner survived exit')
             reap_tracer()
             check_final(parse_trace(TRACE.read_text(errors='replace')), chords)
             check_address_sockets(SOCKETS.read_text(), app.pid)
@@ -340,6 +371,10 @@ def launch():
     [out] = [json.loads(line[7:]) for line in lines if line.startswith(b'RESULT ')]
     require(out['run'] == dest.name and out['case'] == CASE and out['pid'] != out['kwin'], 'wrong run')
     require(out['status'] == out['children'] == 0 and 0 < out['exit_seconds'] <= 5, 'unclean shutdown')
+    snapshots = [json.loads(line[9:]) for line in lines if line.startswith(b'COMMANDS ')]
+    ids = []
+    for groups, (opened, live, _, _) in zip(snapshots, STEPS, strict=True):
+        check_actions(ids, groups, opened, live)
     routes = [json.loads(line[6:]) for line in lines if line.startswith(b'ROUTE ')]
     require([(row['title'], row['key'], tuple(row['live'])) for row in routes]
             == [(live[-1], key, live) for _, live, key, _ in STEPS], 'wrong keyboard routes')

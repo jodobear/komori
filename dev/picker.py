@@ -404,15 +404,11 @@ def check_restart(lines, out):
 
 def action_groups(bus, clients):
     import dbus
-    from xml.etree import ElementTree
-
-    def group(client, path):
-        node = bus.get_object(client, path, introspect=False)
-        return dbus.Interface(node, 'org.gtk.Actions')
 
     apps = []
     for client in clients:
-        actions = group(client, APP_PATH)
+        node = bus.get_object(client, APP_PATH, introspect=False)
+        actions = dbus.Interface(node, 'org.gtk.Actions')
         try:
             names = set(map(str, actions.List(timeout=2)))
         except dbus.DBusException as error:
@@ -424,19 +420,30 @@ def action_groups(bus, clients):
     require(len(apps) == 1, ('expected one GTK app action group', len(apps)))
     (client, app_actions), = apps
 
+    groups = window_groups(bus, client)
+    require(len(groups) == 1, ('expected one GTK window action group', list(groups)))
+    window_actions, = groups.values()
+    names = set(map(str, window_actions.List(timeout=2)))
+    require(names == WINDOW_ACTIONS, ('wrong window actions', sorted(names)))
+    return client, app_actions, window_actions
+
+
+def window_groups(bus, client):
+    import dbus
+    from xml.etree import ElementTree
+
     # GTK exports each GtkApplicationWindow under its own toolkit-assigned ID.
     parent = f'{APP_PATH}/window'
     obj = bus.get_object(client, parent, introspect=False)
     xml = dbus.Interface(obj, 'org.freedesktop.DBus.Introspectable').Introspect(timeout=2)
     paths = [node.get('name', '') for node in ElementTree.fromstring(xml).findall('node')]
-    require(len(paths) == 1, ('expected one GTK window action group', paths))
-    window_id, = paths
-    require(window_id.isascii() and window_id.isdecimal() and window_id[0] != '0',
-            ('invalid GTK window object path', window_id))
-    window_actions = group(client, f'{parent}/{window_id}')
-    names = set(map(str, window_actions.List(timeout=2)))
-    require(names == WINDOW_ACTIONS, ('wrong window actions', sorted(names)))
-    return client, app_actions, window_actions
+    groups = {}
+    for index in paths:
+        require(index.isascii() and index.isdecimal() and index[0] != '0' and index not in groups,
+                ('invalid GTK window object path', index))
+        node = bus.get_object(client, f'{parent}/{index}', introspect=False)
+        groups[index] = dbus.Interface(node, 'org.gtk.Actions')
+    return groups
 
 
 def observe():

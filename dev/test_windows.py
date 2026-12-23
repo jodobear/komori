@@ -1,7 +1,8 @@
 """Challenge window and keyboard evidence without KWin."""
 import unittest
 
-from windows import STEPS, TITLES, check_final, check_keys, check_state, parse_trace
+from picker import WINDOW_ACTIONS
+from windows import STEPS, TITLES, check_actions, check_final, check_keys, check_state, parse_trace
 
 
 def trace(lines):
@@ -65,6 +66,17 @@ def route():
 
 
 class WindowsTest(unittest.TestCase):
+    def test_only_live_windows_can_keep_commands(self):
+        names = sorted(WINDOW_ACTIONS)
+        ids = []
+        check_actions(ids, {'7': names}, 1, TITLES[:1])
+        check_actions(ids, {'7': names, '9': names}, 2, TITLES[:2])
+        for closed in ({}, {'9': []}):
+            check_actions(ids, {'7': names, **closed}, 2, TITLES[:1])
+        for stale in ({'9': names}, {'9': ['open']}, {'8': names}, {'7': []}):
+            with self.subTest(stale=stale), self.assertRaises(RuntimeError):
+                check_actions(ids, {'7': names, **stale}, 2, TITLES[:1])
+
     def test_wrong_compositor_focus_or_identity(self):
         step = STEPS[0]
         protocol = parse_trace(trace(root(0, 17)))
@@ -111,6 +123,6 @@ class WindowsTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 4 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete window controls')
     print('Window controls passed')
