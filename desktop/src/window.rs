@@ -14,6 +14,7 @@ use recording::{Recording, Request};
 use relm4::prelude::*;
 use session::{InstanceId, Session};
 pub(crate) use session::{Start, run};
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
@@ -36,6 +37,7 @@ struct Window {
     id: InstanceId,
     inspection: Inspection,
     transaction: Option<Transaction>,
+    restore_scroll: Rc<Cell<Option<f64>>>,
     // Keep GTK running through model shutdown after the last root is removed.
     _hold: gio::ApplicationHoldGuard,
 }
@@ -868,6 +870,7 @@ impl Component for Window {
             id,
             inspection: Inspection { pair, state },
             transaction,
+            restore_scroll: Rc::default(),
             _hold: app.hold(),
         };
         model.inspection.sync_actions(&root);
@@ -885,7 +888,15 @@ impl Component for Window {
         }
         // A new result can replace a scrolled report without moving focus.
         let scroll = widgets.report.vadjustment();
+        let pending = model.restore_scroll.clone();
+        scroll.connect_changed(move |adjustment| {
+            if let Some(value) = pending.take() {
+                adjustment.set_value(value);
+            }
+        });
+        let pending = model.restore_scroll.clone();
         widgets.report_title.connect_label_notify(move |_| {
+            pending.set(None);
             scroll.set_value(scroll.lower());
         });
         for button in [&widgets.details_button, &widgets.cancel_button] {
@@ -957,7 +968,11 @@ impl Component for Window {
             self.inspection.sync_actions(root);
             self.update_view(widgets, sender);
             if let Some(view) = restore {
-                view.restore(&widgets.address_entry, &widgets.report);
+                view.restore(
+                    &widgets.address_entry,
+                    &widgets.report,
+                    &self.restore_scroll,
+                );
             }
             return;
         }
@@ -1121,6 +1136,7 @@ impl Component for Window {
 
     fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<Self::Output>) {
         self.transaction = None;
+        self.restore_scroll.set(None);
         self.inspection.state.cancel();
     }
 

@@ -96,14 +96,23 @@ impl View {
         }
     }
 
-    pub fn restore(self, entry: &gtk::Entry, report: &gtk::ScrolledWindow) {
+    pub fn restore(
+        self,
+        entry: &gtk::Entry,
+        report: &gtk::ScrolledWindow,
+        pending: &std::cell::Cell<Option<f64>>,
+    ) {
         if let Some(target) = self.focus.and_then(|focus| focus.upgrade()) {
             super::keyboard::restore_focus(&target);
         } else {
             entry.grab_focus();
         }
         entry.select_region(self.selection_bound, self.position);
-        report.vadjustment().set_value(self.scroll);
+        // The short progress report may still own the scroll range until
+        // GTK allocates the restored report. Retry once on that range change.
+        let scroll = report.vadjustment();
+        scroll.set_value(self.scroll);
+        pending.set((scroll.value() < self.scroll).then_some(self.scroll));
     }
 }
 

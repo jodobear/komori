@@ -306,6 +306,13 @@ Now open the first pair in window 2.
    The unchanged event should reload without another prompt.
 4. Close window 2. The first window should still show the first event.
 
+For a cross-source check, pin a recording of the first event in window 1.
+Expand the details. Keep a separate copy of the signed pair in window 2.
+In window 1, use F6, Tab and Space to focus the report. Page down to the
+last line. Open the same pair and press Escape at **Already open**. Check
+that the original pin, history, expanded details, report focus and scroll
+position all return.
+
 ### Three-window trial
 
 Run `python3 -B dev/windows.py /absolute/path/to/komori` with the same
