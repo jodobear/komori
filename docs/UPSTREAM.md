@@ -57,9 +57,11 @@ Do not infer the instant of remote close or add a heartbeat to the pinned wire f
 
 ## Applecider
 
-Track [typed address decoding](https://github.com/jodobear/applecider/issues/141)
-and [original event byte counts](https://github.com/jodobear/applecider/issues/142)
-upstream. Keep route policy and size limits in Komori. Use
+Track [typed address decoding](https://github.com/jodobear/applecider/issues/141),
+[original event byte counts](https://github.com/jodobear/applecider/issues/142)
+and [typed WebSocket size errors](https://github.com/jodobear/applecider/issues/143)
+upstream. The pinned transport reports an oversized message as a generic
+read error. Keep route policy and size limits in Komori. Use
 [paired replay](TESTING.md#sdk-replay) before adopting an SDK change.
 
 ## Kehto installation reporting

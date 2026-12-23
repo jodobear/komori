@@ -36,6 +36,28 @@ report, exact event, revision and observed source independently.
 Keep this trial local. It cannot establish behavior under OS sleep, real
 relay latency, application grant revocation or browser isolation.
 
+## Named manifest lookup
+
+Run `dev/relay/check --manifest` with the same prerequisites. The trial
+uses a private list of IPv4 loopback sockets, independent of browser
+grants. No address hint can add a socket. The peer checks the exact
+kind-35129 filter for a coordinate or an event ID with an optional author.
+A missing pin stays missing even when the relay sends a replacement.
+
+Two complete sources feed the offline selector. A silent source leaves
+coverage incomplete even if its sibling supplied a valid event. An empty
+EOSE, CLOSED, connection failure, timeout and explicit cancellation have
+distinct outcomes. The trial waits at most two seconds for a query. It
+accepts up to four events and 96 KiB per source, checking the original
+64 KiB event limit before deserialization can discard unknown fields.
+It discards the batch on overflow. Larger transport failures can still
+surface as generic read errors. See [the SDK limitation](../../docs/UPSTREAM.md#applecider).
+
+The peer observes CLOSE for each open subscription and TCP EOF for all
+14 connections. CLOSED already ends a subscription. The client also joins
+the driver for the refused connection. These observations cover the
+controlled trial only. The desktop does not contact a relay.
+
 ## Komori effects
 
 Also require a verified Komori build, native prompt and finite approval per
