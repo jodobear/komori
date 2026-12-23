@@ -189,6 +189,11 @@ static gboolean replacement_trial(void)
     return g_file_test("/lab/replacement", G_FILE_TEST_EXISTS);
 }
 
+static gboolean workspace_transitions(void)
+{
+    return replacement_trial() || g_file_test("/lab/recovery", G_FILE_TEST_EXISTS);
+}
+
 static void report_replacement(const char *report, gpointer unused)
 {
     if (!fixture_page || !report || !*report || strlen(report) > 192)
@@ -220,7 +225,7 @@ static char *release_fixture(gint number, gpointer unused)
             g_error("missing fixture handoff");
         if (storage_world)
             g_object_set_data(G_OBJECT(active), "storage-eligible", GINT_TO_POINTER(1));
-        g_autofree char *name = replacement_trial()
+        g_autofree char *name = workspace_transitions()
             ? g_strdup_printf("workspace-bound-%u", generation)
             : g_strdup(generation == 1 ? "fixture-first" : "fixture-second");
         WebKitUserMessage *notice = webkit_user_message_new(name, NULL);
@@ -238,7 +243,7 @@ static void stage_author(WebKitFrame *frame)
         g_autoptr(JSCValue) release = jsc_value_new_function(context, NULL,
             G_CALLBACK(release_fixture), NULL, NULL, G_TYPE_STRING, 1, G_TYPE_INT);
         jsc_context_set_value(context, "releaseFixture", release);
-        if (replacement_trial() || g_file_test("/lab/recovery", G_FILE_TEST_EXISTS)) {
+        if (workspace_transitions()) {
             g_autoptr(JSCValue) report = jsc_value_new_function(context, NULL,
                 G_CALLBACK(report_replacement), NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
             jsc_context_set_value(context, "reportReplacement", report);
