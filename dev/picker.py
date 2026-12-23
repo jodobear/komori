@@ -1186,11 +1186,13 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
         verified_again = verified(first, FIRST_PIN, 'None', 2, tied)
         retried = capture('retried', 'Verified build', follow, verified_again, summary=selected(first),
                           files=(5, 6, 7), decision='Resolve: Verified build (Same event as last selection)')
+        retry_tasks = [int(path.name) for path in Path(f'/proc/{pid}/task').iterdir()]
         focus_details()
         press('space')
         capture('retry expanded', 'Verified build', follow, verified_again,
                 summary=selected(first), expanded=True, focused=True)
-        print('TIMEOUT', started, reading, overdue, timed_out, retry, retried, *tasks, flush=True)
+        print('TIMEOUT', json.dumps([started, reading, overdue, timed_out, retry, retried,
+                                     tasks, retry_tasks]), flush=True)
         send('close')
         return
     if mode in HELD_CASES:
@@ -1385,6 +1387,18 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
     send('close')
 
 
+def trace_ns(stamp):
+    import re
+    require(re.fullmatch(r'\d+\.\d{6}', stamp), 'wrong strace precision')
+    return int(stamp.replace('.', '')) * 1000
+
+
+def clean_exit(lines, tid):
+    exits = [line.split(maxsplit=2) for line in lines if '+++' in line and line.split()[0] == str(tid)]
+    require(len(exits) == 1 and exits[0][2] == '+++ exited with 0 +++', 'missing or conflicting exit')
+    return trace_ns(exits[0][1])
+
+
 def check_recording_hold(mode, pid, held, trace):
     """Require the inspector worker's real file read to span cancel or close."""
     import re
@@ -1398,32 +1412,22 @@ def check_recording_hold(mode, pid, held, trace):
     require(match and int(match[1]) != pid and int(match[1]) in tasks, 'wrong held read')
     worker, stamp, fd, result = match.groups()
 
-    def ns(value):
-        seconds, micros = value.split('.')
-        require(len(micros) == 6, 'wrong strace precision')
-        return int(seconds) * 10**9 + int(micros) * 1000
-
-    start = ns(stamp)
+    start = trace_ns(stamp)
     require(start + 1000 < before < after < start + 4_000_000_000, 'action outside held read')
 
-    def exit_time(tid):
-        row, = [line for line in lines if line.split()[0] == str(tid) and '+++' in line]
-        require(row.endswith('+++ exited with 0 +++'), 'worker or inspector failed')
-        return ns(row.split()[1])
-
-    require(after < exit_time(worker) <= exit_time(pid), 'worker or inspector exit order')
+    require(after < clean_exit(lines, worker) <= clean_exit(lines, pid), 'worker or inspector exit order')
     if mode == 'recording-cancel':
         timed = re.fullmatch(r'""\.\.\., \d+\) = [1-9]\d* \(DELAYED\) <(\d+\.\d{6})>', result)
-        require(timed and start + ns(timed[1]) > after, 'missing read delay')
+        require(timed and start + trace_ns(timed[1]) > after, 'missing read delay')
         # Retry opens the same event again and may reuse the worker and descriptor.
         closes = [line for line in lines if ' close(' in line]
         require(len(closes) == 2 and closes[0].split()[0] == worker and f'close({fd}) = 0' in closes[0]
-                and ns(closes[0].split()[1]) > after and ns(closes[0].split()[1]) < ns(reads[-1].split()[1])
-                < ns(closes[1].split()[1]), 'missing cancelled reader close or retry')
+                and trace_ns(closes[0].split()[1]) > after and trace_ns(closes[0].split()[1]) < trace_ns(reads[-1].split()[1])
+                < trace_ns(closes[1].split()[1]), 'missing cancelled reader close or retry')
     else:
         require(len(reads) == 1 and result.strip() == '<unfinished ...>', 'close missed pending read')
         resumed, = [line for line in lines if '<... read resumed>' in line]
-        require(resumed.split()[0] == worker and ns(resumed.split()[1]) > before
+        require(resumed.split()[0] == worker and trace_ns(resumed.split()[1]) > before
                 and resumed.endswith('= ?'), 'worker read not interrupted by close')
 
 
@@ -1431,19 +1435,16 @@ def check_recording_timeout(pid, samples, trace, artifact):
     """Require a real delayed read, its close, then a complete read on retry."""
     import re
 
-    started, reading, overdue, refused, retry, retried, *tasks = samples
-    require(pid in tasks and started < reading < overdue < refused < retry < retried,
+    started, reading, overdue, refused, retry, retried, tasks, retry_tasks = samples
+    require(pid in tasks and pid in retry_tasks and started < reading < overdue < refused < retry < retried,
             'wrong timeout observation order')
     path = '/tmp/recording/' + hashlib.sha256(artifact).hexdigest()
-    calls = [line.split(maxsplit=2) for line in trace.splitlines()
+    lines = trace.splitlines()
+    calls = [line.split(maxsplit=2) for line in lines
              if ' read(' in line or ' close(' in line]
     expected = [('read', len(artifact), True), ('close', 0, False),
                 ('read', len(artifact), False), ('read', 0, False), ('close', 0, False)]
     require(len(calls) == len(expected), 'unexpected timeout or retry reads')
-
-    def ns(stamp):
-        require(re.fullmatch(r'\d+\.\d{6}', stamp), 'wrong strace precision')
-        return int(stamp.replace('.', '')) * 1000
 
     intervals = []
     owners = []
@@ -1453,22 +1454,21 @@ def check_recording_timeout(pid, samples, trace, artifact):
         match = re.fullmatch(rf'{op}\((\d+<{re.escape(path)}>){args}\) = {count}{delay} <(\d+\.\d{{6}})>',
                              call)
         require(match and int(tid) != pid, ('wrong artifact syscall', call))
-        when = ns(stamp)
-        intervals.append((when, when + ns(match[2])))
+        when = trace_ns(stamp)
+        intervals.append((when, when + trace_ns(match[2])))
         owners.append((int(tid), match[1]))
 
     (read, returned), (close, closed), (again, finished), (eof, ended), (release, released) = intervals
     require(owners[0] == owners[1] and owners[0][0] in tasks
-            and owners[2] == owners[3] == owners[4], 'wrong artifact reader ownership')
+            and owners[2] == owners[3] == owners[4] and owners[2][0] in retry_tasks,
+            'wrong artifact reader ownership')
     require(started < read and reading < read + 5_000_000_000 < overdue < returned
             and returned <= close + 1000 and closed < refused, 'missing delayed return before refusal')
     require(retry < again <= finished <= eof + 1000 and ended <= release + 1000 and released < retried,
             'retry did not finish before verification')
-    exits = {int(tid): ns(stamp) for tid, stamp, call in
-             (line.split(maxsplit=2) for line in trace.splitlines()) if call == '+++ exited with 0 +++'}
-    inspector_exit = exits.get(pid, 0)
+    inspector_exit = clean_exit(lines, pid)
     require(retried < inspector_exit
-            and all(intervals[index][1] < exits.get(owners[index][0], 0) <= inspector_exit
+            and all(intervals[index][1] < clean_exit(lines, owners[index][0]) <= inspector_exit
                     for index in (1, 4)), 'missing clean reader and inspector exit')
 
 
@@ -1622,7 +1622,7 @@ def launch():
     if mode in TRACED_RECORDING_CASES:
         trace, = [json.loads(line[11:]) for line in result.stdout.splitlines() if line.startswith(b'HELD_TRACE ')]
         if mode == 'recording-timeout':
-            samples, = [list(map(int, line.split()[1:])) for line in result.stdout.splitlines()
+            samples, = [json.loads(line.removeprefix(b'TIMEOUT ')) for line in result.stdout.splitlines()
                         if line.startswith(b'TIMEOUT ')]
             check_recording_timeout(out['pid'], samples, trace, (dev / 'admission/index.html').read_bytes())
         else:

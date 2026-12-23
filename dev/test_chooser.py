@@ -1,9 +1,10 @@
 """Challenge picker observations without a display or tracer."""
+import hashlib
 import json
 import unittest
 from chooser import check_cancel_trace, verify
 from picker import check_bounds, check_prompt, check_reports, check_shutdown, current_labels, sample_offsets
-from picker import check_recording_hold
+from picker import check_recording_hold, check_recording_timeout
 from picker import POLICY, check_address_sockets, check_read_sample, check_read_states, check_restart
 
 SIZES = {'valid.json': 3, 'index.html': 4, 'optional.json': 5}
@@ -28,6 +29,32 @@ GOOD = FIRST + RELOAD + EXITS
 
 
 class ChooserTest(unittest.TestCase):
+    def test_timeout_and_retry_require_both_inspector_workers(self):
+        artifact = b'local'
+        path = '/tmp/recording/' + hashlib.sha256(artifact).hexdigest()
+        fd = f'12<{path}>'
+        trace = '\n'.join([
+            f'8 1.100000 read({fd}, ""..., 32) = 5 (DELAYED) <7.000000>',
+            f'8 8.100001 close({fd}) = 0 <0.000001>',
+            f'9 8.400000 read({fd}, ""..., 32) = 5 <0.000001>',
+            f'9 8.400010 read({fd}, "", 32) = 0 <0.000001>',
+            f'9 8.400020 close({fd}) = 0 <0.000001>',
+            *[f'{tid} 9.000000 +++ exited with 0 +++' for tid in (8, 9, 7)],
+        ])
+        samples = [ms * 1_000_000 for ms in (1000, 1200, 6500, 8200, 8300, 8500)]
+        samples.extend([[7, 8], [7, 9]])
+        check_recording_timeout(7, samples, trace, artifact)
+        for bad in [trace + '\n7 10.000000 +++ exited with 1 +++',
+                    trace + '\n8 9.000000 +++ exited with 0 +++',
+                    '9 1.000000 +++ exited with 1 +++\n' + trace,
+                    trace.replace('9 8.', '77 8.').replace('9 9.', '77 9.'),
+                    trace.replace('7.000000', '1.000000'), trace.replace('8.400000', '8.200000'),
+                    trace.replace('9 9.000000 +++ exited with 0', '9 9.000000 +++ exited with 1'),
+                    trace.replace('= 5 <', '= 4 <'), trace.replace('= 0 <', '= 1 <'),
+                    trace.replace(path, '/tmp/other')]:
+            with self.subTest(trace=bad), self.assertRaises(RuntimeError):
+                check_recording_timeout(7, samples, bad, artifact)
+
     def test_recording_action_during_read(self):
         path = '/tmp/recording/events/valid.json'
         held = (1_200_000_000, 1_300_000_000, 7, 8)
@@ -283,6 +310,6 @@ class ChooserTest(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 12 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 13 or result.skipped or result.expectedFailures:
         raise SystemExit('incomplete chooser controls')
     print('Chooser controls passed')
