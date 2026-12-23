@@ -43,6 +43,30 @@ window::tests::local_operations_exclude_address_edits_and_retire_after_replaceme
 window::tests::reload_drops_the_old_identity_even_on_failure
 window::tests::replacing_a_build_discards_paths_identity_and_late_choices
 window::tests::replacing_and_refusing_an_address_clears_the_previous_identity
+window::tests::replacement_discards_a_completed_replay_before_presenting_the_new_pin
+window::tests::recording_details_share_the_summary_without_retaining_a_replaced_selection
+window::recording::tests::cancellation_retires_held_results_and_allows_a_fresh_read
+window::recording::tests::comparison_distinguishes_publisher_and_html_changes
+window::recording::tests::failed_refresh_keeps_checked_baseline_without_pinning_stale_selection
+window::recording::tests::pinned_retry_and_named_refresh_show_domain_change_with_the_same_hash
+replay::artifact::tests::a_redirect_cannot_request_another_source
+replay::artifact::tests::cancellation_after_first_chunk_closes_before_retry
+replay::artifact::tests::cancellation_on_close_prevents_late_delivery
+replay::artifact::tests::checks_eof_without_buffering_excess
+replay::artifact::tests::deadline_during_read_closes_reader_and_discards_bytes
+replay::artifact::tests::expired_deadline_prevents_open
+replay::artifact::tests::oversized_declaration_closes_before_read
+replay::artifact::tests::reader_opened_after_cancellation_closes_without_read
+replay::artifact::tests::verifies_exact_bytes_at_signed_hash
+help_and_machine_reports_fail_cleanly_when_output_closes
+invalid_winner_stops_before_artifact_and_event_directory_links_are_refused
+json_distinguishes_unreadable_input_from_an_invalid_winner
+json_preserves_a_pin_across_hash_and_policy_refusals
+missing_required_domains_are_distinct_from_a_hash_failure
+replay_pins_the_selected_event_even_when_another_has_identical_html
+replay_rechecks_the_artifact_and_refuses_a_link_to_the_correct_bytes
+replay_refuses_incomplete_recordings_without_using_the_valid_sibling
+replay_requires_both_address_and_recording_before_opening_gtk
 """.split()
 FAULTS = """
 late-disconnect-cancel
@@ -85,7 +109,7 @@ def validate(name, log):
                     raise ValueError("inconsistent desktop suite results")
                 passes = 0
                 suites += 1
-        if passes or suites < 4:
+        if passes or suites < 5:
             raise ValueError("incomplete desktop suites")
         return
     if name == "release":

@@ -136,7 +136,7 @@ class Gate(unittest.TestCase):
 
     def test_desktop_requires_each_named_pass_once(self):
         names = ci["DESKTOP"]
-        self.assertEqual(len(set(names)), 20)
+        self.assertEqual(len(set(names)), 44)
         self.assertIn("address::tests::reject_malformed_identity_and_tlvs", names)
         self.assertIn("address_argument_count_errors_exit_before_gtk", names)
         self.assertIn("window::tests::local_operations_exclude_address_edits_and_retire_after_replacement", names)
@@ -146,7 +146,14 @@ class Gate(unittest.TestCase):
             rows = "".join(f"test {name} ... ok\n" for name in cases)
             return rows + f"test result: ok. {len(cases)} passed; 0 failed; 0 ignored;\n"
 
-        log = "".join(suite(group) for group in (names[:12], names[12:16], names[16:19], names[19:]))
+        self.assertIn("json_preserves_a_pin_across_hash_and_policy_refusals", names)
+        self.assertIn("replay_pins_the_selected_event_even_when_another_has_identical_html", names)
+        groups = (names[:12], names[12:16], names[16:19], names[19:-9], names[-9:])
+        log = "".join(suite(group) for group in groups)
+        with self.assertRaisesRegex(ValueError, "incomplete desktop suites"):
+            ci["validate"]("desktop", "".join(suite(group) for group in (*groups[:3], names[19:])))
+        with self.assertRaises(ValueError):
+            ci["validate"]("desktop", "".join(suite(group) for group in groups[:-1]))
         ci["validate"]("desktop", log)
         with self.assertRaisesRegex(ValueError, "inconsistent"):
             ci["validate"]("desktop", log.replace("12 passed", "1 passed"))

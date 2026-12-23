@@ -311,25 +311,29 @@ impl Outcome {
             .ok()
     }
 
-    pub fn report(&self) -> inspect::Report {
+    pub fn report(&self) -> (inspect::Report, String) {
         let decoded = match &self.0 {
             Ok(decoded) => decoded,
             Err(reason) => {
-                return inspect::Report {
-                    title: "Address refused",
-                    identity: format!("{reason} Copy the original bare naddr or nevent."),
-                    domains: String::new(),
-                    verified: false,
-                };
+                return (
+                    inspect::Report {
+                        title: "Address refused",
+                        identity: String::new(),
+                        domains: String::new(),
+                        verified: false,
+                    },
+                    format!("{reason} Copy the original bare naddr or nevent."),
+                );
             }
         };
         let mut identity = vec![REPLAY.into()];
         let mut domains = String::new();
+        let mut recovery = String::new();
         let mut verified = false;
         let title = match &decoded.recording {
             Err(reason) => {
                 identity.push(format!("Selection      {}", decoded.mode.rule()));
-                identity.push(reason.detail().into());
+                recovery = reason.detail().into();
                 "Recording refused"
             }
             Ok(recording) => {
@@ -342,7 +346,7 @@ impl Outcome {
                         };
                         identity.push(format!("Selection      {selection}"));
                         let (title, detail) = failure.message();
-                        identity.push(detail);
+                        recovery = detail;
                         title
                     }
                     Ok(selected) => {
@@ -351,7 +355,7 @@ impl Outcome {
                         domains = selected.domains();
                         match &selected.artifact {
                             Err(failure) => {
-                                identity.push(artifact_reason(failure));
+                                recovery = artifact_reason(failure);
                                 "Artifact refused"
                             }
                             Ok(checked) => {
@@ -363,7 +367,7 @@ impl Outcome {
                                         "Verified build"
                                     }
                                     Eligibility::RequiredUnavailable => {
-                                        identity.push(LAUNCH.into());
+                                        recovery = LAUNCH.into();
                                         "Launch refused"
                                     }
                                 }
@@ -373,12 +377,15 @@ impl Outcome {
                 }
             }
         };
-        inspect::Report {
-            title,
-            identity: identity.join("\n"),
-            domains,
-            verified,
-        }
+        (
+            inspect::Report {
+                title,
+                identity: identity.join("\n"),
+                domains,
+                verified,
+            },
+            recovery,
+        )
     }
 }
 
