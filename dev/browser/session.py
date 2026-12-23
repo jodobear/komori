@@ -102,7 +102,9 @@ class Connection(socketserver.BaseRequestHandler):
 
 
 class Sink(socketserver.TCPServer):
-    allow_reuse_address = storage
+    # The control connection can still be in TIME_WAIT when the next
+    # supervisor starts in the same private network namespace.
+    allow_reuse_address = storage or pending_shutdown
 
 
 class Witness(http.server.BaseHTTPRequestHandler):
