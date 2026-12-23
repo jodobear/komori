@@ -61,7 +61,7 @@ impl History {
         let mut label = String::new();
         for (index, event) in self.events.iter().enumerate() {
             if index != 0 {
-                label.push_str(if index % 3 == 0 { "\n" } else { "    " });
+                label.push_str(if index % 3 == 0 { "\n" } else { "   " });
             }
             label.push_str(&event.label());
         }
@@ -85,9 +85,9 @@ mod tests {
         history.push(Event::Closed(2));
         assert_eq!(
             history.label(),
-            "Preview refused    Preview refused    Preview refused\n\
-             Preview refused    Preview refused    Generation 2 open\n\
-             Test prompt pending    Generation 2 closed"
+            "Preview refused   Preview refused   Preview refused\n\
+             Preview refused   Preview refused   Generation 2 open\n\
+             Test prompt pending   Generation 2 closed"
         );
         assert_eq!(History::default().label(), "No host events");
     }
