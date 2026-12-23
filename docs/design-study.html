@@ -730,7 +730,7 @@ document.addEventListener('click',e=>{
   const v=visible(),a=$('#'+selected),next=v[(v.indexOf(a)+1)%v.length];
   const anchor=document.createComment('swap');a.replaceWith(anchor);next.replaceWith(a);anchor.replaceWith(next);
   mode('tile');
- }else openView(cmd);
+ }else openView(cmd,opener);
 });
 document.addEventListener('input',e=>{
  const el=e.target;
