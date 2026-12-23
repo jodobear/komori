@@ -3,6 +3,7 @@ import copy
 import unittest
 
 import recovery
+import ownership
 
 
 class PreviewRecoveryControls(unittest.TestCase):
@@ -24,6 +25,16 @@ class PreviewRecoveryControls(unittest.TestCase):
                 altered = copy.deepcopy(self.record)
                 altered["recovery"][key] = wrong
                 recovery.check_times("author-recover-death", altered)
+
+    def test_only_the_old_renderer_parent_reports_forced_exit(self):
+        record = dict(self.record, adopted=[], timeline=dict(pending=50, close=51, stop=52, disconnect=55))
+        for case, status, wrong in (("author-recover-death", 143, 137), ("author-recover-delay", 137, 143)):
+            owner = dict(record["owner"], parent=32, helper="bwrap", reaped=[[30, status], [32, 0]])
+            ownership.check(case, dict(record, owner=owner))
+            for rows in ([[30, 0], [32, status]], [[30, 0], [32, 0]], [[32, 0]],
+                         [[30, wrong], [32, 0]], [[30, status], [32, 0], [34, status]]):
+                with self.subTest(case=case, rows=rows), self.assertRaises(ValueError):
+                    ownership.check(case, dict(record, owner=dict(owner, reaped=rows)))
 
     def test_delay_needs_full_frozen_interval(self):
         t = recovery.DEADLINE
@@ -80,6 +91,6 @@ class PreviewRecoveryControls(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful():
+    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
         raise SystemExit(1)
     print("Recovery controls passed")

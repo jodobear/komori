@@ -138,45 +138,45 @@ def check_window(record, log):
     return scale
 
 
-def check_input(log):
-    files = ([], [3, 1, 2], [1, 2], [], [], [1, 2], [1, 2])
-    names = ("idle", "inspect", "1", *STAGES[3:6], "2")
-    expected = [f"KFILES {stage} {[(index, mask) for index in reads for mask in (1, 16)]}"
-                for stage, reads in zip(names, files, strict=True)]
-    if frames.records(log, "KFILES") != expected:
-        raise ValueError("wrong file reads during recovery")
-    if frames.records(log, "KBLANK") != ["KBLANK idle", "KBLANK inspect"]:
-        raise ValueError("missing blank workspace observations")
-    codes = (24, 28, 88, 19, 19, 16)
-    keys = []
-    for code in codes:
-        edge = [(code, 1), (code, 0)]
-        keys.extend(edge if code == 88 else [(29, 1), *edge, (29, 0)])
-    raw = [tuple(map(int, match.groups())) for row in log
-           if (match := re.search(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)$", row))]
-    if raw != keys or any("org_kde_kwin_fake_input" in row for row in log):
+def actions(log):
+    # Preserve the order across the driver, GTK and the Wayland client.
+    # check_paint checks each attempt's name, duration and result separately.
+    edges = []
+    rows = []
+    for line in log:
+        match = re.search(r"wl_keyboard#\d+\.key\(\d+, \d+, (\d+), (\d+)\)$", line)
+        if match:
+            code, down = map(int, match.groups())
+            edges.append((code, down))
+            if down and code != 29:
+                rows.append(code)
+        elif line.startswith("KPAINT ") and " Saved " in line:
+            rows.append(line.split()[1])
+        elif any(tag in line for tag in ("KFILES", "KBLANK", "KSESSION", "KBUILD", "KSELECT",
+                                         "KPIN", "KRECOVER ", "KNAV")):
+            rows.append(line)
+    expected = []
+    for code in (24, 28, 88, 19, 19, 16):
+        pair = [(code, 1), (code, 0)]
+        expected.extend(pair if code == 88 else [(29, 1), *pair, (29, 0)])
+    if edges != expected or any("org_kde_kwin_fake_input" in row for row in log):
         raise ValueError("missing real recovery keyboard input")
-    commands = ["open", "preview", "history", "retry", "retry", "retire"]
-    if frames.records(log, "KSESSION key") != ["KSESSION key " + key for key in commands]:
-        raise ValueError("wrong recovery shortcuts")
-    identity = binding.PREPARED_BUILD
-    if frames.records(log, "KBUILD") != [
-        f"KBUILD {action} {identity}" for action in ("inspect", "preview", "bind-1", "reload", "bind-2")
-    ]:
-        raise ValueError("retry used a different build")
-    pin = " ".join(identity.split()[:2])
-    if (frames.records(log, "KPIN") != [f"KPIN exact {pin}"] * 3
-            or frames.records(log, "KSELECT") != ["KSELECT 1 OnlyMatch", *(["KSELECT 1 Exact"] * 3)]):
-        raise ValueError("exact signed selection not rechecked")
+    return rows
+
+
+def files(stage, *paths):
+    reads = [(path, mask) for path in paths for mask in (1, 16)]
+    return f"KFILES {stage} {reads}"
 
 
 def check_native_frames(case, log):
-    native = frames.records(log)
-    starts = [i for i, row in enumerate(native) if row == "KFRAME init"]
-    if len(starts) != 2 or starts[0] != 0:
+    starts = [i for i, row in enumerate(log) if row == "KFRAME init"]
+    if len(starts) != 2 or frames.records(log[:starts[0]]):
         raise ValueError("missing distinct native preview observations")
     pages = []
-    for index, rows in enumerate((native[:starts[1]], native[starts[1]:])):
+    timing = []
+    for index, section in enumerate((log[:starts[1]], log[starts[1]:])):
+        rows = frames.records(section)
         windows = [row for row in rows if row.startswith("KFRAME window ")]
         parsed = [re.fullmatch(r"KFRAME window ([1-9]\d*) ([1-9]\d*) ([01])", row) for row in windows]
         if (len(parsed) != 2 or any(not m for m in parsed)
@@ -192,22 +192,45 @@ def check_native_frames(case, log):
             expected = expected[:-1] if case.endswith("delay") else expected[:-2]
         if rows != expected:
             raise ValueError("wrong frame handoff or wrapper release")
+        view = index + 1
+        gate = f"KFRAME gate {parsed[1][2]} observed"
+        if not (log.index(f"KSESSION admitted {view}") < starts[index]
+                < log.index(gate, starts[index]) < log.index(f"KRECOVER bound view {view} local 1")):
+            raise ValueError("preview binding outside native frame lifetime")
+        if release[1] in rows and not (
+            log.index(f"KSESSION disconnect {view}") < log.index(release[1])
+            < log.index(f"KRECOVER wrapper {view} 1")
+        ):
+            raise ValueError("wrapper release outside retirement")
+        # The timing checker expects one parent followed by both child frames.
+        timing.extend(row for row in section if not index or row != windows[0])
     if len(set(pages)) != 2:
         raise ValueError("reused WebKit page")
-    timing = [row for row in log if row != native[starts[1] + 1]]
     binding.timing(case, timing)
 
 
 def check(case, record, log):
     check_times(case, record)
     scale = check_window(record, log)
-    check_input(log)
+    actual = actions(log)
     check_native_frames(case, log)
     delayed = case.endswith("delay")
     reason = "deadline" if delayed else "death"
     capture = lambda stage, expanded=False: f"KRECOVER capture {stage} {scale} {str(expanded).lower()}"
     report = lambda generation, state: f"KRECOVER report {generation} " + json.dumps(state, separators=(",", ":"))
-    native = [row for row in frames.records(log, "KRECOVER ") if not row.startswith("KRECOVER owner ")]
+    identity = binding.PREPARED_BUILD
+    pin = " ".join(identity.split()[:2])
+    exact = [f"KPIN exact {pin}", "KSELECT 1 Exact"]
+    retry = ["KSESSION key retry", 19, *exact]
+
+    # WebKit delivers policy and renderer reports on independent channels.
+    def ready(generation, state):
+        row = report(generation, state)
+        index = actual.index(row)
+        if actual[index - 1] == "KNAV refused":
+            return ["KNAV refused", row]
+        return [row, "KNAV refused"]
+
     deadline_rows = frames.records(log, "KRECOVER deadline ")
     if delayed:
         if len(deadline_rows) != 1 or not (m := re.fullmatch(r"KRECOVER deadline 1 ([0-9]+)", deadline_rows[0])):
@@ -215,53 +238,48 @@ def check(case, record, log):
         if not DEADLINE <= int(m[1]) < BUDGET:
             raise ValueError("wrong generation timer duration")
         retired = [report(1, DRAINED), "KRECOVER wrapper 1 1"]
-        retired.sort(key=native.index)
-        fault = [deadline_rows[0], "KRECOVER revoked 1 deadline", *retired,
+        retired.sort(key=actual.index)
+        fault = [deadline_rows[0], "KSESSION disconnect 1", "KRECOVER revoked 1 deadline", *retired,
                  "KRECOVER terminate retired 1", "KRECOVER termination 1 2"]
     else:
-        fault = ["KRECOVER termination 1 0", "KRECOVER revoked 1 death"]
+        fault = ["KRECOVER termination 1 0", "KSESSION disconnect 1", "KRECOVER revoked 1 death"]
     owner_rows = frames.records(log, "KRECOVER owner ")
     if len(owner_rows) != 1 or not (m := re.fullmatch(r"KRECOVER owner recovery-cleared (\d+) (\d+)", owner_rows[0])):
         raise ValueError("missing recovery owner deadline")
     if int(m[1]) != record["owner"]["pid"] or not 0 < int(m[2]) < BUDGET:
         raise ValueError("late or wrong recovery owner")
     closing = [report(2, RETIRED), "KRECOVER wrapper 2 1"]
-    closing.sort(key=native.index)
-    expected = [
-        "KRECOVER bound view 1 local 1", report(1, FIRST), capture("demo-1"), "KRECOVER armed 1",
-        *fault, "KRECOVER detached 1", "KRECOVER observer " + json.dumps(record["recovery"]),
-        "KRECOVER old peer gone", capture("recovery"), capture("recovery-details", True),
-        f"KRECOVER edit {EDITED_HASH}", REFUSAL, capture("recovery-refused", True),
-        f"KRECOVER edit {binding.PREPARED_BUILD.split()[2]}",
-        "KRECOVER bound view 2 local 1", report(2, FRESH), "KRECOVER stale completion 1",
-        "KRECOVER delivered 2", "KRECOVER duplicate completion 2", capture("demo-2", True),
-        *closing,
-    ]
-    if native != expected or record["observed"] != RETIRED:
-        raise ValueError(f"wrong {reason} retirement or recovery transition")
-    if not (log.index("KRECOVER detached 1") < log.index(owner_rows[0])
-            < log.index("KSESSION key history")):
+    closing.sort(key=actual.index)
+    # GTK and the supervisor both receive the owner's acknowledgement.
+    # Either can log it first. Both must precede the next shortcut.
+    owner_index = actual.index(owner_rows[0])
+    observer = "KRECOVER observer " + json.dumps(record["recovery"])
+    if not actual.index(observer) < owner_index < actual.index("KSESSION key history"):
         raise ValueError("wrong recovery owner acknowledgement order")
-    session = [row for row in frames.records(log, "KSESSION ") if "KSESSION key " not in row]
-    if session != [
-        "KSESSION inspected", "KSESSION admitted 1", "KSESSION open 1", "KSESSION expired",
-        "KSESSION disconnect 1", "KSESSION admitted 2", "KSESSION open 2",
-        "KSESSION stale rejected", "KSESSION disconnect 2", "KSESSION empty",
-        "KSESSION release confirmed", "KSESSION stopped",
-    ]:
-        raise ValueError("unexpected session admission, revocation or stop")
-    if frames.records(log, "KNAV") != ["KNAV start", "KNAV srcdoc", "KNAV refused"] * 2:
-        raise ValueError("unexpected navigation during recovery")
-    for key, effect in (("history", capture("recovery-details", True)),
-                        ("retry", REFUSAL),
-                        ("retire", "KSESSION disconnect 2")):
-        if log.index("KSESSION key " + key) >= log.index(effect):
-            raise ValueError("action missing before its effect")
-    retry = [i for i, line in enumerate(log) if line == "KSESSION key retry"]
-    order = [log.index(capture("recovery-details", True)), retry[0],
-             log.index(REFUSAL), retry[1], log.index("KSESSION admitted 2")]
-    if sorted(set(order)) != order:
-        raise ValueError("changed bytes refusal or corrected retry outside keyboard order")
+    actual.pop(owner_index)
+    expected = [
+        "/tmp/idle.png", "KBLANK idle", files("idle"), "KSESSION key open", 24,
+        "KSELECT 1 OnlyMatch", f"KBUILD inspect {identity}", "KSESSION inspected",
+        "/tmp/inspect.png", "KBLANK inspect", files("inspect", 3, 1, 2),
+        "KSESSION key preview", 28, *exact, f"KBUILD preview {identity}", "KSESSION admitted 1",
+        "KNAV start", "KNAV srcdoc", "KRECOVER bound view 1 local 1", f"KBUILD bind-1 {identity}",
+        "KSESSION open 1", "KSESSION expired", *ready(1, FIRST), capture("demo-1"),
+        "/tmp/demo-1.png", files("1", 1, 2), "KRECOVER armed 1", *fault,
+        "KRECOVER detached 1", observer,
+        "KRECOVER old peer gone", capture("recovery"), "/tmp/recovery.png", files("recovery"),
+        "KSESSION key history", 88, capture("recovery-details", True),
+        "/tmp/recovery-details.png", files("recovery-details"),
+        f"KRECOVER edit {EDITED_HASH}", *retry, REFUSAL, capture("recovery-refused", True),
+        "/tmp/recovery-refused.png", files("recovery-refused", 1, 2),
+        f"KRECOVER edit {identity.split()[2]}", *retry, f"KBUILD reload {identity}", "KSESSION admitted 2",
+        "KNAV start", "KNAV srcdoc", "KRECOVER bound view 2 local 1", f"KBUILD bind-2 {identity}",
+        "KSESSION open 2", "KSESSION stale rejected", *ready(2, FRESH), "KRECOVER stale completion 1",
+        "KRECOVER delivered 2", "KRECOVER duplicate completion 2", capture("demo-2", True),
+        "/tmp/demo-2.png", files("2", 1, 2), "KSESSION key retire", 16,
+        "KSESSION disconnect 2", "KSESSION empty", *closing, "KSESSION release confirmed", "KSESSION stopped",
+    ]
+    if actual != expected or record["observed"] != RETIRED:
+        raise ValueError(f"wrong {reason} retirement or recovery transition")
 
 
 def check_restart(live, empty, starts):

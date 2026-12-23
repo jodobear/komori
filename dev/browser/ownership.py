@@ -47,8 +47,8 @@ def check(case, record):
             raise ValueError("owner exceeded armed deadline")
     elif case.startswith("author-") and case not in INTERRUPTED:
         close = times["close"]
-        order = 0 < times["pending"] < close if case in RECOVERIES else 0 < close < times["pending"]
-        if not (type(close) is int and order
+        if not (type(close) is int
+                and (0 < times["pending"] < close if case in RECOVERIES else 0 < close < times["pending"])
                 and max(owner["exited"], times["disconnect"]) <= close + 5_000_000_000):
             raise ValueError("owner exceeded Close budget")
     if suspended and not (times["pending"] < owner["frozen"] <= stop - 500_000_000
@@ -76,8 +76,10 @@ def check(case, record):
         raise ValueError("unexpected helper count for shutdown phase")
     for child, status in owner["reaped"]:
         expected = 143 if case in ("bind-death", "author-death") and child == parent else 0
-        if case == "author-recover-death" and child == old["parent"]:
-            expected = 143
+        if case in RECOVERIES and child == old["parent"]:
+            # The supervisor sends SIGTERM on loss. After a deadline and
+            # wrapper release, WebKit terminates its old process with SIGKILL.
+            expected = 143 if case == "author-recover-death" else 137
         if (type(child) is not int or child <= 1 or child in seen or type(status) is not int
                 or status != expected):
             raise ValueError("unexpected helper exit")
