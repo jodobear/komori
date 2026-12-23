@@ -227,7 +227,7 @@ def frozen_checkout(head, scratch, dest):
     caller = Path.cwd()
     try:
         with (dest / "source.log").open("xb") as log:
-            subprocess.run(["git", "clone", "--no-hardlinks", "--no-checkout", "--quiet",
+            subprocess.run(["git", "clone", "--no-hardlinks", "--dissociate", "--no-checkout", "--quiet",
                             str(ROOT), str(source)], stdout=log, stderr=subprocess.STDOUT, check=True)
             subprocess.run(["git", "-C", str(source), "checkout", "--quiet", "--detach", head],
                            stdout=log, stderr=subprocess.STDOUT, check=True)

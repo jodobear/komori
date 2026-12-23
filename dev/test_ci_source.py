@@ -113,6 +113,20 @@ class SourceIsolation(unittest.TestCase):
         self.assertFalse((self.scratch / 'source').exists())
         self.assertFalse((self.dest / 'source-changed').exists())
 
+    def test_borrowed_source_objects_are_copied_before_upstream_retirement(self):
+        borrower = self.base / 'borrower'
+        subprocess.run(['git', 'clone', '--shared', '--quiet', str(self.repo), str(borrower)],
+                       check=True)
+        self.namespace['ROOT'] = borrower
+        with self.checkout():
+            self.assertFalse(Path('.git/objects/info/alternates').exists())
+            (self.repo / 'input').write_text('replacement\n')
+            self.git(self.repo, 'add', '.')
+            self.git(self.repo, 'commit', '--amend', '-m', 'Retire upstream source')
+            self.git(self.repo, 'reflog', 'expire', '--expire=now', '--all')
+            self.git(self.repo, 'prune', '--expire=now')
+            self.assertEqual(self.git(Path.cwd(), 'show', self.head + ':input'), 'original')
+
     def test_ignored_observations_survive_cleanup(self):
         with self.checkout():
             Path('ignored-marker').write_text('required observation\n')
