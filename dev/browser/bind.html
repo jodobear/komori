@@ -17,9 +17,11 @@ const scenario = __CASE__;
 const author = scenario.startsWith('author-');
 const replacement = ['author-replacement', 'author-replacement-close'].includes(scenario);
 const interrupted = ['author-death', 'author-suspend'].includes(scenario);
+const siblingClose = scenario === 'author-sibling-close';
 const pendingShutdown = ['author-quit', 'author-close', 'author-interrupt'].includes(scenario);
 const previewRecovery = ['author-recover-death', 'author-recover-delay'].includes(scenario);
-const parser = replacement || interrupted || pendingShutdown || previewRecovery || scenario === 'author-parser' || ['author-retry', 'author-workspace'].includes(scenario);
+const parser = replacement || interrupted || siblingClose || pendingShutdown || previewRecovery
+    || ['author-parser', 'author-retry', 'author-workspace'].includes(scenario);
 const events = [];
 const sessions = new Set();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -83,12 +85,15 @@ function current(slot, phase, ports = []) {
     return false;
 }
 
-function deliver(slot) {
-    if (current(slot, 'release') && slot.port) events.push(replacement ? 'fresh-delivery-' + slot.id : 'fresh-delivery');
-    else events.push(replacement || scenario === 'bind-overdue' ? 'late-discard-' + slot.id : 'late-discard');
+function deliver(slot, completion) {
+    if (current(slot, 'release') && slot.port) {
+        events.push(completion ?? (replacement ? 'fresh-delivery-' + slot.id : 'fresh-delivery'));
+    } else {
+        events.push(replacement || scenario === 'bind-overdue' ? 'late-discard-' + slot.id : 'late-discard');
+    }
 }
 
-function defer(slot) {
+function defer(slot, completion) {
     let released = false;
     return () => {
         if (sessions.has(slot) && released) {
@@ -96,7 +101,7 @@ function defer(slot) {
             return;
         }
         released = true;
-        deliver(slot);
+        deliver(slot, completion);
     };
 }
 
@@ -320,8 +325,9 @@ if (scenario === 'bind-foreign') {
     other.remove();
 }
 if (location.pathname === '/sibling') {
-    if (!interrupted || !first.port || !current(first, 'progress')) throw Error('missing sibling');
-    // The host confirms this binding only after retiring the other view.
+    if ((!interrupted && !siblingClose) || !first.port || !current(first, 'progress'))
+        throw Error('missing sibling');
+    // Fault trials confirm this binding only after retiring the other view.
     let active = first;
     if (scenario === 'author-death') {
         await new Promise(resolve => {
@@ -340,6 +346,18 @@ if (location.pathname === '/sibling') {
         stale();
         deliver(active);
         document.title = 'recovered';
+    } else if (siblingClose) {
+        const boundPort = first.port;
+        const complete = defer(first, 'complete-B-' + first.id);
+        // Parent-local work. The child never receives this completion.
+        globalThis.completeSibling = () => {
+            delete globalThis.completeSibling;
+            if (first.port !== boundPort || closed.has(boundPort))
+                throw Error('sibling port changed');
+            complete();
+            document.title = JSON.stringify(events);
+        };
+        events.push('hold-B-' + first.id);
     } else {
         location.assign('/forbidden-navigation');
     }
@@ -349,6 +367,7 @@ if (location.pathname === '/sibling') {
             retire(active);
             resolve();
         };
+        if (siblingClose) document.title = JSON.stringify(events);
     });
     removeEventListener('message', receive);
     document.title = JSON.stringify(events);
@@ -418,7 +437,7 @@ if (location.pathname === '/sibling') {
     let active = first;
     document.title = JSON.stringify(events);
     await new Promise(resolve => {
-        if (scenario === 'author-workspace' || pendingShutdown) {
+        if (scenario === 'author-workspace' || pendingShutdown || siblingClose) {
             globalThis.retireFixture = () => {
                 delete globalThis.retireFixture;
                 delete globalThis.reloadFixture;
@@ -470,7 +489,7 @@ if (location.pathname === '/sibling') {
                 resolve();
             };
         };
-        if (pendingShutdown) fetch('/pending');
+        if (pendingShutdown || siblingClose) fetch('/pending');
     });
     removeEventListener('message', receive);
 } else if (scenario === 'bind-repeat') {
@@ -569,6 +588,6 @@ if (location.pathname === '/sibling') {
 }
 if (!replacement && !previewRecovery && location.pathname !== '/sibling') {
     document.title = JSON.stringify(events);
-    if (!pendingShutdown) await fetch('/pending');
+    if (!pendingShutdown && !siblingClose) await fetch('/pending');
 }
 </script>

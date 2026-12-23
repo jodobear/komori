@@ -11,6 +11,7 @@ import recovery
 import replacement
 import request_review
 import shutdown
+import sibling_close
 import hashlib
 import json
 import os
@@ -68,9 +69,12 @@ def launch(case, disable, saved=None, storage=False):
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
     request = case in request_review.CASES
-    bound = case in binding.CASES or request
+    paired = case == sibling_close.CASE
+    if paired and disable:
+        raise ValueError("sibling Close requires observers")
+    bound = case in binding.CASES or request or paired
     staged = case.startswith("stage-")
-    author = case in binding.AUTHOR or request
+    author = case in binding.AUTHOR or request or paired
     name = "independent" if case in WEB or bound or staged else "valid"
     if case == "guard-shell":
         name = "optional"
@@ -111,7 +115,7 @@ def launch(case, disable, saved=None, storage=False):
         if case == "guard-shell":
             page = "shell.html"
             generator = HERE / "shell.mjs"
-        if author and (case in binding.PARSER or request):
+        if author and (case in binding.PARSER or request or paired):
             prepared = json.loads(sp.check_output(["node", generator], timeout=30))
             plans = json.dumps([prepared] * (4 if case in binding.REPLACEMENTS else 2)).encode()
             gate = (HERE / "author.js").read_text().replace("__PARSER__", "true")
@@ -165,7 +169,7 @@ def launch(case, disable, saved=None, storage=False):
         files.append(directory / "plans.json")
     if author:
         files.extend([directory / "first.js", directory / "second.js"])
-        if case in binding.PARSER or request:
+        if case in binding.PARSER or request or paired:
             keep("parser", b"author-parser")
             files.append(directory / "parser")
         if not disable:
@@ -185,7 +189,7 @@ def launch(case, disable, saved=None, storage=False):
     if case in WEB or author or ((guarded or bound) and not disable):
         keep("frames.so", frames.build())
         files.append(directory / "frames.so")
-    if case in binding.WORKSPACE or request:
+    if case in binding.WORKSPACE or request or paired:
         files.extend([manifest, HERE.parent / "picker.py"])
     if request:
         files.extend([HERE / "request_review.py", HERE / "binding.py"])
@@ -221,7 +225,7 @@ def launch(case, disable, saved=None, storage=False):
     args = command(directory, keep, files, case, disable)
     if storage:
         files.extend([HERE / "bound_storage.py", HERE / "test_bound_storage.py"])
-    if case in binding.WORKSPACE or request:
+    if case in binding.WORKSPACE or request or paired:
         import picker
         picker.keyboard_display(args, files, directory, keep, 1)
     if request:
@@ -250,6 +254,8 @@ def launch(case, disable, saved=None, storage=False):
         files.extend([generator, HERE.parent / "kehto/source.mjs"])
     if bound:
         files.extend([HERE / "owner.rs", HERE / "ownership.py", HERE / "binding.py", HERE / "test_binding.py"])
+    if paired:
+        files.extend([HERE / "sibling_close.py", HERE / "test_sibling_close.py"])
     if case in binding.SHUTDOWNS:
         files.extend([HERE / "shutdown.py", HERE / "test_shutdown.py"])
     if case == "guard-shell":
@@ -360,6 +366,15 @@ def verify_run(case, run, body, keep, output, log):
         request_review.verify(case, records[0], log)
         print("Baseline missing Review confirmed" if case == request_review.RED else "Host request review matched")
         return records[0]
+    if case == sibling_close.CASE:
+        primary_log = sibling_close.verify(records[0], log)
+        demo.verify(keep, "author-first", output, primary_log)
+        timeline = records[0]["timeline"]
+        demo.check_first_capture(log, timeline["close"], pending=timeline["pending"])
+        print("Primary Close and sibling parent-local completion matched")
+        return records[0]
+    if case == "author-first":
+        demo.check_first_capture(log, records[0]["timeline"]["close"])
     if case in binding.RECOVERIES:
         recovery.check(case, records[0], log)
         print(f"Preview recovery matched {case}")
@@ -411,9 +426,10 @@ def check(case, record):
         raise ValueError("wrong display or network")
     if not exact(record["engine"], [2, 54, 3, True, False, False]):
         raise ValueError("unreviewed engine or settings")
+    paired = case == sibling_close.CASE
     request = case in request_review.CASES
-    author = case in binding.AUTHOR or request
-    workspace = case in binding.WORKSPACE or request
+    author = case in binding.AUTHOR or request or paired
+    workspace = case in binding.WORKSPACE or request or paired
     before_preview = case in binding.NO_PREVIEW
     pids = [record["kwin"], record["client"]]
     if not before_preview:
@@ -423,14 +439,16 @@ def check(case, record):
     if any(type(pid) is not int or pid <= 1 for pid in pids) or len(set(pids)) != len(pids):
         raise ValueError("ambiguous process")
     hits = [["/start", None], ["/control", "control=1"]]
-    if case in binding.INTERRUPTED:
+    if paired:
+        hits.append(["/pending", "control=1"])
+    if case in binding.INTERRUPTED or paired:
         hits += [["/sibling", None], ["/control", "control=2"]]
     if case in binding.RECOVERIES:
         hits += [["/pending-old", "control=1"], ["/start", None], ["/control", "control=1"]]
     if case in ("bind-child-load", "bind-child-hello"):
         hits.extend([["/barrier", None], ["/resume", "control=1"]])
     times = record["port_times"]
-    bound = case in binding.CASES or request
+    bound = case in binding.CASES or request or paired
     if bound or case in containment.CASES:
         if times != []:
             raise ValueError("unexpected port times")
@@ -440,7 +458,8 @@ def check(case, record):
         check_lab(case, record, hits, times)
     if case == "bind-overdue":
         hits.append(["/overdue", "control=1"])
-    hits.append(["/pending", "control=1"])
+    if not paired:
+        hits.append(["/pending", "control=1"])
     if case == "author-death":
         hits.append(["/recover", "control=2"])
     if before_preview:
@@ -452,12 +471,13 @@ def check(case, record):
         action = action.removesuffix("-once")
     samples = {"death": 3, "suspend": 5, "overdue": 6}.get(action, 4)
     if case == "bind-demo" or author:
-        demo.resources(record)
-        samples += demo.capture_count(case)
+        profile = dict(record, case="author-first") if paired else record
+        demo.resources(profile)
+        samples += demo.capture_count(profile["case"])
         if case in binding.SINGLE:
             samples -= 1  # Only one active-window check at shutdown.
         if workspace:
-            samples += demo.capture_count(case)  # check focus again immediately before input
+            samples += demo.capture_count(profile["case"])  # check focus again immediately before input
         if case in binding.RECOVERIES:
             samples += 1  # replace one key check with two fault-edge checks
     if not exact(record["focus"], [[[record["client"], True]]] * samples):
@@ -476,7 +496,9 @@ def check(case, record):
         control = record["control"]
         if type(control) is not int or not 0 < control < 65536 or not exact(record["accepted"], [control]):
             raise ValueError("unexpected TCP contact or missing positive control")
-        if case in binding.SHUTDOWNS:
+        if paired:
+            fields.update(sibling_close.TIMES)
+        elif case in binding.SHUTDOWNS:
             fields.update(shutdown.TIMES)
             if case in binding.REPEATED:
                 fields.update(shutdown.REPEAT_TIMES)
@@ -484,15 +506,17 @@ def check(case, record):
             fields.add("close")
         if workspace and case not in binding.SHUTDOWNS:
             fields.update(("shortcut", "retired"))
-        demo.resources(record, "renderer", "web_samples")
+        demo.resources(profile, "renderer", "web_samples")
     if (
         set(timeline) != fields
         or any(type(t) is not int for t in timeline.values())
         or (times and times[-1] >= timeline["pending"])
-        or (not before_preview and not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"])
+        or (not (before_preview or paired) and not 0 < timeline["pending"] < timeline["stop"] < timeline["disconnect"])
     ):
         raise ValueError("work did not span first stop")
-    if workspace and case not in binding.SHUTDOWNS:
+    if paired:
+        sibling_close.check_record(record)
+    if workspace and not paired and case not in binding.SHUTDOWNS:
         ready = timeline["retired"]
         observed = before_preview or (
             timeline["pending"] < timeline["close"] if case in binding.RECOVERIES
@@ -680,7 +704,7 @@ if __name__ == "__main__":
     selection = {"all": CASES, "containment": containment.CASES, "binding": binding.BINDING,
                  "author": binding.AUTHOR, "workspace": binding.WORKSPACE,
                  "author-shutdown": binding.SHUTDOWNS, "author-recovery": binding.RECOVERIES}
-    parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + request_review.CASES + tuple(selection))
+    parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + request_review.CASES + (sibling_close.CASE,) + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
     parser.add_argument("--bound-storage", action="store_true",
                         help="observe stores in bound frames during replacement or immediate Close and restart")
@@ -690,6 +714,8 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if options.case in request_review.CASES and options.disable_observer:
         parser.error("request review requires observers")
+    if options.case == sibling_close.CASE and options.disable_observer:
+        parser.error("sibling Close requires observers")
     if options.bound_storage and (options.case not in bound_storage.CASES or options.disable_observer):
         parser.error("bound storage requires author-replacement or author-first with observers")
     if options.verify and (options.case in selection or options.disable_observer):

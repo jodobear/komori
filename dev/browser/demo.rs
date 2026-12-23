@@ -30,6 +30,16 @@ use history::{Event, History};
 const FIXTURE_MANIFEST: &[u8] = include_bytes!("../admission/independent.json");
 const DIGEST: &str = "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163";
 
+fn sibling_close_active() -> bool {
+    env::var("CASE").as_deref() == Ok("author-sibling-close")
+}
+
+fn quit_after_disposal() {
+    glib::timeout_add_local_once(Duration::from_millis(250), || {
+        relm4::main_application().quit();
+    });
+}
+
 fn main() -> io::Result<()> {
     // SAFETY: getppid takes no arguments and has no prerequisites.
     let parent = unsafe { libc::getppid() };
@@ -50,6 +60,7 @@ fn main() -> io::Result<()> {
                 | "author-replacement-close"
                 | "author-death"
                 | "author-suspend"
+                | "author-sibling-close"
                 | "author-recover-death"
                 | "author-recover-delay"
                 | "author-inert"
@@ -198,6 +209,9 @@ mod webkit {
                             replacement::notice(&name, &message)
                         } else {
                             match name.as_str() {
+                                "workspace-released-1" if sibling && sibling_close_active() => {
+                                    Action::SiblingReleased
+                                }
                                 "workspace-released-1" if workspace::active() => {
                                     Action::Released(1)
                                 }
@@ -448,6 +462,8 @@ enum Action {
     Hold,
     SiblingBound,
     SiblingProgress,
+    ProgressSibling,
+    SiblingReleased,
     RecoveryBound,
     SiblingClosed(String),
     NavigationBlocked,
@@ -585,7 +601,7 @@ impl FixtureSessions {
         view.evaluate(c"globalThis.confirmFixture(1)");
     }
 
-    fn close(&mut self, generation: u8, final_close: bool) {
+    fn withdraw(&mut self, generation: u8) -> Port {
         assert_eq!(self.generation, generation);
         let port = self.live.take().expect("bound generation");
         if let Some(held) = &self.held {
@@ -603,8 +619,14 @@ impl FixtureSessions {
             assert!(self.request_end.is_some(), "pending prompt");
         }
         self.host.close(&port).expect("close once");
-        assert!(self.host.is_empty() && self.disconnected.replace(false));
+        assert!(self.disconnected.replace(false));
         self.record(Event::Closed(generation));
+        port
+    }
+
+    fn close(&mut self, generation: u8, final_close: bool) {
+        self.withdraw(generation);
+        assert!(self.host.is_empty());
         if final_close {
             if let Some(held) = self.held.take() {
                 assert_eq!(self.host.reject(held), Err(komori::Error::Revoked));
@@ -639,6 +661,14 @@ impl Sibling {
         host.inspect(&prompt).expect("live sibling");
         prompt
     }
+
+    fn inspect(host: &mut Sessions, prompt: &Prompt) {
+        let (build, scope) = host
+            .inspect(prompt)
+            .expect("original sibling prompt survived");
+        assert_eq!(build.hash(), DIGEST);
+        assert_eq!(scope.author(), "cd".repeat(32));
+    }
 }
 
 enum WorkspaceRetirement {
@@ -650,8 +680,19 @@ enum WorkspaceRetirement {
     },
 }
 
+#[derive(PartialEq, Eq)]
+enum SiblingClose {
+    Binding,
+    Ready,
+    PrimaryDetached,
+    Progress,
+    Retiring { removed: bool, released: bool },
+    Retired,
+}
+
 struct Demo {
     sibling: Option<Sibling>,
+    sibling_close: Option<SiblingClose>,
     view: Option<webkit::View>,
     sessions: Option<FixtureSessions>,
     root: gtk::ApplicationWindow,
@@ -721,7 +762,9 @@ fn controls(sender: ComponentSender<Demo>, reload: gtk::Button, close: gtk::Butt
             .chain(automated.then_some(match env::var("CASE").as_deref() {
                 Ok("author-death" | "author-suspend") => ("hold", Action::Hold),
                 _ => ("retire", Action::ClickClose),
-            }));
+            }))
+            .chain(sibling_close_active().then_some(("hold", Action::Hold)))
+            .chain(sibling_close_active().then_some(("progress-sibling", Action::ProgressSibling)));
         let stop = if workspace::pending_shutdown() {
             &[("inspect-stop", Action::InspectStop)][..]
         } else {
@@ -967,9 +1010,9 @@ impl Demo {
             (1, true, false) if title == PROBE_TITLE => {
                 if let Some(raw) = self.title_probe.take() {
                     observe!("KDIAG title probe");
-                    self.reload.set_sensitive(true);
+                    self.reload.set_sensitive(self.sibling_close.is_none());
                     view.widget().set_focusable(true);
-                    self.close.set_sensitive(true);
+                    self.close.set_sensitive(self.sibling_close.is_none());
                     self.snapshot(view, true, "/tmp/demo-1.png", raw);
                 }
             }
@@ -1156,10 +1199,11 @@ impl SimpleComponent for Demo {
             replacement: replacement::active().then(replacement::Flow::default),
             recovery,
             request,
-            preview: recovery::active().then_some(preview),
+            preview: (recovery::active() || sibling_close_active()).then_some(preview),
             retirement: None,
             shutdown: None,
             sibling: None,
+            sibling_close: sibling_close_active().then_some(SiblingClose::Binding),
             view: Some(view),
             root,
             reload,
@@ -1197,9 +1241,40 @@ impl SimpleComponent for Demo {
             self.replacement = Some(flow);
         } else {
             let message = match message {
+                Action::SiblingClosed(title) if self.sibling_close.is_some() => {
+                    self.sibling_close_report(title);
+                    return;
+                }
+                Action::ProgressSibling => {
+                    assert!(self.sibling_close == Some(SiblingClose::PrimaryDetached));
+                    self.sibling_close = Some(SiblingClose::Progress);
+                    observe!("KPAIR progress B");
+                    self.sibling
+                        .as_ref()
+                        .unwrap()
+                        .view
+                        .evaluate(c"globalThis.completeSibling()");
+                    return;
+                }
+                Action::SiblingReleased => {
+                    let Some(SiblingClose::Retiring { released, .. }) = &mut self.sibling_close
+                    else {
+                        panic!("unexpected sibling release");
+                    };
+                    assert!(!*released);
+                    *released = true;
+                    println!("sibling released");
+                    self.finish_sibling_retirement();
+                    return;
+                }
+                Action::Stop(reason) if self.sibling_close.is_some() => {
+                    self.stop_sibling_close(reason);
+                    return;
+                }
                 Action::Title(title) if self.workspace.is_some() && self.view.is_some() => {
                     self.workspace_report(title);
                     self.finish_shutdown();
+                    self.finish_primary_retirement();
                     return;
                 }
                 message => message,
@@ -1207,6 +1282,7 @@ impl SimpleComponent for Demo {
             self.dispatch(message, sender);
         }
         self.finish_shutdown();
+        self.finish_primary_retirement();
         if let Some(history) = self
             .sessions
             .as_ref()
@@ -1218,6 +1294,115 @@ impl SimpleComponent for Demo {
 }
 
 impl Demo {
+    fn finish_primary_retirement(&mut self) {
+        if self.sibling_close != Some(SiblingClose::Ready)
+            || !matches!(
+                self.retirement,
+                Some(WorkspaceRetirement::Frame {
+                    released: true,
+                    removal_reported: true,
+                    ..
+                })
+            )
+        {
+            return;
+        }
+        let view = self.view.take().expect("primary view");
+        view.stop();
+        self.preview
+            .as_ref()
+            .expect("primary preview")
+            .set_child(gtk::Widget::NONE);
+        drop(view);
+        self.sibling_close = Some(SiblingClose::PrimaryDetached);
+        observe!("KPAIR detached A");
+        println!("primary detached");
+    }
+
+    fn sibling_close_report(&mut self, title: String) {
+        let sibling = self.sibling.as_mut().expect("sibling view");
+        let session = self.sessions.as_mut().expect("workspace");
+        match &mut self.sibling_close {
+            Some(SiblingClose::Binding) => {
+                assert!(title.ends_with("\"hold-B-1\"]"));
+                assert_eq!(session.host.len(), 2);
+                let (build, scope) = session
+                    .host
+                    .inspect(session.held.as_ref().expect("primary prompt"))
+                    .expect("live primary prompt");
+                assert_eq!(build.hash(), DIGEST);
+                assert_eq!(scope.author(), "ab".repeat(32));
+                let (_, prompt) = sibling.pending.as_ref().expect("sibling prompt");
+                Sibling::inspect(&mut session.host, prompt);
+                self.sibling_close = Some(SiblingClose::Ready);
+                self.close.set_sensitive(true);
+                observe!("KPAIR pending A B");
+                println!("sibling ready {title}");
+            }
+            Some(SiblingClose::Progress) => {
+                assert!(title.ends_with("\"complete-B-1\"]"));
+                assert_eq!(session.host.len(), 1);
+                assert!(session.live.is_none() && session.held.is_none());
+                let (port, prompt) = sibling.pending.take().expect("original sibling prompt");
+                Sibling::inspect(&mut session.host, &prompt);
+                println!("sibling progress {title}");
+                session.host.reject(prompt).expect("deny sibling once");
+                observe!("KPAIR reject B");
+                session.host.close(&port).expect("close sibling once");
+                assert!(session.host.is_empty());
+                assert_eq!(session.host.deny(&port), Err(komori::Error::Revoked));
+                observe!("KPAIR closed B");
+                observe!("KSESSION empty");
+                self.sibling_close = Some(SiblingClose::Retiring {
+                    removed: false,
+                    released: false,
+                });
+                sibling.view.evaluate(c"globalThis.retireSibling()");
+            }
+            Some(SiblingClose::Retiring { removed, .. }) => {
+                assert!(!*removed && title.ends_with("\"remove-1\"]"));
+                *removed = true;
+                println!("sibling retired {title}");
+                self.finish_sibling_retirement();
+            }
+            _ => panic!("unexpected sibling report"),
+        }
+    }
+
+    fn finish_sibling_retirement(&mut self) {
+        if self.sibling_close
+            == Some(SiblingClose::Retiring {
+                removed: true,
+                released: true,
+            })
+        {
+            let sibling = self.sibling.take().expect("retired sibling view");
+            assert!(sibling.pending.is_none());
+            sibling.view.stop();
+            drop(sibling);
+            self.sibling_close = Some(SiblingClose::Retired);
+            observe!("KPAIR detached B");
+        }
+    }
+
+    fn stop_sibling_close(&mut self, reason: &'static str) {
+        assert_eq!(reason, "quit");
+        assert!(self.sibling_close == Some(SiblingClose::Retired));
+        assert!(self.view.is_none() && self.sibling.is_none());
+        if let Some((_, count)) = &mut self.shutdown {
+            assert_eq!(*count, 1);
+            *count = 2;
+            let session = self.sessions.as_mut().expect("workspace");
+            assert!(session.host.is_empty());
+            session.host.stop();
+            observe!("KSESSION stopped");
+            quit_after_disposal();
+        } else {
+            self.shutdown = Some((reason, 1));
+        }
+        println!("stop {reason}");
+    }
+
     fn acknowledge_shutdown(&mut self, reason: &'static str) {
         if let Some((first, count)) = &mut self.shutdown {
             assert_eq!(reason, *first);
@@ -1286,9 +1471,7 @@ impl Demo {
         self.root.set_child(gtk::Widget::NONE);
         // Drop the view while GTK can still report main-frame disposal.
         self.view.take();
-        glib::timeout_add_local_once(Duration::from_millis(250), || {
-            relm4::main_application().quit();
-        });
+        quit_after_disposal();
     }
 
     fn dispatch(&mut self, message: Action, sender: ComponentSender<Self>) {
@@ -1325,7 +1508,19 @@ impl Demo {
             Action::Hold => {
                 assert!(self.sibling.is_none());
                 observe!("KSIBLING launch");
-                let admitted = FixtureSessions::original();
+                let admitted = if self.sibling_close.is_some() {
+                    assert!(self.sibling_close == Some(SiblingClose::Binding));
+                    let build = self
+                        .workspace
+                        .as_ref()
+                        .expect("workspace")
+                        .verify(&mut History::default())
+                        .expect("exact prepared sibling");
+                    workspace_build("sibling", &build);
+                    build
+                } else {
+                    FixtureSessions::original()
+                };
                 let view = webkit::View::new(sender, true);
                 view.start(true);
                 self.sibling = Some(Sibling {
@@ -1347,18 +1542,18 @@ impl Demo {
                 let prompt = Sibling::prompt(host, &port);
                 sibling.pending = Some((port, prompt));
                 observe!("KSIBLING bound");
-                view.evaluate(c"globalThis.holdFixture()");
+                if self.sibling_close.is_some() {
+                    sibling.view.evaluate(c"globalThis.confirmFixture(1)");
+                } else {
+                    view.evaluate(c"globalThis.holdFixture()");
+                }
             }
             Action::SiblingProgress => {
                 let sibling = self.sibling.as_mut().unwrap();
                 assert!(sibling.reason.is_some());
                 let host = &mut self.sessions.as_mut().unwrap().host;
                 let (port, prompt) = sibling.pending.take().unwrap();
-                let (build, scope) = host
-                    .inspect(&prompt)
-                    .expect("original sibling prompt survived");
-                assert_eq!(build.hash(), DIGEST);
-                assert_eq!(scope.author(), "cd".repeat(32));
+                Sibling::inspect(host, &prompt);
                 host.reject(prompt).unwrap();
                 observe!("KSIBLING resolved");
                 if sibling.reason == Some("death") {
@@ -1657,7 +1852,28 @@ impl Demo {
                         println!("retired");
                         return;
                     }
-                    session.close(generation, true);
+                    if self.sibling_close.is_some() {
+                        assert!(self.sibling_close == Some(SiblingClose::Ready));
+                        assert_eq!(generation, 1);
+                        assert_eq!(session.host.len(), 2);
+                        observe!("KPAIR close A");
+                        let port = session.withdraw(generation);
+                        let prompt = session.held.take().expect("primary prompt");
+                        assert_eq!(session.host.reject(prompt), Err(komori::Error::Revoked));
+                        assert_eq!(session.host.deny(&port), Err(komori::Error::Revoked));
+                        observe!("KPAIR stale A prompt port");
+                        assert_eq!(session.host.len(), 1);
+                        let (_, prompt) = self
+                            .sibling
+                            .as_ref()
+                            .and_then(|sibling| sibling.pending.as_ref())
+                            .expect("original sibling prompt");
+                        Sibling::inspect(&mut session.host, prompt);
+                        observe!("KPAIR pending B");
+                        self.workspace.as_mut().unwrap().pin = None;
+                    } else {
+                        session.close(generation, true);
+                    }
                     self.status
                         .set_label(&format!("Generation {generation} closed"));
                     self.publisher
@@ -1767,6 +1983,8 @@ impl Demo {
                 println!("stop {reason}");
             }
             Action::Invalid
+            | Action::ProgressSibling
+            | Action::SiblingReleased
             | Action::ReplacementReport(_)
             | Action::FromView(..)
             | Action::RendererTerminated(_)

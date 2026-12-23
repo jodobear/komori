@@ -668,6 +668,61 @@ class BindingTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     demo.check_labels(labels + wrong, 2, expected)
 
+    def test_first_capture_fits_the_native_preview(self):
+        trace = [
+            "KBUILD preview " + FIXTURE,
+            "KSESSION admitted 1",
+            "KNAV start",
+            "KBUILD bind-1 " + FIXTURE,
+            "KSESSION open 1",
+            "KSESSION expired", "KDIAG title probe",
+            "KPAINT /tmp/demo-1.png Saved start_us=100000 end_us=200000",
+            "KCAPTURE first 1000000000 1350000000",
+            "KFILES 1 [(1, 1), (1, 16), (2, 1), (2, 16)]",
+            "KSESSION key retire",
+        ]
+        close = 1_350_000_000
+        demo.check_paint(trace, [("demo-1", True)])
+        demo.check_first_capture(trace, close)
+
+        too_early = trace.copy()
+        too_early[8] = too_early[8].replace("1350000000", "1349999999")
+        with self.assertRaises(ValueError):
+            demo.check_first_capture(too_early, close - 1)
+        pair = [*trace[:-1], "KSIBLING launch", trace[-1]]
+        demo.check_first_capture(pair, close + 1, pending=1_150_000_000)
+        with self.assertRaisesRegex(ValueError, "before first prompt expiry"):
+            demo.check_first_capture(pair, close + 1, pending=1_149_999_999)
+        with self.assertRaises(ValueError):
+            demo.check_first_capture(pair, close, pending=1_150_000_000)
+        with self.assertRaises(ValueError):
+            demo.check_first_capture(["KSIBLING launch", *trace], close + 1, pending=1_150_000_000)
+
+        # A per-image duration can meet its deadline yet exceed the entire
+        # independently observed Preview-to-Close interval.
+        late = trace.copy()
+        late[7] = late[7].replace("end_us=200000", "end_us=200001")
+        demo.check_paint(late, [("demo-1", True)])
+        with self.assertRaisesRegex(ValueError, "paint cannot fit before Close"):
+            demo.check_first_capture(late, close)
+        with self.assertRaisesRegex(ValueError, "paint cannot fit before Close"):
+            demo.check_first_capture(trace, close - 1)
+
+        retries = [*trace[:7], "KPAINT /tmp/demo-1.png MissingInk start_us=100000 end_us=100001",
+                   trace[7].replace("start_us=100000", "start_us=100001"), *trace[8:]]
+        demo.check_paint(retries, [("demo-1", True)])
+        demo.check_first_capture(retries, close)
+        for wrong in (
+            [*trace[1:2], trace[0], *trace[2:]],
+            [*trace[:3], trace[7], *trace[3:7], *trace[8:]],
+            [*trace[:8], *trace[9:], trace[7]],
+            [*trace[:8], *trace[9:]],
+            [*trace[:9], *trace[8:]],
+            [*trace[:8], trace[8] + " 1", *trace[9:]],
+        ):
+            with self.subTest(trace=wrong), self.assertRaises(ValueError):
+                demo.check_first_capture(wrong, close)
+
     def test_rejected_reload(self):
         fields = ["Reload refused", "HTML differs from the signed hash", "No bound document",
                   "No grant", "Frame 1 retired", "Retry", "Close"]
@@ -723,6 +778,6 @@ class BindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 15 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 16 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete binding controls")
     print("Binding controls passed")

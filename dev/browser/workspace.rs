@@ -14,6 +14,7 @@ const RECORDING: &str = "/tmp/recording";
 
 pub(super) fn active() -> bool {
     env::var("CASE").as_deref() == Ok("author-workspace")
+        || sibling_close_active()
         || replacement::active()
         || recovery::active()
         || pending_shutdown()

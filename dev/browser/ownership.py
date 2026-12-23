@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 from binding import INTERRUPTED, NO_PREVIEW, RECOVERIES, SHUTDOWNS
+from sibling_close import CASE as SIBLING_CLOSE
 
 
 def build():
@@ -21,7 +22,8 @@ def check(case, record):
     fields = {"pid", "reaped", "exited"}
     if not before_preview:
         fields.update(("parent", "helper"))
-    paired = case in ("author-death", "author-suspend")
+    pair_close = case == SIBLING_CLOSE
+    paired = case in INTERRUPTED or pair_close
     if paired:
         fields.update(("sibling", "sibling_parent"))
     if suspended:
@@ -37,7 +39,7 @@ def check(case, record):
     stop = times["stop"]
     if not stop < owner["exited"] <= stop + 5_000_000_000:
         raise ValueError("owner exceeded original deadline")
-    if not before_preview and not stop < times["disconnect"] <= stop + 5_000_000_000:
+    if not (before_preview or pair_close) and not stop < times["disconnect"] <= stop + 5_000_000_000:
         raise ValueError("late disconnect")
     if before_preview:
         if not 0 < times["close"] < stop or owner["exited"] > times["close"] + 5_000_000_000:
@@ -45,7 +47,7 @@ def check(case, record):
     elif case in SHUTDOWNS:
         if not 0 < times["armed"] < stop or owner["exited"] > times["armed"] + 5_000_000_000:
             raise ValueError("owner exceeded armed deadline")
-    elif case.startswith("author-") and case not in INTERRUPTED:
+    elif case.startswith("author-") and case not in INTERRUPTED and not pair_close:
         close = times["close"]
         if not (type(close) is int
                 and (0 < times["pending"] < close if case in RECOVERIES else 0 < close < times["pending"])
