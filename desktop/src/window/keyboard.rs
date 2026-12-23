@@ -161,7 +161,7 @@ fn restore_focus(target: &gtk::Widget) -> bool {
     target.grab_focus()
 }
 
-fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::ScrolledWindow {
+fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::Overlay {
     let rows = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let shortcuts = gtk::ShortcutController::new();
     for (action, description) in [
@@ -193,7 +193,12 @@ fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::Sc
     popover.add_controller(shortcuts);
 
     let scroll = gtk::ScrolledWindow::builder()
+        .accessible_role(gtk::AccessibleRole::Group)
         .hscrollbar_policy(gtk::PolicyType::Never)
+        .margin_start(4)
+        .margin_end(4)
+        .margin_top(4)
+        .margin_bottom(4)
         .focusable(true)
         .min_content_height(48)
         .max_content_height(172)
@@ -201,7 +206,21 @@ fn shortcut_reference(popover: &gtk::Popover, app: &gtk::Application) -> gtk::Sc
         .child(&rows)
         .build();
     scroll.update_property(&[gtk::accessible::Property::Label("Inspector shortcuts")]);
+
+    // Changing the scroller's own frame would resize the popup on every Tab.
+    let overlay = gtk::Overlay::new();
+    overlay.set_child(Some(&scroll));
+    let ring = gtk::Frame::builder()
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .can_target(false)
+        .build();
+    ring.add_css_class("komori-shortcuts-focus");
     scroll
+        .bind_property("has-focus", &ring, "visible")
+        .sync_create()
+        .build();
+    overlay.add_overlay(&ring);
+    overlay
 }
 
 fn label(text: &str) -> gtk::Label {
