@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local pre-push checks. Keep one private, revision-bound transcript per stage."""
+"""Check local CI stages and validate hosted job transcripts."""
 import contextlib
 import hashlib
 import os
@@ -89,16 +89,21 @@ approval-expiry-boundary approval-expiry-install approval-expiry-deadline
 approval-expiry-invalidate approval-expiry-replacement
 """.split()
 
+ALL_FAULTS = FAULTS + """
+approval-author approval-canonical-length approval-raw-length original-filter
+endpoint-owner deadline-overflow peer-disconnected commit-ceiling
+""".split()
+
 
 def validate(name, log):
     if re.search(r"^test result: FAILED|^test .+ \.\.\. (ignored|FAILED)|^FAILED\b", log, re.M):
         raise ValueError(f"ignored or failed test in {name}")
-    if name == "mutations":
+    if name in ("mutations", "all-mutations"):
         observed = re.findall(r"^killed (\S+): regression failed, clean control passed; evidence .+$", log, re.M)
-        if sorted(observed) != sorted(FAULTS):
+        if sorted(observed) != sorted(FAULTS if name == "mutations" else ALL_FAULTS):
             raise ValueError("expected each CI mutation exactly once")
         return
-    if name == "native":
+    if name in ("native", "runtime"):
         for case in ("valid optional independent required signature changed duplicate ambiguous "
                      "blank uppercase kind missing malformed").split():
             if len(re.findall(rf"^{case} (?:allow|deny .+)$", log, re.M)) != 1:
@@ -163,6 +168,9 @@ def validate(name, log):
             raise ValueError("incomplete or conflicting control results")
         if name == "controls":
             return
+    # Hosted runtime and controls run in separate jobs. Local native requires both.
+    if name == "runtime":
+        name = "native"
     expected = {
         "native": [
                    (1, r"test tests::prompt_and_newline_share_one_write \.\.\. ok"),
@@ -274,6 +282,10 @@ def check_environment(dest):
 
 def main():
     os.chdir(ROOT)
+    if (len(sys.argv) == 3 and sys.argv[1] == "--check-log"
+            and sys.argv[2] in ("release", "runtime", "all-mutations")):
+        validate(sys.argv[2], sys.stdin.read())
+        return
     head = revision()
     if len(sys.argv) == 3 and sys.argv[1] == "--verify":
         verify(Path(sys.argv[2]), head)
@@ -281,7 +293,7 @@ def main():
         return
     controls_only = sys.argv[1:] == ["--controls"]
     if len(sys.argv) != 1 and not controls_only:
-        raise SystemExit("usage: dev/ci [--controls | --verify DIRECTORY]")
+        raise SystemExit("usage: dev/ci [--controls | --verify DIRECTORY | --check-log {release,runtime,all-mutations}]")
     scratch = Path(tempfile.mkdtemp(prefix="komori-ci-"))
     evidence = os.environ.get("KOMORI_EVIDENCE_DIR")
     dest = Path(tempfile.mkdtemp(prefix="komori-ci-", dir=evidence)) if evidence else scratch

@@ -8,6 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Check when CI may reuse a PR result
         run: python3 -B dev/test-passed-pr.py
       - name: CI gate, synthetic grant and headless controls
@@ -26,6 +28,8 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Install pinned Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -33,13 +37,19 @@ jobs:
           # PRs read the shared cache. Only master and manual runs write it.
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Release candidate controls
-        run: python3 -B dev/test-release.py
+        shell: bash
+        run: |
+          python3 -B dev/test-release.py 2>&1 | tee "$RUNNER_TEMP/release.log"
+          dev/ci --check-log release < "$RUNNER_TEMP/release.log"
       - name: Fetch locked dependencies before offline verification
         run: cargo +1.100.1 fetch --locked
       - name: Native checks, signed fixtures and scripted replay
         env:
           TMPDIR: ${{ runner.temp }}
-        run: dev/check-u1 runtime
+        shell: bash
+        run: |
+          dev/check-u1 runtime 2>&1 | tee "$RUNNER_TEMP/runtime.log"
+          dev/ci --check-log runtime < "$RUNNER_TEMP/runtime.log"
 
   # Dependencies build once. Each mutation still compiles its own Komori.
   mutations:
@@ -56,6 +66,8 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Install pinned Rust
         run: rustup toolchain install 1.100.1 --profile minimal
       - name: Fetch locked dependencies before offline verification
@@ -63,7 +75,10 @@ jobs:
       - name: Every mutation must fail its named test
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 -B dev/mutate-host.py --warm-deps
+        shell: bash
+        run: |
+          python3 -B dev/mutate-host.py --warm-deps 2>&1 | tee "$RUNNER_TEMP/mutations.log"
+          dev/ci --check-log all-mutations < "$RUNNER_TEMP/mutations.log"
 
   offline-inspector:
     runs-on: ubuntu-24.04
@@ -73,6 +88,8 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Install GTK and Rust development tools
         run: |
           sudo apt-get update

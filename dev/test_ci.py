@@ -67,10 +67,13 @@ class Gate(unittest.TestCase):
         self.assertEqual(workflow.split("on:\n", 1)[1].split("permissions:", 1)[0], "  workflow_call:\n")
         # Hosted CI names no mutation, so it runs every one, including FAULTS.
         self.assertEqual([line.strip() for line in workflow.splitlines() if "mutate-host.py" in line],
-                         ["run: python3 -B dev/mutate-host.py --warm-deps"])
+                         ['python3 -B dev/mutate-host.py --warm-deps 2>&1 | tee "$RUNNER_TEMP/mutations.log"'])
+        for name in ("release", "runtime", "all-mutations"):
+            self.assertEqual(workflow.count(f"dev/ci --check-log {name} "), 1)
         self.assertEqual(len(set(ci["FAULTS"])), 18)
         source = (DEV / "mutate-host.py").read_text()
-        for name in ci["FAULTS"]:
+        self.assertEqual(len(set(ci["ALL_FAULTS"])), 26)
+        for name in ci["ALL_FAULTS"]:
             self.assertEqual(source.count(f"('{name}',"), 1, name)
         caller = (DEV.parent / ".github/workflows/ci.yml").read_text()
         self.assertIn("uses: ./.github/workflows/grant-contract.yml", caller)
@@ -80,6 +83,12 @@ class Gate(unittest.TestCase):
                 for name in ci["FAULTS"]]
         check = ci["validate"]
         check("mutations", "".join(rows))
+        full = [f"killed {name}: regression failed, clean control passed; evidence dir\n"
+                for name in ci["ALL_FAULTS"]]
+        check("all-mutations", "".join(full))
+        for bad in (rows, full[:-1], full[1:] + full[1:2], full + full[:1]):
+            with self.assertRaises(ValueError):
+                check("all-mutations", "".join(bad))
         for bad in (rows[:-1], rows + rows[:1], rows + ["test result: FAILED. 1 failed"], rows[1:] + rows[1:2], [], ["killed other:"]):
             with self.assertRaises(ValueError):
                 check("mutations", "".join(bad))
@@ -128,6 +137,14 @@ class Gate(unittest.TestCase):
             ci["validate"]("native", other + "".join(f"Passed {name}\n" for name in selected) + extra)
 
         check(names)
+        runtime = other.replace("\n".join(CONTROL_ROWS) + "\n", "")
+        passes = "".join(f"Passed {name}\n" for name in names)
+        ci["validate"]("runtime", runtime + passes)
+        for bad in (runtime, runtime + passes + passes, passes, runtime + passes.replace(names[0], "other")):
+            with self.assertRaises(ValueError):
+                ci["validate"]("runtime", bad)
+        with self.assertRaises(ValueError):
+            ci["validate"]("native", runtime + passes)
         for row in ("Native frame controls passed", "test tests::prompt_and_newline_share_one_write ... ok"):
             with self.subTest(missing=row), self.assertRaises(ValueError):
                 ci["validate"]("native", other.replace(row + "\n", "")

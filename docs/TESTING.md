@@ -95,7 +95,8 @@ browser or Lean credit.
 
 [CI](../.github/workflows/ci.yml) runs on every PR. It covers the release,
 synthetic, native and desktop checks and every named mutation. A new push cancels
-the older PR run. After a merge, master repeats the checks unless its files match
+the older PR run. Hosted jobs check release, runtime and mutation logs for missing
+or repeated results. After a merge, master repeats the checks unless its files match
 a PR head that already passed. Dependency and workflow changes always run in
 full, and so do release candidates. Run focused checks before pushing and
 leave the full gate to CI.
