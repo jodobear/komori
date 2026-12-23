@@ -57,9 +57,10 @@ Do not infer the instant of remote close or add a heartbeat to the pinned wire f
 
 ## Applecider
 
-C5 identified no new public SDK failure. Keep browser policy and adapter
-cleanup in Komori. For a future SDK finding, isolate the public caller with
-a passing control and use [paired replay](TESTING.md#sdk-replay) before adoption.
+Track [typed address decoding](https://github.com/jodobear/applecider/issues/141)
+and [original event byte counts](https://github.com/jodobear/applecider/issues/142)
+upstream. Keep route policy and size limits in Komori. Use
+[paired replay](TESTING.md#sdk-replay) before adopting an SDK change.
 
 ## Kehto installation reporting
 

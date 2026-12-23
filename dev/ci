@@ -22,6 +22,26 @@ retention_budget_default_positive_and_invalid_admission
 retention_loss_invalidates_held_and_queued_sibling_and_fresh_continue
 retention_loss_preserves_populated_sibling_history
 """.split()
+DESKTOP = """
+address::tests::decode_matches_upstream_identity_and_keeps_opaque_hints_in_wire_order
+address::tests::decoded_targets_bind_only_matching_signed_manifests
+address::tests::reject_malformed_identity_and_tlvs
+address::tests::validate_original_checksum_padding_case_and_length
+address_argument_count_errors_exit_before_gtk
+address_refusal_gives_reason_and_recovery_without_echoing_input
+address_report_escapes_and_bounds_identity_and_omits_hints
+choose::tests::accepts_one_local_uri_only
+choose::tests::cancelled_portal_reply_needs_no_uris_and_cannot_select_files
+exact_address_report_distinguishes_requested_and_absent_fields
+help_explains_offline_decisions_without_display_or_inputs
+inspect::tests::untrusted_fields_are_short_and_cannot_inject_terminal_or_bidi_controls
+inspect_offline_without_a_renderer
+no_paths_selects_the_window_and_incomplete_inspection_is_usage_error
+refuse_non_regular_files_without_disclosing_their_paths
+window::tests::cancel_discards_the_pending_report
+window::tests::reload_drops_the_old_identity_even_on_failure
+window::tests::replacing_a_build_discards_paths_identity_and_late_choices
+""".split()
 FAULTS = """
 late-disconnect-cancel
 loss-stop success-after-loss cross-grant-suppression overflow overflow-turn
@@ -47,15 +67,32 @@ def validate(name, log):
                 raise ValueError(f"missing or repeated admission case {case}")
         if sorted(re.findall(r"^Passed (\w+)$", log, re.M)) != sorted(FOCUSED):
             raise ValueError("missing, duplicate or unexpected focused check")
-    if name == "desktop" and len(re.findall(r"^test result: ok\. [1-9]\d* passed; 0 failed; 0 ignored;", log, re.M)) < 3:
-        raise ValueError("incomplete desktop suites")
+    if name == "desktop":
+        rows = log.splitlines()
+        for case in DESKTOP:
+            if rows.count(f"test {case} ... ok") != 1:
+                raise ValueError(f"expected one passing desktop test named {case}")
+        passes = 0
+        suites = 0
+        for row in rows:
+            if re.fullmatch(r"test \S+ \.\.\. ok", row):
+                passes += 1
+            elif row.startswith("test result:"):
+                summary = re.match(r"test result: ok\. ([1-9]\d*) passed; 0 failed; 0 ignored;", row)
+                if not summary or int(summary[1]) != passes:
+                    raise ValueError("inconsistent desktop suite results")
+                passes = 0
+                suites += 1
+        if passes or suites < 4:
+            raise ValueError("incomplete desktop suites")
+        return
     if name == "release":
         counts = re.findall(r"^Ran (\d+) tests in .+$", log, re.M)
         if len(counts) != 1 or int(counts[0]) < 14:
             raise ValueError("incomplete release suite")
     if name == "gate":
         summaries = re.findall(r"^(?:Ran |OK).*", log, re.M)
-        if (len(summaries) != 2 or not re.fullmatch(r"Ran 9 tests in .+", summaries[0])
+        if (len(summaries) != 2 or not re.fullmatch(r"Ran 10 tests in .+", summaries[0])
                 or summaries[1] != "OK"):
             raise ValueError("incomplete or conflicting gate results")
         return
@@ -87,11 +124,6 @@ def validate(name, log):
                    (2, r"PASS offline E5 correlation and binding.+"),
                    (1, r"[1-9]\d* negative controls rejected, restored history passed"),
                    (1, r"PASS native lifecycle, .+"), (1, r"Scripted checks passed\..+")],
-        "desktop": [(1, r"test inspect::tests::untrusted_fields_are_short_and_cannot_inject_terminal_or_bidi_controls \.\.\. ok"),
-                    (1, r"test refuse_non_regular_files_without_disclosing_their_paths \.\.\. ok"),
-                    (1, r"test window::tests::reload_drops_the_old_identity_even_on_failure \.\.\. ok"),
-                    (1, r"test inspect_offline_without_a_renderer \.\.\. ok"),
-                    (1, r"test window::tests::cancel_discards_the_pending_report \.\.\. ok")],
         "release": [(1, "OK")],
     }
     for count, pattern in expected[name]:

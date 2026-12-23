@@ -1,8 +1,36 @@
-//! The CLI and GTK share one admission path. Only display projections leave it.
+//! Render local build and address reports.
 
+use crate::address;
 use crate::pair::Failure;
 pub use crate::pair::Pair;
-use komori::admission::Refusal;
+use komori::admission::{ManifestTarget, Refusal};
+
+pub fn address_report(input: &str) -> Result<String, address::DecodeError> {
+    let address = address::decode(input)?;
+    let (identifier, publisher, event_id) = match address.target() {
+        ManifestTarget::Named {
+            identifier,
+            publisher,
+        } => (text(identifier), publisher, "Absent"),
+        ManifestTarget::Exact {
+            event_id,
+            publisher,
+        } => ("Absent".into(), publisher.unwrap_or("Absent"), event_id),
+    };
+    let kind = address
+        .kind()
+        .map_or_else(|| "Absent".into(), |kind| kind.to_string());
+    Ok(format!(
+        "Unverified address\n\
+         Requested identifier    {identifier}\n\
+         Requested publisher     {publisher}\n\
+         Requested event ID      {event_id}\n\
+         Requested kind          {kind}\n\
+         Relay hints             {}\n\
+         Obtain a signed kind 35129 manifest and its exact HTML from a trusted source. Verify both before use.",
+        address.hint_count()
+    ))
+}
 
 pub const POLICY: &str = "No grant · No bound document · No available domains\nExecution blocked until browser containment is verified.";
 
@@ -65,11 +93,16 @@ impl Report {
 fn text(source: &str) -> String {
     let mut value = String::new();
     for c in source.chars() {
-        if value.len() >= 128 {
+        let start = value.len();
+        match c {
+            '<' | '>' | '&' => value.extend(c.escape_unicode()),
+            _ => value.extend(c.escape_default()),
+        }
+        if value.len() > 128 {
+            value.truncate(start);
             value.push('…');
             break;
         }
-        value.extend(c.escape_default());
     }
     value
 }
@@ -103,7 +136,12 @@ mod tests {
     #[test]
     fn untrusted_fields_are_short_and_cannot_inject_terminal_or_bidi_controls() {
         assert_eq!(text("a\n\u{202e}\x1b"), "a\\n\\u{202e}\\u{1b}");
+        assert_eq!(text("<&>"), "\\u{3c}\\u{26}\\u{3e}");
         assert_eq!(text(&"x".repeat(256)), format!("{}…", "x".repeat(128)));
+        assert_eq!(
+            text(&format!("{}<", "x".repeat(127))),
+            format!("{}…", "x".repeat(127))
+        );
         assert!(domains(&vec!["shell".into(); 10]).ends_with("(+2 more)"));
     }
 }

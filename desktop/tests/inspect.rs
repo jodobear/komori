@@ -14,6 +14,8 @@ fn help_explains_offline_decisions_without_display_or_inputs() {
         let text = String::from_utf8(output.stdout).unwrap();
         for required in [
             "komori --inspect MANIFEST HTML",
+            "komori --inspect-address ADDRESS",
+            "0 decoded; 1 refused; 2 usage error",
             "manifest 64 KiB; HTML 4 MiB",
             "no domains are available",
             "Missing output does not mean no requests",
