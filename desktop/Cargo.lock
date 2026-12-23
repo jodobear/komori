@@ -1119,6 +1119,7 @@ dependencies = [
  "libc",
  "nostr",
  "relm4",
+ "serde_json",
  "tokio",
 ]
 
