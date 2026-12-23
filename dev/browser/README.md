@@ -309,20 +309,29 @@ Ctrl+Enter in `author-first`. The first two must exit without navigation
 or a pending request. The third must bind the unchanged pair once and
 discard held work on Close. Check one, two and three captures respectively.
 
-For `author-workspace`, review `demo-1.png` through `demo-6.png` in its printed evidence directory.
+For `author-workspace`, review `demo-1.png` through `demo-9.png` in its printed evidence directory.
 A private KWin compositor sends keyboard shortcuts to one focused GTK window.
-Open uses one staged pair in disposable storage. Only the pinned manifest and
-HTML match the two prepared documents. No file chooser, arbitrary execution,
-network grant or signing is available in this window.
+Open checks a staged `naddr` against one signed event. Preview and Reload
+use its exact event ID. Only the frozen event and byte-for-byte preparation
+input qualify. The supervisor checks the engine and settings before Go.
+The window offers no file chooser, relay connection, signing or grant.
+
+The [substitute](substitute.json) uses the same HTML, identifier and timestamp
+with a different publisher. It was signed once with a disposable key using
+nostr-tools 2.26.1. The trial verifies its signature and HTML hash separately.
+It never prepares a document from that event.
 
 | Capture | Action and result |
 |---|---|
-| 1 | Empty workspace. No input reads or document. |
-| 2 | Ctrl+O inspects both files. Show publisher, build hash, required, optional and available domains. Preview remains blank. |
-| 3 | The supervisor changes one HTML byte. Ctrl+Enter rereads the pair and refuses Preview before navigation. Clear the identity. |
-| 4 | Restore the original bytes. Ctrl+Enter opens a fresh verified preview with no grant. |
-| 5 | Change the same file again. Ctrl+R disconnects the session and refuses the changed build. The first frame disappears. |
-| 6 | Restore the original. Ctrl+R retries, opens a second frame and rejects the old decision. |
+| 1 | Empty workspace. No staged input reads or document. |
+| 2 | Ctrl+O reads a different publisher's address and the original event. Refuse the mismatch without reading staged HTML. |
+| 3 | Stage the substitute. Ctrl+O matches the address but finds no prepared preview. Skip staged HTML again. |
+| 4 | Restore the original event and its address. Ctrl+O inspects the build. Show publisher, hash and domain requirements. Preview stays blank. |
+| 5 | Swap just the signed event. Ctrl+Enter rejects the identity before reading staged HTML. |
+| 6 | Restore the event and change one HTML byte. Ctrl+Enter refuses Preview before navigation. Clear the identity. |
+| 7 | Restore the original bytes. Ctrl+Enter opens a verified preview with no grant. |
+| 8 | Change the same file again. Ctrl+R disconnects the session and refuses the changed build. The first frame disappears. |
+| 9 | Restore the original. Ctrl+R retries, opens a second frame and rejects the old decision. |
 
 Ctrl+Q retires the second session. The supervisor waits for native frame
 release and the parent's removal report before asking the owner to stop twice.

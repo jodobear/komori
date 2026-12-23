@@ -8,6 +8,10 @@ use std::path::Path;
 use std::time::Duration;
 use std::{env, fs, io};
 
+#[path = "../../desktop/src/address.rs"]
+pub mod address;
+#[path = "../../desktop/src/pair.rs"]
+pub mod pair;
 mod workspace;
 
 const DIGEST: &str = "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163";
@@ -997,13 +1001,43 @@ impl SimpleComponent for Demo {
                 self.snapshot(view, false, "/tmp/idle.png", "[]".into());
             }
             Action::Inspect => {
-                let build = workspace::verify().expect("signed workspace");
+                let controls = self.workspace.as_mut().expect("workspace");
+                let build = match controls.inspect() {
+                    Ok(Some(build)) => build,
+                    refusal => {
+                        let (reason, log, path) = match refusal {
+                            Ok(None) => (
+                                "No prepared preview for this event.".into(),
+                                "KSESSION unqualified",
+                                "/tmp/unqualified.png",
+                            ),
+                            Err(Refusal::Identity) => (
+                                Refusal::Identity.to_string(),
+                                "KSESSION address refused",
+                                "/tmp/miss.png",
+                            ),
+                            _ => panic!("unexpected inspection result"),
+                        };
+                        self.name.set_label("Open refused");
+                        self.status.set_label("No code ran");
+                        self.status.add_css_class("refusal");
+                        self.identity.set_label(&reason);
+                        self.publisher
+                            .set_label("No bound document    ·    No grant");
+                        controls.open.set_sensitive(true);
+                        self.close.set_sensitive(true);
+                        eprintln!("{log}");
+                        self.snapshot(view, false, path, "[]".into());
+                        return;
+                    }
+                };
+                self.status.remove_css_class("refusal");
                 identify(&self.name, &self.identity, &self.publisher, &build);
                 self.status.set_label("Ready to preview");
                 self.history.set_label(
                     "Required: none    Optional: none    Available: none    No bound document",
                 );
-                self.workspace.as_ref().unwrap().preview.set_sensitive(true);
+                controls.preview.set_sensitive(true);
                 self.close.set_sensitive(true);
                 eprintln!("KSESSION inspected");
                 self.snapshot(view, false, "/tmp/inspect.png", "[]".into());
@@ -1011,11 +1045,19 @@ impl SimpleComponent for Demo {
             Action::Preview => {
                 let session = self.sessions.as_mut().expect("workspace");
                 assert!(session.admitted.is_none() && session.host.is_empty());
-                let preview = &self.workspace.as_ref().unwrap().preview;
-                let build = match workspace::verify() {
+                let controls = self.workspace.as_ref().expect("workspace");
+                let build = match controls.verify() {
                     Ok(build) => build,
                     Err(reason) => {
-                        assert_eq!(reason, Refusal::Bytes);
+                        let (input, log, path) = match reason {
+                            Refusal::Identity => {
+                                ("manifest", "KSESSION identity refused", "/tmp/swapped.png")
+                            }
+                            Refusal::Bytes => {
+                                ("HTML", "KSESSION preview refused", "/tmp/blocked.png")
+                            }
+                            _ => panic!("unexpected preview refusal: {reason}"),
+                        };
                         self.name.set_label("Preview refused");
                         self.status.set_label("No code ran");
                         self.status.add_css_class("refusal");
@@ -1023,11 +1065,11 @@ impl SimpleComponent for Demo {
                         self.publisher
                             .set_label("No bound document    ·    No grant");
                         self.history
-                            .set_label("Restore the signed HTML, then retry Preview.");
-                        preview.set_sensitive(true);
+                            .set_label(&format!("Restore the signed {input}, then retry Preview."));
+                        controls.preview.set_sensitive(true);
                         self.close.set_sensitive(true);
-                        eprintln!("KSESSION preview refused");
-                        self.snapshot(view, false, "/tmp/blocked.png", "[]".into());
+                        eprintln!("{log}");
+                        self.snapshot(view, false, path, "[]".into());
                         return;
                     }
                 };
@@ -1059,8 +1101,8 @@ impl SimpleComponent for Demo {
                         session.close(1, false);
                     }
                     assert!(session.host.is_empty() && session.admitted.is_none());
-                    let result = if self.workspace.is_some() {
-                        workspace::verify()
+                    let result = if let Some(controls) = &self.workspace {
+                        controls.verify()
                     } else if !self.refused && env::var("CASE").as_deref() == Ok("author-retry") {
                         FixtureSessions::verify("/lab/changed.html")
                     } else {
@@ -1069,7 +1111,13 @@ impl SimpleComponent for Demo {
                     let build = match result {
                         Ok(build) => build,
                         Err(reason) => {
-                            assert_eq!(reason, Refusal::Bytes);
+                            let log = match reason {
+                                Refusal::Bytes => "KSESSION rejected bytes",
+                                Refusal::Identity if self.workspace.is_some() => {
+                                    "KSESSION identity refused"
+                                }
+                                _ => panic!("unexpected reload refusal: {reason}"),
+                            };
                             assert!(matches!(
                                 session.host.inspect(session.held.as_ref().unwrap()),
                                 Err(komori::Error::Revoked)
@@ -1080,7 +1128,7 @@ impl SimpleComponent for Demo {
                             self.publisher
                                 .set_label("No bound document    ·    No grant");
                             self.refused = true;
-                            eprintln!("KSESSION rejected bytes");
+                            eprintln!("{log}");
                             view.evaluate(c"globalThis.reloadFixture(true)");
                             return;
                         }

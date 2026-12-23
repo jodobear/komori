@@ -223,8 +223,11 @@ def sessions(case, lines):
                      "KSESSION disconnect 1", "KSESSION empty", "release",
                      "KSESSION release confirmed", "KSESSION stopped"]
     elif case == "author-workspace":
-        expected = ["KSESSION key open", "KSESSION inspected", "KSESSION key preview",
-                    "KSESSION preview refused", "KSESSION key preview"] + expected
+        expected = ["KSESSION key open", "KSESSION address refused",
+                    "KSESSION key open", "KSESSION unqualified"] + inspect + [
+            "KSESSION key preview", "KSESSION identity refused",
+            "KSESSION key preview", "KSESSION preview refused", "KSESSION key preview",
+        ] + expected
         expected.insert(expected.index("KSESSION disconnect 1"), "KSESSION key reload")
         expected.insert(expected.index("KSESSION admitted 2"), "KSESSION key retry")
         expected.insert(expected.index("KSESSION disconnect 2"), "KSESSION key retire")

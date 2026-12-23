@@ -28,9 +28,11 @@ sequences = {
     "author-idle": [("idle", "retire")],
     "author-inspect": [("idle", "open"), ("inspect", "retire")],
     "author-first": [("idle", "open"), ("inspect", "preview"), ("1", "retire")],
-    "author-workspace": [("idle", "open"), ("inspect", "preview"), ("blocked", "preview"),
+    "author-workspace": [("idle", "open"), ("miss", "open"), ("unqualified", "open"),
+                         ("inspect", "preview"), ("swapped", "preview"), ("blocked", "preview"),
                          ("1", "reload"), ("refusal", "retry"), ("2", "retire")],
 }
+blank = ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")
 workspace = case in sequences
 before_preview = case in ("author-idle", "author-inspect")
 client_case = "author-workspace" if workspace else case
@@ -160,9 +162,15 @@ if workspace:
     from picker import keyboard
     manifest = Path("/tmp/manifest.json")
     html = Path("/tmp/index.html")
-    manifest.write_bytes(Path("independent.json").read_bytes())
+    address = Path("/tmp/address")
+    named = b"naddr1qvzqqqyf8ypzq6x6nvq2d2hn6h8ejlemhqpqfrzp4jjmg33j323ryc3cxx8yecxaqq9kuctswpkx2apdwajkyw79w3w"
+    other = b"naddr1qvzqqqyf8ypzp8wvc2fa2myd20ye9z2auy6ktvedwtwl6hts6cq2wkmge4h0ghtuqq9kuctswpkx2apdwajkyjqyz4c"
+    address.write_bytes(other if case == "author-workspace" else named)
+    signed = Path("independent.json").read_bytes()
+    manifest.write_bytes(signed)
     original = Path("input.html").read_bytes()
     if case == "author-workspace":
+        substitute = Path("substitute.json").read_bytes()
         changed = Path("changed.html").read_bytes()
         require(changed == original[:-1] + bytes([original[-1] ^ 1]), "wrong edit")
     html.write_bytes(original)
@@ -172,7 +180,7 @@ if workspace:
     # IN_CLOSE_NOWRITE separates successive opens even when Linux would
     # merge adjacent IN_ACCESS events. Supervisor replacements only write.
     access, closed = 1, 16
-    for i, path in enumerate((manifest, html), 1):
+    for i, path in enumerate((manifest, html, address), 1):
         require(libc.inotify_add_watch(watch, bytes(path), access | closed) == i, "workspace input watch")
 
     def reads():
@@ -195,7 +203,7 @@ if bound:
     client = int(number)
     ownership["pid"] = p.pid
 engine = json.loads(read())
-require(engine[3:] == [True, False, False], engine)
+require(json.dumps(engine) == json.dumps([2, 54, 3, True, False, False]), engine)
 verify(client)
 write("go")
 if Path("demo").is_file():
@@ -218,7 +226,7 @@ if Path("demo").is_file():
         require(line.startswith("title "), "missing demo frame")
         verify(client)
         samples.append(sample(client))
-        if case.startswith("author-") and number not in ("idle", "inspect", "blocked"):
+        if case.startswith("author-") and number not in blank:
             web_samples.append(sample(renderer()))
         print("STATE", line[6:])
         path = f"/tmp/demo-{number}.png" if number.isdigit() else f"/tmp/{number}.png"
@@ -234,13 +242,25 @@ if Path("demo").is_file():
             fd = os.pidfd_open(pid)
         if workspace:
             accessed = reads()
-            files = [] if number == "idle" else [1, 2]
+            files = {"idle": [], "miss": [3, 1], "unqualified": [3, 1],
+                     "inspect": [3, 1, 2], "swapped": [1]}.get(number, [1, 2])
             expected = [(i, event, 0, 0) for i in files for event in (access, closed)]
             require(accessed == expected, ("wrong workspace reads", number, accessed))
-            if number in ("idle", "inspect", "blocked"):
-                require(not hits, "navigation before Preview")
+            if number in blank:
+                require(not hits and not renderers_except(), "navigation or renderer before Preview")
             print("KFILES", number, [(i, mask) for i, mask, _, _ in accessed], file=sys.stderr, flush=True)
-            if case == "author-workspace" and number in ("inspect", "1"):
+            if number == "miss":
+                # Same address now matches a valid event for the prepared HTML.
+                manifest.write_bytes(substitute)
+            elif number == "unqualified":
+                address.write_bytes(named)
+                manifest.write_bytes(signed)
+            elif number == "inspect" and case == "author-workspace":
+                manifest.write_bytes(substitute)
+            elif number == "swapped":
+                manifest.write_bytes(signed)
+                html.write_bytes(changed)
+            elif number == "1" and case == "author-workspace":
                 html.write_bytes(changed)
             elif number in ("blocked", "refusal"):
                 html.write_bytes(original)

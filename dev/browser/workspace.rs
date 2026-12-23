@@ -1,31 +1,69 @@
 //! A single private workspace, driven by native GTK actions on virtual KWin.
 use super::*;
-#[path = "../../desktop/src/pair.rs"]
-mod pair;
-use pair::{Failure, Pair};
+use bech32::{Bech32, Checksum};
+use komori::admission::{ARTIFACT_LIMIT, MANIFEST_LIMIT, ManifestTarget, VerifiedManifest};
+use pair::read_local;
 
 pub(super) fn active() -> bool {
     env::var("CASE").as_deref() == Ok("author-workspace")
 }
 
-pub(super) fn verify() -> Result<Build, Refusal> {
-    let pair = Pair::new("/tmp/manifest.json", "/tmp/index.html");
-    match pair.verify() {
-        Ok(build) => {
-            // Only this frozen pair has matching, independently prepared frames.
-            let pinned = FixtureSessions::original();
-            assert_eq!(build.manifest_id(), pinned.manifest_id());
-            assert_eq!(build.artifact(), pinned.artifact());
-            Ok(build)
-        }
-        Err(Failure::Refused(reason)) => Err(reason),
-        Err(Failure::Unreadable(input)) => panic!("missing staged {input}"),
+// None means the address matched a signed event without a prepared preview.
+fn verify(target: ManifestTarget<'_>) -> Result<Option<Build>, Refusal> {
+    let raw = read_local(Path::new("/tmp/manifest.json"), MANIFEST_LIMIT).expect("staged manifest");
+    let manifest = VerifiedManifest::verify(&raw, target)?;
+    // Only this fixture has matching, independently prepared frames.
+    let prepared = FixtureSessions::original();
+    if manifest.manifest_id() != prepared.manifest_id() {
+        return Ok(None);
     }
+    let html = read_local(Path::new("/tmp/index.html"), ARTIFACT_LIMIT).expect("staged HTML");
+    let build = manifest.verify_artifact(&html)?;
+
+    if build.artifact() != prepared.artifact() {
+        return Err(Refusal::Bytes);
+    }
+    Ok(Some(build))
+}
+
+struct Pin {
+    event_id: String,
 }
 
 pub(super) struct Controls {
     pub open: gtk::Button,
     pub preview: gtk::Button,
+    pin: Option<Pin>,
+}
+
+impl Controls {
+    pub(super) fn inspect(&mut self) -> Result<Option<Build>, Refusal> {
+        self.pin = None;
+        let raw =
+            read_local(Path::new("/tmp/address"), Bech32::CODE_LENGTH).expect("staged address");
+        let address = std::str::from_utf8(&raw)
+            .ok()
+            .and_then(|input| address::decode(input).ok())
+            .ok_or(Refusal::Identity)?;
+        let target = address.target();
+        if !matches!(target, ManifestTarget::Named { .. }) {
+            return Err(Refusal::Identity);
+        }
+        let build = verify(target)?;
+        self.pin = build.as_ref().map(|selected| Pin {
+            event_id: selected.manifest_id().into(),
+        });
+        Ok(build)
+    }
+
+    pub(super) fn verify(&self) -> Result<Build, Refusal> {
+        let pin = self.pin.as_ref().expect("inspected workspace");
+        verify(ManifestTarget::Exact {
+            event_id: &pin.event_id,
+            publisher: None,
+        })?
+        .ok_or(Refusal::Identity)
+    }
 }
 
 pub(super) fn install(
@@ -69,5 +107,9 @@ pub(super) fn install(
         app.add_action(&action);
         app.set_accels_for_action(&format!("app.{name}"), &[key]);
     }
-    Controls { open, preview }
+    Controls {
+        open,
+        preview,
+        pin: None,
+    }
 }
