@@ -33,12 +33,22 @@ sequences = {
                          ("1", "reload"), ("refusal", "retry"), ("2", "retire")],
 }
 sequences["author-selection"] = sequences["author-workspace"]
-multiple = case == "author-selection"
+replacement = case in ("author-replacement", "author-replacement-close")
+if replacement:
+    sequences[case] = [
+        ("idle", "open"), ("inspect", "preview"), ("1", "open"),
+        ("candidate", "replace"), ("refused-1", "retry"), ("refused-2", "retry"),
+    ]
+    sequences[case] += [("refused-3", "retire")] if case.endswith("-close") else [
+        ("refused-3", "open"), ("repaired", "preview"), ("2", "reload"),
+        ("3", "reload"), ("4", "retire"),
+    ]
+multiple = case == "author-selection" or replacement
 full_workspace = case in ("author-workspace", "author-selection")
 blank = ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")
 workspace = case in sequences
 before_preview = case in ("author-idle", "author-inspect")
-client_case = "author-workspace" if workspace else case
+client_case = "author-workspace" if workspace and not replacement else case
 paired = case in ("author-death", "author-suspend")
 bound = Path("bind.html").is_file()
 mode = case.removeprefix("author-").removeprefix("bind-") if bound else case
@@ -176,8 +186,9 @@ if workspace:
     signed = Path("independent.json").read_bytes()
     manifest.write_bytes(signed)
     original = Path("input.html").read_bytes()
-    if full_workspace:
+    if full_workspace or replacement:
         substitute = Path("substitute.json").read_bytes()
+    if full_workspace:
         changed = Path("changed.html").read_bytes()
         require(changed == original[:-1] + bytes([original[-1] ^ 1]), "wrong edit")
     signed_hash, = [value for key, value in json.loads(signed)["tags"] if key == "x"]
@@ -196,6 +207,9 @@ if workspace:
 
     for i, path in enumerate((manifest, html, address), 1):
         watch_file(path, i)
+    if replacement:
+        alternative.write_bytes(substitute)
+        watch_file(alternative, 4)
 
     def reads():
         if not select.select([watch], [], [], 0)[0]:
@@ -240,14 +254,15 @@ if Path("demo").is_file():
         require(line.startswith("title "), "missing demo frame")
         verify(client)
         samples.append(sample(client))
-        if case.startswith("author-") and number not in blank:
+        before_start = number in (("idle", "inspect") if replacement else blank)
+        if case.startswith("author-") and not before_start:
             web_samples.append(sample(renderer()))
         print("STATE", line[6:])
         path = f"/tmp/demo-{number}.png" if number.isdigit() else f"/tmp/{number}.png"
         image = Path(path).read_bytes()
         require(0 < len(image) < 2 << 20, "invalid capture size")
         print("PNG", base64.b64encode(image).decode("ascii"))
-        if action == "retry":
+        if action == "retry" and not replacement:
             print("KSESSION refusal captured", file=sys.stderr, flush=True)
         if action == "retire" and case.startswith("author-"):
             timeline["close"] = time.monotonic_ns()
@@ -258,7 +273,14 @@ if Path("demo").is_file():
             accessed = reads()
             files = {"idle": [], "miss": [3, 1], "unqualified": [3, 1],
                      "inspect": [3, 1, 2], "swapped": [1]}.get(number, [1, 2])
-            if multiple:
+            if replacement:
+                files = {
+                    "idle": [], "inspect": [3, 1, 4, 2], "1": [1, 4, 2],
+                    "candidate": [3, 1, 4], "repaired": [3, 1, 4, 2],
+                    "refused-1": [1, 4], "refused-2": [1, 4], "refused-3": [1, 4],
+                    "2": [1, 4, 2], "3": [1, 4, 2], "4": [1, 4, 2],
+                }[number]
+            elif multiple:
                 if number == "inspect":
                     files = [3, 1, 4, 2]
                 elif number in ("swapped", "refusal"):
@@ -275,11 +297,16 @@ if Path("demo").is_file():
                 if accessed == reversed_events:
                     expected = reversed_events
             require(accessed == expected, ("wrong workspace reads", number, accessed))
-            if number in blank:
+            if before_start:
                 require(not hits and not renderers_except(), "navigation or renderer before Preview")
                 print("KBLANK", number, file=sys.stderr, flush=True)
             print("KFILES", number, [(i, mask) for i, mask, _, _ in accessed], file=sys.stderr, flush=True)
-            if number == "miss":
+            if replacement:
+                if number in ("1", "repaired"):
+                    address.write_bytes(other)
+                elif number == "candidate":
+                    address.write_bytes(named)
+            elif number == "miss":
                 # Same address now matches a valid event for the prepared HTML.
                 manifest.write_bytes(substitute)
             elif number == "unqualified":
@@ -310,7 +337,7 @@ if Path("demo").is_file():
                 html.write_bytes(original)
             verify(client)
             print("KSESSION key", action, file=sys.stderr, flush=True)
-            sent = press({"retry": "reload", "retire": "quit"}.get(action, action))
+            sent = press({"replace": "preview", "retry": "reload", "retire": "quit"}.get(action, action))
             if action == "retire":
                 timeline["shortcut"] = sent
         else:
@@ -347,7 +374,9 @@ else:
     require(pending.wait(18), ("pending request absent", hits))
     verify(client)
     title = read()
-    if workspace:
+    if replacement:
+        require(read() == "retired", "workspace did not retire")
+    elif workspace:
         other = read()
         if title == "released":
             title, other = other, title

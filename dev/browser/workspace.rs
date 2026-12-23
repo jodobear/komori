@@ -13,13 +13,14 @@ use recording::{Recording, Winner};
 const RECORDING: &str = "/tmp/recording";
 
 pub(super) fn active() -> bool {
-    env::var("CASE").as_deref() == Ok("author-workspace")
+    env::var("CASE").as_deref() == Ok("author-workspace") || replacement::active()
 }
 
 #[derive(Debug)]
 pub(super) enum Failure {
     Recording,
     Artifact,
+    Unprepared,
     Refused(Refusal),
 }
 
@@ -34,13 +35,17 @@ impl std::fmt::Display for Failure {
         match self {
             Self::Recording => f.write_str("Cannot read the local recording."),
             Self::Artifact => f.write_str("Cannot read the signed HTML."),
+            Self::Unprepared => f.write_str("No prepared preview for this event."),
             Self::Refused(reason) => write!(f, "{reason}"),
         }
     }
 }
 
 // None means the address matched a signed event without a prepared preview.
-fn verify(target: ManifestTarget<'_>, history: &mut History) -> Result<Option<Build>, Failure> {
+fn verify(
+    target: ManifestTarget<'_>,
+    history: &mut History,
+) -> Result<(Pin, Option<Build>), Failure> {
     let Recording { count, winner } = Recording::select(target, Path::new(RECORDING), &|| false)
         .map_err(|_| Failure::Recording)?;
     let Some(Winner { reason, manifest }) = winner else {
@@ -51,6 +56,10 @@ fn verify(target: ManifestTarget<'_>, history: &mut History) -> Result<Option<Bu
     let selected = manifest?;
     history.push(Event::Selected);
     let manifest = selected.manifest();
+    let pin = Pin {
+        event_id: manifest.manifest_id().into(),
+        publisher: manifest.publisher().into(),
+    };
 
     // The independent original and plans qualify exactly one signed event.
     match VerifiedManifest::verify(
@@ -61,7 +70,7 @@ fn verify(target: ManifestTarget<'_>, history: &mut History) -> Result<Option<Bu
         },
     ) {
         Ok(_) => (),
-        Err(Refusal::Identity) => return Ok(None),
+        Err(Refusal::Identity) => return Ok((pin, None)),
         Err(reason) => return Err(reason.into()),
     }
 
@@ -78,18 +87,46 @@ fn verify(target: ManifestTarget<'_>, history: &mut History) -> Result<Option<Bu
     if build.artifact() != FixtureSessions::original().artifact() {
         return Err(Refusal::Bytes.into());
     }
-    Ok(Some(build))
+    Ok((pin, Some(build)))
 }
 
-struct Pin {
-    event_id: String,
-    publisher: String,
+pub(super) struct Pin {
+    pub event_id: String,
+    pub publisher: String,
+}
+
+impl Pin {
+    pub(super) fn verify(&self, history: &mut History) -> Result<Build, Failure> {
+        if replacement::active() {
+            eprintln!("KPIN exact {} {}", self.event_id, self.publisher);
+        }
+        verify(
+            ManifestTarget::Exact {
+                event_id: &self.event_id,
+                publisher: Some(&self.publisher),
+            },
+            history,
+        )?
+        .1
+        .ok_or(if replacement::active() {
+            Failure::Unprepared
+        } else {
+            Refusal::Identity.into()
+        })
+    }
+
+    pub(super) fn from_build(build: &Build) -> Self {
+        Self {
+            event_id: build.manifest_id().into(),
+            publisher: build.publisher().into(),
+        }
+    }
 }
 
 pub(super) struct Controls {
     pub open: gtk::Button,
     pub preview: gtk::Button,
-    pin: Option<Pin>,
+    pub(super) pin: Option<Pin>,
 }
 
 impl Controls {
@@ -105,24 +142,15 @@ impl Controls {
         if !matches!(target, ManifestTarget::Named { .. }) {
             return Err(Refusal::Identity.into());
         }
-        let build = verify(target, history)?;
-        self.pin = build.as_ref().map(|selected| Pin {
-            event_id: selected.manifest_id().into(),
-            publisher: selected.publisher().into(),
-        });
+        let (pin, build) = verify(target, history)?;
+        if replacement::active() || build.is_some() {
+            self.pin = Some(pin);
+        }
         Ok(build)
     }
 
     pub(super) fn verify(&self, history: &mut History) -> Result<Build, Failure> {
-        let pin = self.pin.as_ref().ok_or(Refusal::Identity)?;
-        verify(
-            ManifestTarget::Exact {
-                event_id: &pin.event_id,
-                publisher: Some(&pin.publisher),
-            },
-            history,
-        )?
-        .ok_or_else(|| Refusal::Identity.into())
+        self.pin.as_ref().ok_or(Refusal::Identity)?.verify(history)
     }
 }
 

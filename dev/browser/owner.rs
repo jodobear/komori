@@ -67,7 +67,10 @@ fn main() -> io::Result<()> {
         python.args(["-IB", "/lab/probe.py"]);
         python
     };
-    let workspace = std::env::var("CASE").as_deref() == Ok("author-workspace");
+    let workspace = matches!(
+        std::env::var("CASE").as_deref(),
+        Ok("author-workspace" | "author-replacement" | "author-replacement-close")
+    );
     if workspace {
         client.env("WAYLAND_DEBUG", "client");
     }
