@@ -134,7 +134,7 @@ impl Flow {
             }
         };
         if let Some(pin) = &controls.pin {
-            eprintln!("KPIN candidate {} {}", pin.event_id, pin.publisher);
+            observe!("KPIN candidate {} {}", pin.event_id, pin.publisher);
             let mut label = format!("{description}    ·    Event {}", &pin.event_id[..12]);
             // Before launch the main publisher already names this candidate.
             if live || inspected.as_ref().is_ok_and(Option::is_none) {
@@ -213,7 +213,7 @@ impl Flow {
                 } else {
                     Event::PreviewAdmitted
                 });
-                eprintln!("KSESSION admitted {generation}");
+                observe!("KSESSION admitted {generation}");
                 self.phase = Phase::Opening {
                     generation,
                     navigation_denied: generation != 1,
@@ -248,7 +248,7 @@ impl Flow {
                 demo.reload.set_label("Retry");
                 demo.reload.set_sensitive(true);
                 demo.close.set_sensitive(true);
-                eprintln!("KREPLACE refused {reason}");
+                observe!("KREPLACE refused {reason}");
                 session.record(match action {
                     "Reload refused" => Event::ReloadRefused,
                     "Replace refused" => Event::ReplaceRefused,
@@ -276,7 +276,7 @@ impl Flow {
                 session.host.inspect(session.held.as_ref().unwrap()),
                 Err(komori::Error::Revoked)
             ));
-            eprintln!("KREPLACE revoked {generation}");
+            observe!("KREPLACE revoked {generation}");
         }
         self.active = None;
         self.phase = Phase::Retiring(Retirement {
@@ -344,7 +344,7 @@ impl Flow {
                 else {
                     unreachable!()
                 };
-                eprintln!("KREPLACE retired {generation}");
+                observe!("KREPLACE retired {generation}");
                 if matches!(attempt, Attempt::Close) {
                     self.finish(demo, &report);
                 } else {
@@ -428,15 +428,15 @@ impl Flow {
                             .inspect(session.held.as_ref().unwrap())
                             .expect("pending prompt survived renderer completion");
                         assert_eq!(raw, transition(*generation, true));
-                        eprintln!("KREPLACE prompt live {generation}");
-                        eprintln!("KREPLACE renderer {raw}");
+                        observe!("KREPLACE prompt live {generation}");
+                        observe!("KREPLACE renderer {raw}");
                         assert!(report.replace(raw).is_none());
                     }
                     Phase::Retiring(Retirement {
                         generation, report, ..
                     }) => {
                         assert_eq!(raw, transition(*generation, false));
-                        eprintln!("KREPLACE renderer {raw}");
+                        observe!("KREPLACE renderer {raw}");
                         assert!(report.replace(raw).is_none());
                     }
                     _ => panic!("renderer report outside transition"),
@@ -449,7 +449,7 @@ impl Flow {
                 };
                 assert_eq!(generation, retiring.generation);
                 assert!(!std::mem::replace(&mut retiring.released, true));
-                eprintln!("KREPLACE released {generation}");
+                observe!("KREPLACE released {generation}");
                 self.progress(demo);
             }
             Action::Retire if matches!(self.phase, Phase::Live) => {
@@ -462,8 +462,8 @@ impl Flow {
                 if let Some(held) = session.held.take() {
                     assert_eq!(session.host.reject(held), Err(komori::Error::Revoked));
                 }
-                eprintln!("KSESSION empty");
-                eprintln!("KREPLACE closed blank");
+                observe!("KSESSION empty");
+                observe!("KREPLACE closed blank");
                 if session.generation == 0 {
                     // No WebKit host page exists before the initial Preview.
                     self.phase = Phase::Closed;

@@ -8,6 +8,14 @@ use std::path::Path;
 use std::time::Duration;
 use std::{env, fs, io};
 
+mod trace;
+
+macro_rules! observe {
+    ($($args:tt)*) => {
+        $crate::trace::record(&mut std::io::stderr().lock(), format_args!($($args)*))
+    };
+}
+
 #[path = "../../desktop/src/address.rs"]
 pub mod address;
 mod history;
@@ -247,12 +255,12 @@ mod webkit {
                             match std::ffi::CStr::from_ptr(uri).to_bytes() {
                                 b"http://127.0.0.1:38765/sibling" if sibling && step.get() == 0 => {
                                     step.set(1);
-                                    eprintln!("KNAV sibling");
+                                    observe!("KNAV sibling");
                                     true
                                 }
                                 b"http://127.0.0.1:38765/start" if !sibling && step.get() == 0 => {
                                     step.set(1);
-                                    eprintln!("KNAV start");
+                                    observe!("KNAV start");
                                     true
                                 }
                                 b"about:srcdoc" if replacement::active() => {
@@ -260,16 +268,16 @@ mod webkit {
                                         if step.get() == 1 {
                                             step.set(2);
                                         }
-                                        eprintln!("KNAV srcdoc");
+                                        observe!("KNAV srcdoc");
                                         true
                                     } else {
-                                        eprintln!("KNAV unexpected");
+                                        observe!("KNAV unexpected");
                                         false
                                     }
                                 }
                                 b"about:srcdoc" if matches!(step.get(), 1 | 3) => {
                                     step.set(step.get() + 1);
-                                    eprintln!("KNAV srcdoc");
+                                    observe!("KNAV srcdoc");
                                     true
                                 }
                                 b"http://127.0.0.1:38765/forbidden-navigation"
@@ -280,13 +288,13 @@ mod webkit {
                                     false
                                 }
                                 _ => {
-                                    eprintln!("KNAV unexpected");
+                                    observe!("KNAV unexpected");
                                     false
                                 }
                             }
                         }
                         _ => {
-                            eprintln!("KNAV new-window");
+                            observe!("KNAV new-window");
                             false
                         }
                     }
@@ -296,10 +304,10 @@ mod webkit {
                     unsafe { webkit_policy_decision_ignore(decision.as_ptr().cast()) };
                     if blocked_probe {
                         if sibling {
-                            eprintln!("KSIBLING refused");
+                            observe!("KSIBLING refused");
                             sender.input(Action::SiblingProgress);
                         } else {
-                            eprintln!("KNAV refused");
+                            observe!("KNAV refused");
                             sender.input(Action::NavigationBlocked);
                         }
                     }
@@ -464,12 +472,12 @@ impl FixtureSessions {
         self.live = Some(
             self.host
                 .open(build, move || {
-                    eprintln!("KSESSION disconnect {generation}");
+                    observe!("KSESSION disconnect {generation}");
                     assert!(!ended.replace(true));
                 })
                 .expect("fresh document"),
         );
-        eprintln!("KSESSION open {generation}");
+        observe!("KSESSION open {generation}");
         self.record(Event::Opened(generation));
         if generation == 1 {
             self.held = Some(self.pending(Duration::from_millis(150)));
@@ -481,7 +489,7 @@ impl FixtureSessions {
             let old = self.held.take().expect("held across reload");
             assert_eq!(self.host.reject(old), Err(komori::Error::Revoked));
             self.host.inspect(&fresh).expect("fresh decision survived");
-            eprintln!("KSESSION stale rejected");
+            observe!("KSESSION stale rejected");
             self.record(Event::StalePromptRejected);
             self.held = Some(fresh);
             view.observe_storage(generation);
@@ -509,7 +517,7 @@ impl FixtureSessions {
         self.host.tick().expect("monotonic clock");
         let expired = self.held.take().expect("pending deadline");
         assert_eq!(self.host.reject(expired), Err(komori::Error::Revoked));
-        eprintln!("KSESSION expired");
+        observe!("KSESSION expired");
         self.record(Event::TestPromptExpired);
         self.held = Some(self.pending(Duration::from_secs(20)));
         view.observe_storage(1);
@@ -530,7 +538,7 @@ impl FixtureSessions {
                 self.host.reject(self.held.take().unwrap()),
                 Err(komori::Error::Revoked)
             );
-            eprintln!("KSESSION empty");
+            observe!("KSESSION empty");
         }
     }
 }
@@ -613,7 +621,7 @@ fn label(text: &str, class: &str) -> gtk::Label {
 }
 
 fn workspace_build(action: &str, build: &Build) {
-    eprintln!(
+    observe!(
         "KBUILD {action} {} {} {} {}",
         build.manifest_id(),
         build.publisher(),
@@ -798,7 +806,7 @@ impl Demo {
                 std::process::exit(1);
             });
             let after = started.elapsed();
-            eprintln!(
+            observe!(
                 "KPAINT {path} {paint:?} start_us={} end_us={}",
                 before.as_micros(),
                 after.as_micros()
@@ -843,7 +851,7 @@ impl Demo {
         match (session.generation, session.live.is_some(), self.refused) {
             (1, true, false) if title == PROBE_TITLE => {
                 if let Some(raw) = self.title_probe.take() {
-                    eprintln!("KDIAG title probe");
+                    observe!("KDIAG title probe");
                     self.reload.set_sensitive(true);
                     view.widget().set_focusable(true);
                     self.close.set_sensitive(true);
@@ -1077,7 +1085,7 @@ impl Demo {
             Action::ClickClose => self.close.emit_clicked(),
             Action::Hold => {
                 assert!(self.sibling.is_none());
-                eprintln!("KSIBLING launch");
+                observe!("KSIBLING launch");
                 let admitted = FixtureSessions::original();
                 let view = webkit::View::new(sender, true);
                 view.start(true);
@@ -1094,12 +1102,12 @@ impl Demo {
                 assert!(sibling.pending.is_none() && host.len() == 1);
                 let port = host
                     .open(sibling.admitted.take().expect("verified sibling"), || {
-                        eprintln!("KSIBLING disconnect")
+                        observe!("KSIBLING disconnect")
                     })
                     .unwrap();
                 let prompt = Sibling::prompt(host, &port);
                 sibling.pending = Some((port, prompt));
-                eprintln!("KSIBLING bound");
+                observe!("KSIBLING bound");
                 view.evaluate(c"globalThis.holdFixture()");
             }
             Action::SiblingProgress => {
@@ -1113,21 +1121,21 @@ impl Demo {
                 assert_eq!(build.hash(), DIGEST);
                 assert_eq!(scope.author(), "cd".repeat(32));
                 host.reject(prompt).unwrap();
-                eprintln!("KSIBLING resolved");
+                observe!("KSIBLING resolved");
                 if sibling.reason == Some("death") {
                     host.close(&port).unwrap();
                     assert!(host.is_empty());
                     sibling.admitted = Some(FixtureSessions::original());
-                    eprintln!("KSIBLING verified replacement");
+                    observe!("KSIBLING verified replacement");
                     sibling.view.evaluate(c"globalThis.recoverSibling()");
                     return;
                 }
                 let unanswered = Sibling::prompt(host, &port);
-                eprintln!("KSIBLING pending at stop");
+                observe!("KSIBLING pending at stop");
                 host.stop();
                 assert!(host.is_empty());
                 assert_eq!(host.reject(unanswered), Err(komori::Error::Revoked));
-                eprintln!("KSESSION empty");
+                observe!("KSESSION empty");
                 sibling.view.evaluate(c"globalThis.retireSibling()");
             }
             Action::RecoveryBound => {
@@ -1140,7 +1148,7 @@ impl Demo {
                         .host
                         .open(
                             sibling.admitted.take().expect("verified replacement"),
-                            || eprintln!("KSIBLING replacement disconnect"),
+                            || observe!("KSIBLING replacement disconnect"),
                         )
                         .unwrap(),
                 );
@@ -1149,7 +1157,7 @@ impl Demo {
                 assert_eq!(session.host.reject(old), Err(komori::Error::Revoked));
                 session.host.inspect(&fresh).expect("live replacement");
                 session.held = Some(fresh);
-                eprintln!("KSIBLING stale rejected");
+                observe!("KSIBLING stale rejected");
                 sibling.view.evaluate(c"globalThis.confirmFixture(2)");
             }
             Action::SiblingClosed(title) if title == "recovered" => {
@@ -1158,17 +1166,17 @@ impl Demo {
                 let session = self.sessions.as_mut().unwrap();
                 let fresh = session.held.take().unwrap();
                 session.host.inspect(&fresh).expect("fresh at stop");
-                eprintln!("KSIBLING pending at stop");
+                observe!("KSIBLING pending at stop");
                 session.host.stop();
                 assert!(session.host.is_empty());
                 assert_eq!(session.host.reject(fresh), Err(komori::Error::Revoked));
-                eprintln!("KSESSION empty");
+                observe!("KSESSION empty");
                 sibling.view.evaluate(c"globalThis.retireSibling()");
             }
             Action::SiblingClosed(title) => {
                 let sibling = self.sibling.take().unwrap();
                 assert!(sibling.pending.is_none());
-                eprintln!("KSIBLING closed {title}");
+                observe!("KSIBLING closed {title}");
                 sibling.view.stop();
                 sender.input(Action::Stop(sibling.reason.unwrap()));
             }
@@ -1220,7 +1228,7 @@ impl Demo {
                         self.decision.set_visible(false);
                         controls.open.set_sensitive(true);
                         self.close.set_sensitive(true);
-                        eprintln!("{log}");
+                        observe!("{log}");
                         history.push(Event::OpenRefused);
                         self.snapshot(view, false, path, "[]".into());
                         return;
@@ -1236,7 +1244,7 @@ impl Demo {
                 controls.preview.set_sensitive(true);
                 self.close.set_sensitive(true);
                 workspace_build("inspect", &build);
-                eprintln!("KSESSION inspected");
+                observe!("KSESSION inspected");
                 history.push(Event::Inspected);
                 self.snapshot(view, false, "/tmp/inspect.png", "[]".into());
             }
@@ -1267,7 +1275,7 @@ impl Demo {
                         self.decision.set_visible(true);
                         controls.preview.set_sensitive(true);
                         self.close.set_sensitive(true);
-                        eprintln!("{log}");
+                        observe!("{log}");
                         session.record(Event::PreviewRefused);
                         self.snapshot(view, false, path, "[]".into());
                         return;
@@ -1279,13 +1287,13 @@ impl Demo {
                 workspace_build("preview", &build);
                 session.admitted = Some(build);
                 self.status.set_label("Starting preview");
-                eprintln!("KSESSION admitted 1");
+                observe!("KSESSION admitted 1");
                 session.record(Event::PreviewAdmitted);
                 view.start(false);
             }
             Action::Go => {
                 if self.sessions.is_some() {
-                    eprintln!("KSESSION admitted 1");
+                    observe!("KSESSION admitted 1");
                 }
                 view.start(false);
             }
@@ -1338,7 +1346,7 @@ impl Demo {
                             self.publisher
                                 .set_label("No bound document    ·    No grant");
                             self.refused = true;
-                            eprintln!("{log}");
+                            observe!("{log}");
                             if self.workspace.is_some() {
                                 self.status.set_label("Generation 1 closed");
                                 session.record(Event::ReloadRefused);
@@ -1352,7 +1360,7 @@ impl Demo {
                         workspace_build("reload", &build);
                     }
                     session.admitted = Some(build);
-                    eprintln!("KSESSION admitted 2");
+                    observe!("KSESSION admitted 2");
                     session.record(Event::ReloadAdmitted);
                     if self.refused {
                         self.status.remove_css_class("refusal");
@@ -1374,7 +1382,7 @@ impl Demo {
                     if generation == 0 {
                         assert!(session.host.is_empty() && session.live.is_none());
                         self.retirement = Some(WorkspaceRetirement::Blank);
-                        eprintln!("KSESSION empty");
+                        observe!("KSESSION empty");
                         println!("retired");
                         return;
                     }
@@ -1457,7 +1465,7 @@ impl Demo {
                     assert_eq!(session.host.len(), 2);
                     let held = session.held.take().unwrap();
                     session.host.inspect(&held).expect("live at stop");
-                    eprintln!("KSESSION pending at stop");
+                    observe!("KSESSION pending at stop");
                     session.host.close(&session.live.take().unwrap()).unwrap();
                     assert!(session.disconnected.replace(false));
                     if reason == "death" {
@@ -1470,14 +1478,14 @@ impl Demo {
                         assert_eq!(session.host.reject(held), Err(komori::Error::Revoked));
                     }
                     assert_eq!(session.host.len(), 1);
-                    eprintln!("KSIBLING release {reason}");
+                    observe!("KSIBLING release {reason}");
                     sibling.view.evaluate(c"globalThis.confirmFixture(1)");
                     return;
                 }
                 if let Some(session) = &mut self.sessions {
                     assert!(session.host.is_empty());
                     session.host.stop();
-                    eprintln!("KSESSION stopped");
+                    observe!("KSESSION stopped");
                 }
                 view.stop();
                 self.root.set_child(gtk::Widget::NONE);
