@@ -21,17 +21,20 @@ def split(case, output, log):
         if line.startswith("RESULT "):
             outputs.append(output[start:index + 1])
             start = index + 1
+    preamble = []
     for line in log:
         if "KSTORE phase" in line:
             match = re.fullmatch(r"KSTORE phase ([12]) ([1-9][0-9]*)", line)
             if not match or int(match[1]) != len(starts) + 1:
                 raise ValueError("invalid storage phase")
             starts.append(int(match[2]))
-            logs.append([])
+            logs.append([] if logs else preamble)
         elif logs:
             logs[-1].append(line)
         elif re.search(r"K[A-Z]{2,}", line):
             raise ValueError("observations before storage phase")
+        else:
+            preamble.append(line)
     expected = 2 if case == "author-first" else 1
     if (len(outputs) != expected or len(logs) != expected
             or any(line.startswith(("STATE ", "PNG ")) for line in output[start:])):
@@ -117,18 +120,27 @@ def check(case, phase, nonce, record, lines, start):
                 < first[0] < result[0] < edge[0] < disconnected < release
                 and shortcut == f"KSESSION key {key}"):
             raise ValueError("storage observation outside bound lifetime")
+        # The supervisor reads the saved image before reporting file reads.
+        paint, = [(i, line) for i, line in enumerate(lines)
+                  if line.startswith(f"KPAINT /tmp/demo-{generation}.png Saved ")]
+        access, = [i for i, line in enumerate(lines) if line.startswith(f"KFILES {generation} ")]
+        if not first[0] < paint[0] < access < edge[0]:
+            raise ValueError("storage edge outside capture order")
+        elapsed = int(paint[1].rsplit(" end_us=", 1)[1])
         previous_release = release
 
         begin, end, advance = map(int, (begin_match[6], result_match[6], edge_match[1]))
         dispatched = sent[generation - 1] // 1000
         if not (previous_edge < begin <= end < advance <= dispatched):
             raise ValueError("storage observation outside supervisor interval")
+        earliest_capture = max(begin, previous_edge + elapsed)
+        if advance < earliest_capture:
+            raise ValueError("storage edge before capture could finish")
         if generation == count:
             # The supervisor records Close at the last capture, then emits the
             # edge in microseconds just before sending the retirement key.
             close = record["timeline"]["close"]
-            prior_ns = start * 1000 if count == 1 else sent[-2]
-            if type(close) is not int or close <= prior_ns or close // 1000 > advance:
+            if type(close) is not int or not earliest_capture <= close // 1000 <= advance:
                 raise ValueError("Close outside final storage interval")
         previous_edge = dispatched
         stores = json.loads(result_match[7])

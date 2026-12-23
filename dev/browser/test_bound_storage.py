@@ -33,7 +33,8 @@ def trace():
             f"KSTORE begin {identity} {start} about:srcdoc null",
             f"KSTORE result {identity} {start + 1} " + json.dumps(DENIALS),
         ]
-        log.insert(insert + 3, f"KSTORE edge {generation} {start + 2}")
+        log.insert(insert + 2, f"KPAINT /tmp/demo-{generation}.png Saved start_us=1 end_us=3")
+        log.insert(insert + 4, f"KSTORE edge {generation} {start + 2}")
     return log
 
 
@@ -96,10 +97,19 @@ class StorageReceipt(unittest.TestCase):
                       [14_000, 34_000, 24_000, 80_000], [14_000, 24_000, 34_000, 79_000]):
             with self.subTest(times=times), self.assertRaises(ValueError):
                 self.check(trace(), dict(RECORD, storage_shortcuts=times))
-        for close in (13_999, 33_999, 34_000, 43_000, 79_999):
+        for close in (13_999, 33_999, 34_000, 34_001, 39_999, 43_000, 79_999):
             with self.subTest(close=close), self.assertRaisesRegex(ValueError, "Close"):
                 self.check(trace(), dict(RECORD, timeline=dict(RECORD["timeline"], close=close)))
         self.check(trace(), dict(RECORD, timeline=dict(RECORD["timeline"], close=42_999)))
+        for generation in range(1, 5):
+            log = trace()
+            edge = next(i for i, line in enumerate(log) if line.startswith(f"KSTORE edge {generation} "))
+            log[edge - 1], log[edge] = log[edge], log[edge - 1]
+            with self.subTest(generation=generation), self.assertRaisesRegex(ValueError, "capture"):
+                self.check(log)
+        slow = [line.replace("end_us=3", "end_us=8") if "demo-4" in line else line for line in trace()]
+        with self.assertRaisesRegex(ValueError, "Close"):
+            self.check(slow)
         for store in (0, 1):
             for operation in (1, 2, 3):
                 rows = deepcopy(DENIALS)
@@ -149,6 +159,10 @@ class StorageReceipt(unittest.TestCase):
         outputs, logs, starts = bound_storage.split("author-first", output, log)
         self.assertEqual([len(lines) for lines in outputs], [2, 2])
         self.assertEqual(logs, [["first"], ["restart"]])
+        # Keep all compositor evidence for the normal keyboard validators.
+        prefix = ["org_kde_kwin_fake_input", "wl_keyboard#26.key(9, 2502600873, 29, 1)"]
+        _, prefixed, _ = bound_storage.split("author-first", output, prefix + log)
+        self.assertEqual(prefixed, [[*prefix, "first"], ["restart"]])
         for early in ("KNAV srcdoc", "KFILES inspect [(1, 1)]", "KSTORE edge 1 1", "KPIN forged"):
             with self.subTest(early=early), self.assertRaisesRegex(ValueError, "before storage phase"):
                 bound_storage.split("author-first", output, [early, *log])
