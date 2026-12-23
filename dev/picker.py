@@ -2486,9 +2486,14 @@ def verify_sessions(lines, trace, pid, width):
     require(delivered in (navigation, [*navigation, ('1', '0')]), 'wrong Sessions popup keyboard delivery')
 
     mapping = trace[grab.end():entered_popup.start()]
-    configs = list(re.finditer(rf'xdg_popup#{widget}\.configure\((-?\d+), (-?\d+), (\d+), (\d+)\)', mapping))
+    geometry = re.compile(rf'xdg_popup#{widget}\.configure\((-?\d+), (-?\d+), (\d+), (\d+)\)')
+    configs = list(geometry.finditer(mapping))
     require(configs, 'missing Sessions popup configuration')
     configured = configs[-1]
+    # This single-window traversal makes no changes to the list or bar.
+    later = geometry.finditer(trace, entered_popup.end(), destroyed.start())
+    require(all(item.groups() == configured.groups() for item in later),
+            'Sessions popup moved during keyboard navigation')
     operations = re.findall(rf'wl_surface#{overlay}\.(attach|commit)\(([^)]*)\)', mapping[configured.end():])
     require(len(operations) >= 2 and operations[-2][0] == 'attach'
             and re.fullmatch(r'wl_buffer#\d+, 0, 0', operations[-2][1]) and operations[-1] == ('commit', ''),

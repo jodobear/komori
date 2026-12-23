@@ -14,7 +14,7 @@ cargo +1.100.1 clippy --all-targets --locked --offline -- -D warnings
 
 ## Compare inspections in separate windows
 
-Press Ctrl+N or choose **New window** beside **Recording…**. The new window
+Press Ctrl+N or choose **New window** in the session bar. The new window
 starts with a blank address. Each window keeps its own folder, pin, report
 and recent decisions. The number in the title distinguishes windows even
 when they show the same signed event. File and folder prompts carry the
@@ -25,6 +25,14 @@ session. **Active** marks the focused inspector. Tab from **New window**
 to **Show** or **Close** in each numbered row. **Show** asks the desktop
 to focus that inspector. **Close** closes only the chosen window. Press
 Escape to dismiss the list and return to the control you were using.
+
+Open **Sessions** and expand **Session bar** to change the bar in every
+inspector in this session, including new windows. **Static** shows one
+strip. **Floating** separates the controls and insets them from the edges.
+Both show the focused window's name when space permits. **Collapsed** keeps
+a centered **Sessions** button. Open it for **New window** and the list
+of inspectors. Ctrl+N and Ctrl+Shift+S work in every mode. A new session
+starts in Static mode.
 
 When the same signed event is already open in another window, Komori asks
 before replacing your inspection. **Show Komori #N** asks the desktop to

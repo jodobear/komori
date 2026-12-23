@@ -106,6 +106,12 @@ class SessionsTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'lacked a committed buffer'):
             verify_sessions(lines, stale, 17, 480)
 
+        tab = 'wl_keyboard#18.key(9, 1234, 15, 1)'
+        shrink = ('xdg_popup#25.configure(220, 60, 1, 1)\n'
+                  'wl_surface#23.attach(wl_buffer#28, 0, 0)\nwl_surface#23.commit()\n')
+        with self.assertRaisesRegex(RuntimeError, 'Sessions popup moved'):
+            verify_sessions(lines, trace.replace(tab, shrink + tab), 17, 480)
+
     def test_shortcut_and_escape_reach_the_correct_surfaces(self):
         lines = session_evidence()
         trace = wayland_evidence()
