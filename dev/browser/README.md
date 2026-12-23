@@ -416,7 +416,7 @@ replacement trial has one live session at a time.
 
 Use the [demo prerequisites](#isolated-relm4-demo) and the same pinned
 toolchains and private setup. Start with a rejected reload and recovery in
-one window. The second command runs and replays all twenty cases.
+one window. The second command runs and replays all 23 cases.
 
 ```sh
 python3 -B dev/browser/trial.py author-retry --replay
@@ -645,7 +645,7 @@ both actions and helper reaping. The loopback peer must see EOF before
 the owner exits. The offline controls reject altered receipts without
 opening a display.
 
-The three trials cover responsive renderer shutdown. The death and suspend
+These six trials cover responsive renderer shutdown. The death and suspend
 trials exercise interruption and sibling progress separately. No SDK
 operation is approved or dispatched.
 

@@ -25,7 +25,9 @@ def receipt(action):
                          retired=70, disconnect=80),
     }
     log = [
-        "KSTOP peer-pending 5", "KSTOP inspected", "KSTOP inspection-seen 10",
+        "KSESSION admitted 1", "KSESSION open 1", "KSESSION expired", "KSTOP peer-pending 5",
+        "KPAINT /tmp/demo-1.png Saved start_us=1 end_us=2", "KFILES 1 []",
+        "KSTOP inspected", "KSTOP inspection-seen 10",
         "KSTOP owner armed 11 5000000000 15",
         f"KSTOP intent {action} 1 12 11 20",
         f"KSTOP dispatched {action} 1 25",
@@ -40,8 +42,8 @@ def receipt(action):
     ]
     event = {"close": "xdg_toplevel#40.close()", "quit": "wl_keyboard#18.key(9, 0, 16, 1)"}
     if action in event:
-        for attempt in (1, 2):
-            log.insert(log.index(f"KSTOP ack {action} {attempt}"), event[action])
+        log.insert(log.index(f"KSTOP live {action}"), event[action])
+        log.insert(log.index(f"KSTOP ack {action} 2"), event[action])
     return record, log
 
 
@@ -74,6 +76,25 @@ class ShutdownTest(unittest.TestCase):
                     shutdown.check(record["case"], record, log[:index] + log[index + 1:])
                 with self.subTest(action=action, repeated=event), self.assertRaises(ValueError):
                     shutdown.check(record["case"], record, log[:index] + [event] + log[index:])
+
+    def test_shutdown_follows_live_preview_and_wayland_delivery(self):
+        for action in ("close", "quit", "interrupt"):
+            record, log = receipt(action)
+            case = record["case"]
+            for start in ("KSTOP peer-pending 5", "KSTOP inspected"):
+                wrong = log.copy()
+                first = wrong.index(start)
+                last = wrong.index(f"KSTOP dispatched {action} 1 25") + 1
+                block = wrong[first:last]
+                del wrong[first:last]
+                wrong[0:0] = block
+                with self.subTest(action=action, start=start), self.assertRaises(ValueError):
+                    shutdown.check(case, record, wrong)
+            if action != "interrupt":
+                delivery = log.pop(log.index(f"KSTOP live {action}") - 1)
+                log.insert(log.index(f"KSTOP ack {action} 1"), delivery)
+                with self.subTest(action=action), self.assertRaises(ValueError):
+                    shutdown.check(case, record, log)
 
     def test_wrong_pid_parent_deadline_and_forced_exit(self):
         record, log = receipt("interrupt")
@@ -146,6 +167,6 @@ class ShutdownTest(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(exit=False).result
-    if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures:
+    if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures:
         raise SystemExit("incomplete shutdown controls")
     print("Shutdown controls passed")

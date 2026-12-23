@@ -77,6 +77,18 @@ def check(case, record, log):
                      f"KSTOP owner-reaped {json.dumps(owner['reaped'])}"))
     if rows != expected:
         raise ValueError("missing or unordered shutdown observations")
+    # The renderer starts the request after the first prompt expires. The
+    # supervisor waits for both the request and the completed preview.
+    def position(prefix):
+        index, = [i for i, line in enumerate(log) if line.startswith(prefix)]
+        return index
+
+    expired = position("KSESSION expired")
+    inspected = log.index("KSTOP inspected")
+    if not (position("KSESSION admitted 1") < position("KSESSION open 1") < expired
+            < position("KPAINT /tmp/demo-1.png Saved ") < position("KFILES 1 ") < inspected
+            and expired < log.index(expected[0]) < inspected):
+        raise ValueError("shutdown inspection outside live preview")
     disconnect, = [i for i, line in enumerate(log) if line.startswith("KSESSION disconnect ")]
     if not log.index(f"KSTOP live {action}") < disconnect < log.index(f"KSTOP stale {action}"):
         raise ValueError("host disconnected outside cancellation")
@@ -96,8 +108,9 @@ def check(case, record, log):
         event = None
     if event is not None:
         deliveries = [i for i, line in enumerate(log) if re.search(event, line)]
+        responses = [f"KSTOP live {action}", *acknowledgements[1:]]
         if len(deliveries) != attempts or any(
             not log.index(intent) < received < log.index(native)
-            for intent, received, native in zip(intents, deliveries, acknowledgements)
+            for intent, received, native in zip(intents, deliveries, responses, strict=True)
         ):
-            raise ValueError("missing Wayland delivery before GTK acknowledgement")
+            raise ValueError("missing Wayland delivery before GTK response")
