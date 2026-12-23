@@ -145,12 +145,15 @@ pub(super) async fn run() {
     denied.set_nonblocking(true).unwrap();
     let addr = denied.local_addr().unwrap();
     let (_tx, rx) = oneshot::channel();
-    assert_eq!(lookup(&[], addr, NAMED, rx).await, Err(Failure::Denied));
-    let (_tx, rx) = oneshot::channel();
     // Reserve a TCP port without listening.
     let unused = tokio::net::TcpSocket::new_v4().unwrap();
     unused.bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let addr2 = unused.local_addr().unwrap();
+    assert_eq!(
+        lookup(&[addr2], addr, NAMED, rx).await,
+        Err(Failure::Denied)
+    );
+    let (_tx, rx) = oneshot::channel();
     assert_eq!(
         lookup(&[addr2], addr2, NAMED, rx).await,
         Err(Failure::Connect)
@@ -189,11 +192,13 @@ pub(super) async fn run() {
         assert_eq!(exercise(case).await, Err(expected));
     }
     let (first, second) = tokio::join!(exercise(Alternate), exercise(Valid));
-    let replies = [first, second];
+    let mut replies = [first, second];
     assert_eq!(
         replies[0].as_ref().unwrap()[0],
         OTHER.as_bytes().trim_ascii()
     );
+    assert_eq!(select(NAMED, &replies).unwrap().unwrap().manifest_id(), ID);
+    replies.reverse();
     assert_eq!(select(NAMED, &replies).unwrap().unwrap().manifest_id(), ID);
     println!("passed combined selection");
     let start = tokio::time::Instant::now();
@@ -201,8 +206,14 @@ pub(super) async fn run() {
     assert_eq!(complete.as_ref().unwrap().len(), 1);
     assert_eq!(incomplete, Err(Failure::Timeout));
     assert!(start.elapsed() >= std::time::Duration::from_secs(2));
+    let mut replies = [complete, incomplete];
     assert_eq!(
-        select(NAMED, &[complete, incomplete]).err(),
+        select(NAMED, &replies).err(),
+        Some(SelectionError::Incomplete)
+    );
+    replies.reverse();
+    assert_eq!(
+        select(NAMED, &replies).err(),
         Some(SelectionError::Incomplete)
     );
     println!("passed partial coverage");
