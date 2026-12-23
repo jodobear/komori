@@ -33,6 +33,7 @@ def check_inputs():
     files = {p.name for p in ROOT.iterdir() if p.suffix in (".json", ".html")} | {
         "LICENSE"
     }
+    files.update(str(p.relative_to(ROOT)) for p in (ROOT / "replay").glob("*.json"))
     if set(CASES) != {p.stem for p in ROOT.glob("*.json")} | {"changed"}:
         raise ValueError("incomplete admission selection")
     for row in (ROOT / "SHA256SUMS").read_text().splitlines():

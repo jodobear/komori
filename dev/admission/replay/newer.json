@@ -1,0 +1,18 @@
+{
+  "kind": 35129,
+  "created_at": 1797724801,
+  "content": "Offline replay fixture",
+  "tags": [
+    [
+      "d",
+      "replay-test"
+    ],
+    [
+      "x",
+      "a714daf7e639bc250b95c83983bfe84d37692a3a170a36a29905a679cc94bcf8"
+    ]
+  ],
+  "pubkey": "119a01fa4dd61fb80c949b393442f3e8503ea907ac2aca683d9a22fd1fb1685a",
+  "id": "b2075fafbb7c0b95d712a99e7e7e59fd73603d1030b66d2fb6673ad47fe90f5a",
+  "sig": "1674893daf009041cd9a443089b15e28aaaec76a0b8ce92a0efba82a9f04795ba347b4d97e4f6b164399fc89db12f55aade6d2f1b2dabf7038a90630d82add6b"
+}
