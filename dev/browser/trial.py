@@ -2,6 +2,7 @@
 
 import argparse
 import binding
+import bound_storage
 import demo
 import containment
 import frames
@@ -10,6 +11,7 @@ import replacement
 import hashlib
 import json
 import os
+import secrets
 import subprocess as sp
 import tempfile
 import time
@@ -58,7 +60,7 @@ def program(gate, partial):
     return ("(() => {\n" + source + "return " + gate.lstrip() + "\n})()").encode()
 
 
-def launch(case, disable, saved=None):
+def launch(case, disable, saved=None, storage=False):
     directory = saved or Path(tempfile.mkdtemp(prefix="komori-browser-"))
     print(directory, flush=True)
     # Prior to opening even the disposable display, validate frozen inputs.
@@ -184,6 +186,12 @@ def launch(case, disable, saved=None):
     if case in binding.REPLACEMENTS:
         keep("replacement", b"recording replacement")
         files.extend([directory / "replacement", HERE / "test_replacement.py"])
+    if storage:
+        nonce_path = directory / "storage-nonce"
+        nonce = nonce_path.read_text() if saved else secrets.token_hex(16)
+        bound_storage.check_nonce(nonce)
+        keep(nonce_path.name, nonce.encode())
+        files.extend([nonce_path, HERE / "bound_storage.js"])
     if case in (*binding.FULL_WORKSPACE, *binding.REPLACEMENTS):
         substitute = HERE / "substitute.json"
         raw = substitute.read_bytes()
@@ -196,6 +204,8 @@ def launch(case, disable, saved=None):
             raise ValueError("expected a different valid event for the same HTML")
         files.append(substitute)
     args = command(directory, keep, files, case, disable)
+    if storage:
+        files.extend([HERE / "bound_storage.py", HERE / "test_bound_storage.py"])
     if case in binding.WORKSPACE:
         import picker
         picker.keyboard_display(args, files, directory, keep, 1)
@@ -208,7 +218,7 @@ def launch(case, disable, saved=None):
         files.append(HERE / "stage.js")
     if case == "bind-demo" or case in binding.AUTHOR:
         files += [HERE / "demo.rs", HERE / "demo.py", HERE / "workspace.rs", HERE / "history.rs",
-                  HERE / "replacement.rs", HERE / "replacement.py",
+                  HERE / "replacement.rs", HERE / "replacement.py", HERE / "trace.rs",
                   ROOT / "desktop/src/address.rs", ROOT / "desktop/src/pair.rs",
                   ROOT / "desktop/src/replay/recording.rs", ROOT / "desktop/src/replay/artifact.rs",
                   ROOT / "desktop/Cargo.toml",
@@ -252,7 +262,7 @@ def launch(case, disable, saved=None):
                 args,
                 stdout=out,
                 stderr=log,
-                timeout=65,
+                timeout=130 if storage and case == "author-first" else 65,
                 check=False,
                 env={"PATH": "/usr/bin:/bin"},
             )
@@ -261,30 +271,60 @@ def launch(case, disable, saved=None):
     start, end = map(int, (directory / "times").read_text().split())
     if not 0 < start < end or (directory / "status").read_bytes() != b"0":
         raise RuntimeError((directory / "log").read_text()[-1500:])
-    if case == "bind-demo" or case in binding.AUTHOR:
-        demo.verify(directory, keep, case)
     hashes = {
         n: digest(directory / n)
         for n in ("meta.json", "output", "log", "times", "status")
     }
     keep("receipt", json.dumps(hashes, sort_keys=True).encode())
+    output = (directory / "output").read_text().splitlines()
+    log = (directory / "log").read_text().splitlines()
+    unproven = []
+    if storage:
+        outputs, logs, starts = bound_storage.split(case, output, log)
+        records = []
+        observations = []
+        for phase, (stdout, stderr) in enumerate(zip(outputs, logs, strict=True), 1):
+            def keep_image(name, content):
+                keep(f"phase-{phase}-{name}", content)
+
+            record = verify_run(case, directory.name, body, keep_image, stdout, stderr)
+            rows, gaps = bound_storage.check(case, phase, nonce, record, stderr, starts[phase - 1])
+            observations.append(rows)
+            unproven.extend(gaps)
+            records.append(record)
+        if case == "author-first":
+            bound_storage.check_restart(records, starts)
+        for phase, results in enumerate(observations, 1):
+            for generation, rows in enumerate(results, 1):
+                print(f"Bound storage phase {phase}, generation {generation} {json.dumps(rows)}")
+    else:
+        verify_run(case, directory.name, body, keep, output, log)
+    return directory, unproven
+
+
+def verify_run(case, run, body, keep, output, log):
+    bound = case in binding.CASES
+    guarded = case in containment.CASES
+    author = case in binding.AUTHOR
+    if case == "bind-demo" or author:
+        demo.verify(keep, case, output, log)
     lines = [
         line[7:]
-        for line in (directory / "output").read_text().splitlines()
+        for line in output
         if line.startswith("RESULT ")
     ]
     records = [json.loads(line) for line in lines]
     if len(records) != 1 or json.dumps(records[0]) != lines[0]:
         raise ValueError("missing or ambiguous observation")
     if (
-        records[0]["run"] != directory.name
+        records[0]["run"] != run
         or records[0]["input"] != hashlib.sha256(body).hexdigest()
     ):
         raise ValueError("different run or input")
     print(records, flush=True)
     check(case, records[0])
     if guarded or bound:
-        lines = (directory / "log").read_text().splitlines()
+        lines = log
         if author:
             if case in binding.INTERRUPTED:
                 lines = binding.sibling(case, lines)
@@ -313,15 +353,14 @@ def launch(case, disable, saved=None):
         challenge(records[0])
     if case in WEB:
         challenge_web(case, records[0])
-        lines = (directory / "log").read_text().splitlines()
-        frames.check(case, frames.records(lines))
+        frames.check(case, frames.records(log))
         print("Native window and wrapper release controls matched")
     if case in ("nested", "transient"):
         print(
             "Counterexample: child context created. Containment open."
         )
 
-    return directory
+    return records[0]
 
 
 def check(case, record):
@@ -581,10 +620,14 @@ if __name__ == "__main__":
                  "author": binding.AUTHOR, "workspace": binding.WORKSPACE}
     parser.add_argument("case", choices=CASES + containment.CASES + binding.CASES + tuple(selection))
     parser.add_argument("--disable-observer", action="store_true")
+    parser.add_argument("--bound-storage", action="store_true",
+                        help="observe stores in bound frames during replacement or immediate Close and restart")
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--replay", action="store_true",
                         help="verify the saved evidence immediately after each launch")
     options = parser.parse_args()
+    if options.bound_storage and (options.case not in bound_storage.CASES or options.disable_observer):
+        parser.error("bound storage requires author-replacement or author-first with observers")
     if options.verify and (options.case in selection or options.disable_observer):
         parser.error("verify one enabled case at a time")
     if options.replay and (options.verify or options.disable_observer):
@@ -593,7 +636,13 @@ if __name__ == "__main__":
     if not cases or len(set(cases)) != len(cases):
         parser.error("empty or duplicate selection")
     for name in cases:
-        directory = launch(name, options.disable_observer, options.verify)
+        directory, gaps = launch(name, options.disable_observer, options.verify, options.bound_storage)
         if options.replay:
-            launch(name, False, directory)
+            _, replayed = launch(name, False, directory, options.bound_storage)
+            if gaps != replayed:
+                raise ValueError("changed cookie observations during replay")
             print(f"Replayed {name} in {directory}", flush=True)
+        if gaps:
+            print(f"Cookie isolation unproven at (phase, generation) {gaps}. "
+                  "The setter returned but both reads were empty.", file=sys.stderr)
+            raise SystemExit(3)

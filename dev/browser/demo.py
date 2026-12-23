@@ -93,14 +93,12 @@ def check_paint(lines, expected):
         raise ValueError("missing successful capture")
 
 
-def verify(directory, keep, case):
+def verify(keep, case, output, log):
     first, second = binding.snapshots(case)
-    lines = (directory / "output").read_text().splitlines()
-    frames = [line for line in lines if line.startswith(("STATE ", "PNG "))]
+    frames = [line for line in output if line.startswith(("STATE ", "PNG "))]
     expected_frames = [(1, first), (2, second)]
     if case in binding.RETRIES:
         expected_frames.insert(1, (None, first + ["invalidate-1", "close-1", "remove-1"]))
-    log = (directory / "log").read_text()
     if case in binding.REPLACEMENTS:
         expected_frames = [(stage, replacement.capture(stage)[2]) for stage in replacement.stages(case)]
     elif case in binding.WORKSPACE:
@@ -112,7 +110,7 @@ def verify(directory, keep, case):
         else:
             expected_frames[:0] = [(name, []) for name in
                                    ("idle", "miss", "unqualified", "inspect", "swapped", "blocked")]
-        check_keyboard(log, case)
+        check_keyboard("\n".join(log), case)
     paints = []
     for n, state in expected_frames:
         if case in binding.REPLACEMENTS:
@@ -121,9 +119,9 @@ def verify(directory, keep, case):
             paints.append((f"demo-{n}", state[-1] != "refused-2"))
         else:
             paints.append((n or "refusal", False))
-    check_paint(log.splitlines(), paints)
+    check_paint(log, paints)
     if case in binding.WORKSPACE and case not in binding.REPLACEMENTS:
-        check_title_probe(log.splitlines(), case not in binding.NO_PREVIEW)
+        check_title_probe(log, case not in binding.NO_PREVIEW)
     if len(frames) != 2 * len(expected_frames):
         raise ValueError("missing or repeated captured frame")
     for index, (generation, expected) in enumerate(expected_frames, start=1):

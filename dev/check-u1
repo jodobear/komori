@@ -24,6 +24,7 @@ if [[ ${1-} != runtime ]]; then
   python3 dev/browser/test_ownership.py
   python3 dev/test_chooser.py
   python3 dev/browser/test_storage.py
+  python3 dev/browser/test_bound_storage.py
   # Observe the actual interpreter mode without editing either sealed checker.
   for checker in dev/check-grants.py dev/check-headless.py; do
     python3 dev/run-control.py "$checker"
@@ -33,6 +34,8 @@ if [[ ${1-} != runtime ]]; then
 fi
 
 python3 dev/boundaries.py
+rustc +1.100.1 --edition 2024 --test dev/browser/trace.rs -o "$TMPDIR/test-trace"
+"$TMPDIR/test-trace" | grep -Fx 'test tests::prompt_and_newline_share_one_write ... ok'
 dev/check test sessions replacement_isolates_old_callbacks_in_every_order
 dev/check test coordinator approval_expiry_boundary_cancels_old_work_and_preserves_sibling
 if dev/check test coordinator approval_expiry_boundary 2>"$TMPDIR/partial"; then

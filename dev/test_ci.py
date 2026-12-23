@@ -20,6 +20,7 @@ CONTROL_ROWS = [
     "Ownership controls passed",
     "Chooser controls passed",
     "Storage controls passed",
+    "Bound storage receipt controls passed",
     "check-grants.py python-opt=0",
     "Checker controls PASS: 1 positive, 32 negative. Coverage gap",
     "check-grants.py python-opt=1",
@@ -102,6 +103,7 @@ class Gate(unittest.TestCase):
             "PASS offline E5 correlation and binding checked\n"
         ) * 2 + (
             "\n".join(CONTROL_ROWS) + "\n"
+            "test tests::prompt_and_newline_share_one_write ... ok\n"
             "Passed 59, ignored 0\n"
             "rust matched 1927 histories, 7745 steps\n"
             "14 negative controls rejected, restored history passed\n"
@@ -117,11 +119,12 @@ class Gate(unittest.TestCase):
             ci["validate"]("native", other + "".join(f"Passed {name}\n" for name in selected) + extra)
 
         check(names)
-        with self.assertRaises(ValueError):
-            ci["validate"]("native", other.replace("Native frame controls passed\n", "")
-                           + "".join(f"Passed {name}\n" for name in names))
-        with self.assertRaises(ValueError):
-            check(names, "Native frame controls passed\n")
+        for row in ("Native frame controls passed", "test tests::prompt_and_newline_share_one_write ... ok"):
+            with self.subTest(missing=row), self.assertRaises(ValueError):
+                ci["validate"]("native", other.replace(row + "\n", "")
+                               + "".join(f"Passed {name}\n" for name in names))
+            with self.subTest(duplicate=row), self.assertRaises(ValueError):
+                check(names, row + "\n")
         for name in names:
             rest = [n for n in names if n != name]
             for fault, selected in (("missing", rest), ("substitution", rest + ["unrelated"]),
