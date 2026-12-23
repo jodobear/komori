@@ -48,6 +48,7 @@ dev/check
 | Question | Owner |
 |---|---|
 | What can an author do first? | [Product](docs/PRODUCT.md) |
+| How should the workspace look and behave? | [Design principles](docs/DESIGN.md) and [Aurora Black study](docs/VISUAL_DESIGN.md) |
 | What still blocks execution? | [Kehto parity and outstanding guarantees](docs/CONTAINMENT.md#development-decision) |
 | Which fixes could help other projects? | [Upstream opportunities](docs/UPSTREAM.md) |
 | Which Kehto behaviors belong in Komori? | [Runtime comparison and gaps](docs/KEHTO.md) |

@@ -38,6 +38,10 @@ build, limits its authority and makes refusal observable. Keep the same limits
 during development, reload and recovery. A feature earns a place when a real
 napplet needs it and a test demonstrates both permitted and denied behavior.
 
+The [workspace design](DESIGN.md) gives each napplet instance its own native
+window. Users can tile windows together and control them from a compact bar.
+This describes the intended experience beyond the single-build author workflow.
+
 ## 2. Product and users
 
 A napplet author should be able to open an existing web build on Linux, see
