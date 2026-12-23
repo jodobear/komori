@@ -8,6 +8,9 @@ from pathlib import Path
 import subprocess
 import tomllib
 
+IDENTITY_REFUSAL = "Manifest does not match the requested identity"
+BYTES_REFUSAL = "HTML differs from the signed hash"
+
 
 def build(root):
     # Copy the desktop graph outside the checkout, using only the lab entry point.
@@ -122,8 +125,7 @@ def verify(directory, keep, case):
         if generation in ("idle", "miss", "unqualified", "inspect", "swapped", "blocked"):
             check_inspection(text, generation)
             continue
-        reason = ("Manifest does not match the requested identity" if case == "author-selection"
-                  else "HTML differs from the signed hash")
+        reason = IDENTITY_REFUSAL if case == "author-selection" else BYTES_REFUSAL
         check_labels(text, generation, second, reason)
         if case in binding.PARSER:
             if "Host navigation blocked" not in text or "Only the local preview is allowed" not in text:
@@ -132,12 +134,14 @@ def verify(directory, keep, case):
                 raise ValueError(f"missing publisher or authority in {text!r}")
 
 
-def check_labels(text, index, second, reload_reason="HTML differs from the signed hash"):
+def check_labels(text, index, second, reload_reason=BYTES_REFUSAL):
     if index is None:
+        if [reason for reason in (IDENTITY_REFUSAL, BYTES_REFUSAL) if reason in text] != [reload_reason]:
+            raise ValueError("missing or contradictory reload reason")
         if any(label in text for label in ("Verified fixture", "SHA-256", "napplet-web", "Publisher",
                                            "4163", "Conformant napplet fixture")):
             raise ValueError("stale build after failed reload")
-        for label in ("Reload refused", reload_reason, "No bound document",
+        for label in ("Reload refused", "No bound document",
                       "No grant", "Frame 1 retired", "Retry", "Close"):
             if label not in text:
                 raise ValueError(f"missing refusal label {label!r} in {text!r}")
@@ -161,12 +165,7 @@ def check_labels(text, index, second, reload_reason="HTML differs from the signe
 
 
 def check_keyboard(log, case="author-workspace"):
-    # Compare the host's admitted identity with the independently pinned input.
-    identity = (
-        "871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20 "
-        "68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd "
-        "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163 694"
-    )
+    identity = binding.PREPARED_BUILD
     multiple = case == "author-selection"
     count = 2 if multiple else 1
     reads = [1, 4, 2] if multiple else [1, 2]
@@ -242,6 +241,7 @@ def check_inspection(text, stage):
     elif stage == "blocked":
         required.extend(["Preview refused", "HTML differs from the signed hash", "No code ran",
                          "Restore the signed HTML"])
+        forbidden.append("Manifest does not match")
         forbidden.extend(identity)
     elif stage == "idle":
         required.append("Open staged build")

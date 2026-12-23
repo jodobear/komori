@@ -7,6 +7,9 @@ import frames
 from binding import AUTHOR, BINDING, CASES, check, sessions, sibling, timing
 
 
+FIXTURE = ("871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20 "
+           "68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd "
+           "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163 694")
 HOST = ["KFRAME init", "KFRAME window 7 10 1"]
 FIRST = ["KFRAME window 7 11 0"]
 ONE = ["KFRAME message 1"]
@@ -208,6 +211,8 @@ class BindingTest(unittest.TestCase):
                     sessions(case, bad)
 
         launch = [first[0], HOST[0], first[1], HOST[1], *first[2:-1]]
+        launch.insert(launch.index("KSESSION open 1"), "KBUILD bind-1 " + FIXTURE)
+        second = [*second[:4], "KBUILD bind-2 " + FIXTURE, *second[4:]]
         workspace = [
             "KSESSION key open", "KSESSION address refused", "KSESSION key open", "KSESSION unqualified",
             "KSESSION key open", "KSESSION inspected", "KSESSION key preview",
@@ -222,6 +227,13 @@ class BindingTest(unittest.TestCase):
             if case == "author-selection":
                 expected[expected.index("KSESSION rejected bytes")] = "KSESSION identity refused"
             sessions(case, expected)
+            for generation, anchor, offset in [(1, HOST[0], 0), (2, "KSESSION open 2", 1)]:
+                misplaced = expected.copy()
+                identity = f"KBUILD bind-{generation} {FIXTURE}"
+                misplaced.remove(identity)
+                misplaced.insert(misplaced.index(anchor) + offset, identity)
+                with self.assertRaisesRegex(ValueError, "Rust session lifecycle mismatch"):
+                    sessions(case, misplaced)
             early = [line for line in expected if line not in HOST]
             early[1:1] = HOST
             with self.assertRaisesRegex(ValueError, "Rust session lifecycle mismatch"):
@@ -248,9 +260,7 @@ class BindingTest(unittest.TestCase):
                     sessions(case, bad)
 
     def test_workspace_observations(self):
-        fixture = ("871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20 "
-                   "68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd "
-                   "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163 694")
+        fixture = FIXTURE
         for case, total, pair, spare, reload in [
             ("author-workspace", 1, [1, 2], 1, ["KSELECT 1 Exact", "KSESSION rejected bytes"]),
             ("author-selection", 2, [1, 4, 2], 4, ["KSELECT 1 missing", "KSESSION identity refused"]),
@@ -312,6 +322,8 @@ class BindingTest(unittest.TestCase):
         ready = ("Verified fixture SHA-256 Publisher napplet-web 4163 Ready to preview "
                  "Required: none Optional: none Available: none")
         refusal = "Preview refused HTML differs from the signed hash No code ran Restore the signed HTML"
+        with self.assertRaises(ValueError):
+            demo.check_inspection(common + refusal + " Manifest does not match", "blocked")
         for stage, body in [
             ("idle", "Open staged build"), ("inspect", ready), ("blocked", refusal),
             ("miss", "Open refused Manifest does not match No code ran"),
@@ -525,6 +537,12 @@ class BindingTest(unittest.TestCase):
                   "No grant", "Frame 1 retired", "Retry", "Close"]
         message = " ".join(fields)
         demo.check_labels(message, None, [])
+        identity = "Manifest does not match the requested identity"
+        other = message.replace(fields[1], identity)
+        demo.check_labels(other, None, [], identity)
+        for reason in (fields[1], identity):
+            with self.subTest(reason=reason), self.assertRaises(ValueError):
+                demo.check_labels(message + " " + identity, None, [], reason)
         for field in fields:
             with self.assertRaises(ValueError):
                 demo.check_labels(message.replace(field, ""), None, [])

@@ -3,6 +3,13 @@ import json
 import re
 
 
+# Compare the host's admitted identity with the independently pinned input.
+PREPARED_BUILD = (
+    "871792cc402640ff79a43e36928cfb9d0f0424cc7f3c7e2ab1ac43671a249b20 "
+    "68da9b00a6aaf3d5cf997f3bb802048c41aca5b446328aa2326238318e4ce0dd "
+    "13fc55bcceac5403c653aa12c11739be0ce7ed685ec7630523baebbf9e384163 694"
+)
+
 _OPEN = ["policy", "open-1"]
 _BOUND = _OPEN + ["bind-1"]
 _RETIRE = ["invalidate-1", "close-1", "remove-1"]
@@ -187,6 +194,8 @@ def sessions(case, lines):
             raise ValueError("invalid session event")
         if "KSESSION" in line:
             trace.append(line)
+        elif case in WORKSPACE and line.startswith("KBUILD bind-"):
+            trace.append(line)
         elif line in ("KNAV start", "KNAV srcdoc", "KNAV refused"):
             trace.append(line)
         elif case in WORKSPACE and line == "KFRAME init":
@@ -242,6 +251,10 @@ def sessions(case, lines):
         # A blank capture alone cannot rule out a transient renderer.
         start = expected.index("KNAV start")
         expected[start:start + 1] = ["init", "KNAV start", "main"]
+        # Match each admitted build after the native gate, before host.open.
+        for generation in (1,) if case == "author-first" else (1, 2):
+            opened = expected.index(f"KSESSION open {generation}")
+            expected.insert(opened, f"KBUILD bind-{generation} {PREPARED_BUILD}")
     if trace != expected:
         raise ValueError("Rust session lifecycle mismatch")
 
