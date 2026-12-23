@@ -1,0 +1,197 @@
+//! Owns the GTK application and the live inspector controllers.
+use super::{Init, WINDOW_ACTIONS, Window, shell};
+use crate::inspect::Pair;
+use gtk::{gio, glib, prelude::*};
+use relm4::prelude::*;
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    ops::Bound::{Excluded, Unbounded},
+    path::PathBuf,
+    process::ExitCode,
+    rc::Rc,
+};
+
+pub(crate) enum Start {
+    Blank,
+    Pair(Pair),
+    Recording(PathBuf),
+}
+
+pub(crate) fn run(start: Start) -> ExitCode {
+    if gtk::init().is_err() {
+        eprintln!("GTK could not open the display. Use --inspect for offline verification.");
+        return ExitCode::FAILURE;
+    }
+    let app = relm4::main_application();
+    app.set_application_id(Some("org.komori.Inspector"));
+    app.set_flags(gio::ApplicationFlags::NON_UNIQUE);
+    for (name, _, keys) in WINDOW_ACTIONS {
+        app.set_accels_for_action(&format!("win.{name}"), keys);
+    }
+    app.set_accels_for_action("app.quit", &["<Primary>q", "F12"]);
+
+    let _appearance =
+        gtk::gdk::Display::default().and_then(|display| shell::Appearance::new(&display));
+    let session = Rc::new(Session::default());
+    let quit = gio::SimpleAction::new("quit", None);
+    quit.connect_activate({
+        let owner = Rc::downgrade(&session);
+        move |_, _| {
+            if let Some(owner) = owner.upgrade() {
+                owner.quit();
+            }
+        }
+    });
+    app.add_action(&quit);
+    app.connect_activate({
+        let owner = Rc::downgrade(&session);
+        let start = Cell::new(Some(start));
+        move |app| {
+            if let Some(owner) = owner.upgrade()
+                && let Some(start) = start.take()
+            {
+                owner.open(app, start);
+            }
+        }
+    });
+    app.connect_window_removed({
+        let owner = Rc::downgrade(&session);
+        move |_, root| {
+            if let Some(owner) = owner.upgrade() {
+                owner.remove(root);
+            }
+        }
+    });
+
+    let signal = relm4::spawn(tokio::signal::ctrl_c());
+    let abort_signal = signal.abort_handle();
+    let on_interrupt = relm4::spawn_local({
+        let owner = Rc::downgrade(&session);
+        async move {
+            if !matches!(signal.await, Ok(Ok(()))) {
+                eprintln!("Unable to monitor SIGINT. Closing inspector.");
+            }
+            if let Some(owner) = owner.upgrade() {
+                owner.quit();
+            }
+        }
+    });
+    let result = app.run_with_args(&["komori"]);
+    on_interrupt.abort();
+    abort_signal.abort();
+    result.into()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct InstanceId(u64);
+
+#[derive(Default)]
+pub(super) struct Session {
+    last_id: Cell<u64>,
+    stopping: Cell<bool>,
+    live: RefCell<BTreeMap<InstanceId, Controller<Window>>>,
+    active_close: Cell<Option<InstanceId>>,
+}
+
+impl Session {
+    pub(super) fn is_live(&self, id: InstanceId) -> bool {
+        !self.stopping.get() && self.live.borrow().contains_key(&id)
+    }
+
+    pub(super) fn open(self: &Rc<Self>, app: &gtk::Application, start: Start) {
+        if self.stopping.get() {
+            return;
+        }
+        let Some(next_id) = self.last_id.get().checked_add(1) else {
+            eprintln!("Komori has no remaining window numbers.");
+            return;
+        };
+        self.last_id.set(next_id);
+        let id = InstanceId(next_id);
+        let controller = Window::builder()
+            .launch(Init {
+                owner: Rc::downgrade(self),
+                id,
+                start,
+            })
+            .detach();
+        let root = controller.widget().clone();
+        let title = format!("Komori #{next_id}");
+        root.set_title(Some(&title));
+        root.update_property(&[gtk::accessible::Property::Label(&title)]);
+        root.connect_close_request({
+            let owner = Rc::downgrade(self);
+            move |root| {
+                // GTK can clear activation before it emits window-removed.
+                if root.is_active()
+                    && let Some(owner) = owner.upgrade()
+                    && owner.is_live(id)
+                {
+                    owner.active_close.set(Some(id));
+                }
+                glib::Propagation::Proceed
+            }
+        });
+        self.live.borrow_mut().insert(id, controller);
+        app.add_window(&root);
+        root.present();
+    }
+
+    pub(super) fn close(&self, id: InstanceId) {
+        let root = self
+            .live
+            .borrow()
+            .get(&id)
+            .map(|controller| controller.widget().clone());
+        if let Some(root) = root {
+            root.close();
+        }
+    }
+
+    fn remove(&self, root: &gtk::Window) {
+        let removed = {
+            let mut live = self.live.borrow_mut();
+            let Some(id) = live.iter().find_map(|(&id, controller)| {
+                (controller.widget().upcast_ref::<gtk::Window>() == root).then_some(id)
+            }) else {
+                return;
+            };
+            (id, live.remove(&id))
+        };
+        let (id, controller) = removed;
+        drop(controller);
+        if self.active_close.get() != Some(id) {
+            return;
+        }
+        self.active_close.set(None);
+        if self.stopping.get() {
+            return;
+        }
+        let neighbor = {
+            let live = self.live.borrow();
+            live.range((Excluded(id), Unbounded))
+                .next()
+                .or_else(|| live.last_key_value())
+                .map(|(_, controller)| controller.widget().clone())
+        };
+        if let Some(neighbor) = neighbor {
+            neighbor.present();
+        }
+    }
+
+    fn quit(&self) {
+        if self.stopping.replace(true) {
+            return;
+        }
+        let roots: Vec<_> = self
+            .live
+            .borrow()
+            .values()
+            .map(|controller| controller.widget().clone())
+            .collect();
+        for root in roots {
+            root.destroy();
+        }
+    }
+}

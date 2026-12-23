@@ -1,6 +1,7 @@
 //! GTK owns controls and text only. No renderer or message bridge.
 mod keyboard;
 mod recording;
+mod session;
 mod shell;
 use crate::choose;
 use crate::inspect::{POLICY, Pair, Report, UNVERIFIED_ADDRESS, address_identity};
@@ -8,8 +9,10 @@ use bech32::Checksum as _;
 use gtk::{gio, prelude::*};
 use recording::{Recording, Request};
 use relm4::prelude::*;
+use session::{InstanceId, Session};
+pub(crate) use session::{Start, run};
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::rc::{Rc, Weak};
 
 const HISTORY_LIMIT: usize = 6;
 const RECORDING_POLICY: &str = "No grant · No bound document · No available domains\nPermissions never requested · Execution never attempted.";
@@ -19,25 +22,33 @@ const NO_RESOLVER: &str = "No resolver configured.";
 // so clipping an oversized paste cannot leave an address the decoder accepts.
 const ENTRY_LIMIT: i32 = (bech32::Bech32::CODE_LENGTH + 1) as i32;
 
-pub fn run(pair: Option<Pair>, directory: Option<PathBuf>) -> std::process::ExitCode {
-    if gtk::init().is_err() {
-        eprintln!("GTK could not open the display. Use --inspect for offline verification.");
-        return std::process::ExitCode::FAILURE;
-    }
-    let app = RelmApp::new("org.komori.Inspector").with_args(vec!["komori".into()]);
-    app.allow_multiple_instances(true);
-    app.run::<Window>((pair, directory));
-    std::process::ExitCode::SUCCESS
+struct Init {
+    owner: Weak<Session>,
+    id: InstanceId,
+    start: Start,
 }
 
 struct Window {
+    owner: Weak<Session>,
+    id: InstanceId,
+    inspection: Inspection,
+    // Keep GTK running through model shutdown after the last root is removed.
+    _hold: gio::ApplicationHoldGuard,
+}
+
+impl Window {
+    fn live_owner(&self) -> Option<Rc<Session>> {
+        self.owner.upgrade().filter(|owner| owner.is_live(self.id))
+    }
+}
+
+struct Inspection {
     pair: Option<Pair>,
     state: State,
 }
 
-impl Window {
-    fn sync_actions(&self) {
-        let app = relm4::main_application();
+impl Inspection {
+    fn sync_actions(&self, root: &gtk::ApplicationWindow) {
         for (name, enabled) in [
             ("open", self.state.can_open()),
             ("recording", self.state.can_open()),
@@ -55,7 +66,7 @@ impl Window {
                     || self.state.can_resolve(),
             ),
         ] {
-            app.lookup_action(name)
+            root.lookup_action(name)
                 .and_downcast::<gio::SimpleAction>()
                 .expect("registered inspector action")
                 .set_enabled(enabled);
@@ -96,11 +107,6 @@ impl Window {
         self.state.current = None;
     }
 
-    fn quit(&mut self) {
-        self.state.cancel();
-        relm4::main_application().quit();
-    }
-
     fn choose(&mut self) -> Option<gio::Cancellable> {
         if !self.state.can_open() {
             return None;
@@ -113,16 +119,20 @@ impl Window {
         Some(request)
     }
 
-    fn selected(&mut self, request: &gio::Cancellable, result: choose::Selection) -> Option<Pair> {
+    fn selected(
+        &mut self,
+        request: &gio::Cancellable,
+        result: choose::Selection,
+    ) -> Option<(Pair, gio::Cancellable)> {
         // A dismissed chooser may reply after another Open.
         if !matches!(&self.state.phase, Phase::Choosing(active) if active == request) {
             return None;
         }
         match result {
             Ok(pair) => {
-                self.state.phase = Phase::Reading;
+                let ticket = self.state.read_pair();
                 self.pair = Some(pair.clone());
-                Some(pair)
+                Some((pair, ticket))
             }
             Err(reason) => {
                 self.state.phase = Phase::Empty(reason);
@@ -184,9 +194,9 @@ enum Phase {
         identity: Result<String, String>,
     },
     Choosing(gio::Cancellable),
+    Reading(gio::Cancellable),
+    Cancelling(gio::Cancellable),
     #[default]
-    Reading,
-    Cancelling,
     Idle,
 }
 
@@ -289,8 +299,8 @@ impl State {
                 identity: Err(_), ..
             } => "Address refused",
             Phase::Choosing(_) => "Choosing files…",
-            Phase::Reading => "Verifying build…",
-            Phase::Cancelling => "Cancelling inspection…",
+            Phase::Reading(_) => "Verifying build…",
+            Phase::Cancelling(_) => "Cancelling inspection…",
             Phase::Idle => self
                 .current
                 .as_ref()
@@ -392,19 +402,24 @@ impl State {
         self.history.push_front(label.into());
     }
 
-    fn begin(&mut self) -> bool {
+    fn begin(&mut self) -> Option<gio::Cancellable> {
         if self.phase != Phase::Idle || self.choosing_recording() {
-            return false;
+            return None;
         }
         self.current = None;
         self.recording_choice = RecordingChoice::Idle;
-        self.phase = Phase::Reading;
         self.note("Previous inspection cleared");
-        true
+        Some(self.read_pair())
     }
 
-    // A running filesystem read cannot be interrupted reliably. Discard its
-    // result and wait for completion before allowing a second read.
+    fn read_pair(&mut self) -> gio::Cancellable {
+        let ticket = gio::Cancellable::new();
+        self.phase = Phase::Reading(ticket.clone());
+        ticket
+    }
+
+    // A running filesystem read may complete after cancellation. Wait for its
+    // own ticket before allowing another pair read in this window.
     fn cancel(&mut self) {
         self.cancel_recording_choice();
         self.recording.reset();
@@ -415,14 +430,20 @@ impl State {
                 request.cancel();
                 self.note(choose::CANCELLED);
             }
-            Phase::Reading => self.phase = Phase::Cancelling,
+            Phase::Reading(ticket) => {
+                let ticket = ticket.clone();
+                self.phase = Phase::Cancelling(ticket.clone());
+                ticket.cancel();
+            }
             _ => {}
         }
     }
 
-    fn finish(&mut self, report: Report) {
-        if self.phase == Phase::Reading {
-            self.current = Some(report);
+    fn finish(&mut self, ticket: &gio::Cancellable, report: Report) {
+        match &self.phase {
+            Phase::Reading(active) if active == ticket => self.current = Some(report),
+            Phase::Cancelling(active) if active == ticket => {}
+            _ => return,
         }
         self.phase = Phase::Idle;
         self.note(self.title());
@@ -441,32 +462,48 @@ enum Action {
     RecordingChosen(gio::Cancellable, choose::RecordingSelection),
     Reload,
     Cancel,
-    Quit,
+    NewWindow,
+    CloseWindow,
 }
 
+const WINDOW_ACTIONS: &[(&str, Action, &[&str])] = &[
+    ("focus-address", Action::FocusAddress, &["<Primary>l"]),
+    (
+        "resolve",
+        Action::Replay(Request::Resolve),
+        &["<Primary>Return"],
+    ),
+    ("pin", Action::Replay(Request::Pin), &["<Primary>p"]),
+    ("refresh", Action::Replay(Request::Refresh), &[]),
+    ("open", Action::Open, &["<Primary>o"]),
+    ("recording", Action::ChooseRecording, &["<Primary><Shift>o"]),
+    ("reload", Action::Reload, &["<Primary>r", "F5"]),
+    ("cancel", Action::Cancel, &["Escape"]),
+    ("new-window", Action::NewWindow, &["<Primary>n"]),
+    ("close-window", Action::CloseWindow, &["<Primary>w"]),
+];
+
 enum Reply {
-    Inspected(Report),
+    Inspected(gio::Cancellable, Report),
     Replayed(gio::Cancellable, Box<crate::replay::Outcome>),
-    Interrupt,
 }
 
 impl std::fmt::Debug for Reply {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Inspected(_) => "Inspected",
+            Self::Inspected(..) => "Inspected",
             Self::Replayed(..) => "Replayed",
-            Self::Interrupt => "Interrupt",
         })
     }
 }
 
-fn load(pair: Pair, sender: &ComponentSender<Window>) {
-    sender.spawn_oneshot_command(move || Reply::Inspected(pair.inspect()));
+fn load(pair: Pair, ticket: gio::Cancellable, sender: &ComponentSender<Window>) {
+    sender.spawn_oneshot_command(move || Reply::Inspected(ticket, pair.inspect()));
 }
 
 #[relm4::component]
 impl Component for Window {
-    type Init = (Option<Pair>, Option<PathBuf>);
+    type Init = Init;
     type Input = Action;
     type CommandOutput = Reply;
     type Output = ();
@@ -474,7 +511,6 @@ impl Component for Window {
     view! {
         gtk::ApplicationWindow {
             add_css_class: "komori-inspector",
-            set_title: Some("Komori"),
             set_default_size: (760, 640),
 
             gtk::Box {
@@ -491,18 +527,27 @@ impl Component for Window {
 
                         gtk::Box {
                             set_spacing: 8,
+                            gtk::Button {
+                                set_icon_name: "window-new-symbolic",
+                                set_action_name: Some("win.new-window"),
+                                set_tooltip_text: Some("New window (Ctrl+N)"),
+                                update_property: &[
+                                    gtk::accessible::Property::Label("New window"),
+                                    gtk::accessible::Property::KeyShortcuts("Control+n"),
+                                ],
+                            },
                             #[name(recording_button)]
                             gtk::Button {
                                 set_label: "Recording…",
                                 set_tooltip_text: Some("Choose a local recording folder (Ctrl+Shift+O)"),
-                                set_action_name: Some("app.recording"),
+                                set_action_name: Some("win.recording"),
                             },
 
                             #[name(address_entry)]
                             gtk::Entry {
                                 update_property: &[gtk::accessible::Property::Label("Napplet address")],
                                 set_hexpand: true,
-                                set_width_chars: 8,
+                                set_width_chars: 6,
                                 set_max_width_chars: 28,
                                 set_placeholder_text: Some("Paste an naddr or nevent address"),
                                 set_tooltip_text: Some("Ctrl+L selects the address. Escape clears it."),
@@ -511,9 +556,9 @@ impl Component for Window {
                                 set_enable_undo: false,
                                 set_input_hints: gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::PRIVATE,
                                 #[watch]
-                                set_editable: model.state.can_edit_address(),
+                                set_editable: model.inspection.state.can_edit_address(),
                                 #[watch]
-                                set_sensitive: model.state.can_edit_address(),
+                                set_sensitive: model.inspection.state.can_edit_address(),
                                 connect_changed[sender] => move |_| {
                                     sender.input(Action::AddressEdited);
                                 } @address_changed,
@@ -527,7 +572,7 @@ impl Component for Window {
                                     gtk::accessible::Property::KeyShortcuts("F6"),
                                 ],
                                 #[watch]
-                                set_sensitive: !model.state.choosing_recording() && !matches!(model.state.phase, Phase::Choosing(_)),
+                                set_sensitive: !model.inspection.state.choosing_recording() && !matches!(model.inspection.state.phase, Phase::Choosing(_)),
                             },
                         },
 
@@ -545,22 +590,22 @@ impl Component for Window {
                             gtk::Button {
                                 add_css_class: "resolve",
                                 set_label: "Resolve",
-                                set_action_name: Some("app.resolve"),
+                                set_action_name: Some("win.resolve"),
                                 #[watch]
-                                set_tooltip_text: Some(if model.state.recording.directory.is_some() { "Replay from the selected recording (Ctrl+Enter)" } else { "Choose a recording folder first (Ctrl+Shift+O)" }),
+                                set_tooltip_text: Some(if model.inspection.state.recording.directory.is_some() { "Replay from the selected recording (Ctrl+Enter)" } else { "Choose a recording folder first (Ctrl+Shift+O)" }),
                             },
                             gtk::Button {
                                 #[watch]
-                                set_visible: model.state.recording.directory.is_some(),
+                                set_visible: model.inspection.state.recording.directory.is_some(),
                                 set_label: "Pin",
-                                set_action_name: Some("app.pin"),
+                                set_action_name: Some("win.pin"),
                                 set_tooltip_text: Some("Replay the exact selected event (Ctrl+P)"),
                             },
                             gtk::Button {
                                 #[watch]
-                                set_visible: model.state.recording.directory.is_some() && matches!(model.state.phase, Phase::Address { .. }),
+                                set_visible: model.inspection.state.recording.directory.is_some() && matches!(model.inspection.state.phase, Phase::Address { .. }),
                                 set_label: "Refresh",
-                                set_action_name: Some("app.refresh"),
+                                set_action_name: Some("win.refresh"),
                                 set_tooltip_text: Some("Check the original address again (Ctrl+R)"),
                             },
                         },
@@ -571,30 +616,30 @@ impl Component for Window {
                             gtk::Button {
                                 set_label: "Open",
                                 set_tooltip_text: Some("Choose a signed manifest and HTML file (Ctrl+O)"),
-                                set_action_name: Some("app.open"),
+                                set_action_name: Some("win.open"),
                             },
                             gtk::Button {
                                 #[watch]
-                                set_visible: !(model.state.recording.directory.is_some() && matches!(model.state.phase, Phase::Address { .. })),
+                                set_visible: !(model.inspection.state.recording.directory.is_some() && matches!(model.inspection.state.phase, Phase::Address { .. })),
                                 set_label: "Reload",
                                 set_tooltip_text: Some("Check both files again (Ctrl+R)"),
-                                set_action_name: Some("app.reload"),
+                                set_action_name: Some("win.reload"),
                             },
                             #[name(cancel_button)]
                             gtk::Button {
                                 #[watch]
-                                set_label: if !model.state.choosing_recording() && matches!(model.state.phase, Phase::Address { .. }) {
+                                set_label: if !model.inspection.state.choosing_recording() && matches!(model.inspection.state.phase, Phase::Address { .. }) {
                                     "Clear address"
                                 } else {
                                     "Cancel"
                                 },
-                                set_action_name: Some("app.cancel"),
+                                set_action_name: Some("win.cancel"),
                                 #[watch]
-                                set_visible: model.state.choosing_recording() || matches!(model.state.phase, Phase::Address { .. } | Phase::Reading | Phase::Choosing(_)),
+                                set_visible: model.inspection.state.choosing_recording() || matches!(model.inspection.state.phase, Phase::Address { .. } | Phase::Reading(_) | Phase::Choosing(_)),
                             },
                             gtk::Button {
                                 set_label: "Quit",
-                                set_tooltip_text: Some("Close inspector (Ctrl+Q)"),
+                                set_tooltip_text: Some("Quit this session and close all its windows (Ctrl+Q)"),
                                 set_action_name: Some("app.quit"),
                             },
                         },
@@ -605,11 +650,11 @@ impl Component for Window {
                             set_wrap_mode: gtk::pango::WrapMode::WordChar,
                             add_css_class: "recording-status",
                             #[watch]
-                            shell::set_refusal: model.state.recording_choice_refused(),
+                            shell::set_refusal: model.inspection.state.recording_choice_refused(),
                             #[watch]
-                            set_label: model.state.recording_status(),
+                            set_label: model.inspection.state.recording_status(),
                             #[watch]
-                            set_visible: !model.state.recording_status().is_empty(),
+                            set_visible: !model.inspection.state.recording_status().is_empty(),
                         },
                     },
                 },
@@ -635,7 +680,7 @@ impl Component for Window {
                             set_spacing: 6,
                             add_css_class: "report-status",
                             #[watch]
-                            shell::set_refusal: model.state.report_refused(),
+                            shell::set_refusal: model.inspection.state.report_refused(),
 
                             #[name(report_title)]
                             gtk::Label {
@@ -645,7 +690,7 @@ impl Component for Window {
                                 set_wrap: true,
                                 set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                 #[watch]
-                                set_label: model.state.title(),
+                                set_label: model.inspection.state.title(),
                             },
 
                             gtk::Label {
@@ -653,9 +698,9 @@ impl Component for Window {
                                 set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                 set_xalign: 0.0,
                                 #[watch]
-                                set_label: model.state.detail(),
+                                set_label: model.inspection.state.detail(),
                                 #[watch]
-                                set_visible: !model.state.detail().is_empty(),
+                                set_visible: !model.inspection.state.detail().is_empty(),
                             },
 
                             gtk::Label {
@@ -663,7 +708,7 @@ impl Component for Window {
                                 set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                 set_xalign: 0.0,
                                 #[watch]
-                                set_label: model.state.policy(),
+                                set_label: model.inspection.state.policy(),
                             },
 
                             gtk::Label {
@@ -671,9 +716,9 @@ impl Component for Window {
                                 set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                 set_xalign: 0.0,
                                 #[watch]
-                                set_visible: !model.state.recording.summary.is_empty(),
+                                set_visible: !model.inspection.state.recording.summary.is_empty(),
                                 #[watch]
-                                set_label: &model.state.recording.summary,
+                                set_label: &model.inspection.state.recording.summary,
                             },
                         },
 
@@ -681,11 +726,11 @@ impl Component for Window {
                         gtk::Button {
                             set_halign: gtk::Align::Start,
                             #[watch]
-                            set_sensitive: !model.state.choosing_recording(),
+                            set_sensitive: !model.inspection.state.choosing_recording(),
                             #[watch]
-                            set_visible: !model.state.recording.summary.is_empty(),
+                            set_visible: !model.inspection.state.recording.summary.is_empty(),
                             #[watch]
-                            set_label: if model.state.recording.details_expanded {
+                            set_label: if model.inspection.state.recording.details_expanded {
                                 "Hide recording details"
                             } else {
                                 "Show recording details"
@@ -696,7 +741,7 @@ impl Component for Window {
                         gtk::Frame {
                             add_css_class: "identity",
                             #[watch]
-                            set_visible: model.state.show_identity() && !model.state.identity().is_empty(),
+                            set_visible: model.inspection.state.show_identity() && !model.inspection.state.identity().is_empty(),
                             gtk::Label {
                                 add_css_class: "monospace",
                                 set_margin_all: 12,
@@ -705,7 +750,7 @@ impl Component for Window {
                                 set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                 set_xalign: 0.0,
                                 #[watch]
-                                set_label: model.state.identity(),
+                                set_label: model.inspection.state.identity(),
                             },
                         },
 
@@ -714,9 +759,9 @@ impl Component for Window {
                             set_wrap_mode: gtk::pango::WrapMode::WordChar,
                             set_xalign: 0.0,
                             #[watch]
-                            set_visible: model.state.show_identity(),
+                            set_visible: model.inspection.state.show_identity(),
                             #[watch]
-                            set_label: model.state.current.as_ref().map_or("", |v| v.domains.as_str()),
+                            set_label: model.inspection.state.current.as_ref().map_or("", |v| v.domains.as_str()),
                         },
 
                         gtk::Separator {},
@@ -734,7 +779,7 @@ impl Component for Window {
                             set_wrap: true,
                             set_wrap_mode: gtk::pango::WrapMode::WordChar,
                             #[watch]
-                            set_label: &model.state.timeline(),
+                            set_label: &model.inspection.state.timeline(),
                         },
                     },
                 }
@@ -743,54 +788,41 @@ impl Component for Window {
     }
 
     fn init(
-        (pair, directory): Self::Init,
+        Init { owner, id, start }: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
         let app = relm4::main_application();
-        for (name, message, keys) in [
-            ("focus-address", Action::FocusAddress, &["<Primary>l"][..]),
-            (
-                "resolve",
-                Action::Replay(Request::Resolve),
-                &["<Primary>Return"][..],
-            ),
-            ("pin", Action::Replay(Request::Pin), &["<Primary>p"][..]),
-            ("refresh", Action::Replay(Request::Refresh), &[][..]),
-            ("open", Action::Open, &["<Primary>o"][..]),
-            (
-                "recording",
-                Action::ChooseRecording,
-                &["<Primary><Shift>o"][..],
-            ),
-            ("reload", Action::Reload, &["<Primary>r", "F5"][..]),
-            ("cancel", Action::Cancel, &["Escape"][..]),
-            ("quit", Action::Quit, &["<Primary>q", "F12"][..]),
-        ] {
-            let action = gtk::gio::SimpleAction::new(name, None);
-            let sender = sender.clone();
-            action.connect_activate(move |_, _| sender.input(message.clone()));
-            app.add_action(&action);
-            app.set_accels_for_action(&format!("app.{name}"), keys);
+        for (name, message, _) in WINDOW_ACTIONS {
+            let action = gio::SimpleAction::new(name, None);
+            let sender = sender.input_sender().clone();
+            let message = message.clone();
+            action.connect_activate(move |_, _| {
+                let _ = sender.send(message.clone());
+            });
+            root.add_action(&action);
         }
-        sender.oneshot_command(async {
-            if tokio::signal::ctrl_c().await.is_err() {
-                eprintln!("Unable to monitor SIGINT. Closing inspector.");
-            }
-            Reply::Interrupt
-        });
+        let (pair, directory) = match start {
+            Start::Blank => (None, None),
+            Start::Pair(pair) => (Some(pair), None),
+            Start::Recording(directory) => (None, Some(directory)),
+        };
         let mut state = State {
             recording: Recording::new(directory),
+            phase: Phase::Empty(ADDRESS_PROMPT),
             ..State::default()
         };
         if let Some(pair) = &pair {
-            load(pair.clone(), &sender);
-        } else {
-            state.phase = Phase::Empty(ADDRESS_PROMPT);
+            load(pair.clone(), state.read_pair(), &sender);
         }
-        let model = Self { pair, state };
-        shell::attach_appearance(&root);
-        model.sync_actions();
+        let model = Self {
+            owner,
+            id,
+            inspection: Inspection { pair, state },
+            _hold: app.hold(),
+        };
+        model.inspection.sync_actions(&root);
+
         let widgets = view_output!();
         keyboard::attach(
             &root,
@@ -813,7 +845,7 @@ impl Component for Window {
                 label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
             }
         }
-        if model.state.can_edit_address() {
+        if model.inspection.state.can_edit_address() {
             widgets.address_entry.grab_focus();
         }
         ComponentParts { model, widgets }
@@ -824,35 +856,39 @@ impl Component for Window {
         widgets: &mut Self::Widgets,
         message: Action,
         sender: ComponentSender<Self>,
-        _: &Self::Root,
+        root: &Self::Root,
     ) {
+        let Some(owner) = self.live_owner() else {
+            return;
+        };
+        let inspection = &mut self.inspection;
         let entry = &widgets.address_entry;
         let message = match message {
-            Action::Reload if self.state.can_resolve() => Action::Replay(Request::Refresh),
+            Action::Reload if inspection.state.can_resolve() => Action::Replay(Request::Refresh),
             other => other,
         };
         let mut choice_focus = None;
         match message {
             Action::AddressEdited => {
-                if self.state.can_edit_address() {
-                    self.edit_address(&entry.text());
-                } else if entry.text() != self.state.phase.draft() {
+                if inspection.state.can_edit_address() {
+                    inspection.edit_address(&entry.text());
+                } else if entry.text() != inspection.state.phase.draft() {
                     // Only suppress our own restoration. Pasting the same
                     // address is still an edit and must retire the pin.
                     entry.block_signal(&widgets.address_changed);
-                    entry.set_text(self.state.phase.draft());
+                    entry.set_text(inspection.state.phase.draft());
                     entry.unblock_signal(&widgets.address_changed);
                 }
             }
             Action::FocusAddress => {
-                if self.state.can_edit_address() {
+                if inspection.state.can_edit_address() {
                     widgets.keys_button.popdown();
                     entry.grab_focus();
                     entry.select_region(0, -1);
                 }
             }
             Action::Open => {
-                if let Some(request) = self.choose() {
+                if let Some(request) = inspection.choose() {
                     widgets.keys_button.popdown();
                     entry.set_text("");
                     let input = sender.input_sender().clone();
@@ -863,12 +899,12 @@ impl Component for Window {
                 }
             }
             Action::Chosen(request, result) => {
-                if let Some(pair) = self.selected(&request, result) {
-                    load(pair, &sender);
+                if let Some((pair, ticket)) = inspection.selected(&request, result) {
+                    load(pair, ticket, &sender);
                 }
             }
             Action::ChooseRecording => {
-                if let Some(request) = self.choose_recording() {
+                if let Some(request) = inspection.choose_recording() {
                     widgets.keys_button.popdown();
                     let input = sender.input_sender().clone();
                     gtk::glib::spawn_future_local(async move {
@@ -878,17 +914,17 @@ impl Component for Window {
                 }
             }
             Action::RecordingChosen(request, result) => {
-                choice_focus = self.recording_selected(&request, result);
+                choice_focus = inspection.recording_selected(&request, result);
             }
             Action::Replay(request) => {
-                if self.state.can_resolve()
-                    && let Some(read) = self
+                if inspection.state.can_resolve()
+                    && let Some(read) = inspection
                         .state
                         .recording
-                        .begin(self.state.phase.draft(), request)
+                        .begin(inspection.state.phase.draft(), request)
                 {
-                    self.state.current = None;
-                    self.state.recording_choice = RecordingChoice::Idle;
+                    inspection.state.current = None;
+                    inspection.state.recording_choice = RecordingChoice::Idle;
                     sender.spawn_oneshot_command(move || {
                         let outcome = crate::replay::resolve(&read.input, &read.directory, || {
                             read.cancel.is_cancelled()
@@ -897,28 +933,29 @@ impl Component for Window {
                     });
                 }
             }
-            Action::ToggleRecordingDetails => self.state.toggle_recording_details(),
+            Action::ToggleRecordingDetails => inspection.state.toggle_recording_details(),
             Action::Reload => {
-                if let Some(pair) = &self.pair
-                    && self.state.begin()
+                if let Some(pair) = &inspection.pair
+                    && let Some(ticket) = inspection.state.begin()
                 {
-                    load(pair.clone(), &sender);
+                    load(pair.clone(), ticket, &sender);
                 }
             }
             Action::Cancel => {
-                if self.state.cancel_recording_choice() {
+                if inspection.state.cancel_recording_choice() {
                     choice_focus = Some(ChoiceFocus::Recording);
-                } else if self.state.can_edit_address() && self.pair.is_none() {
-                    self.clear_address();
+                } else if inspection.state.can_edit_address() && inspection.pair.is_none() {
+                    inspection.clear_address();
                     entry.set_text("");
                     entry.grab_focus();
                 } else {
-                    self.state.cancel();
+                    inspection.state.cancel();
                 }
             }
-            Action::Quit => return self.quit(),
+            Action::NewWindow => return owner.open(&relm4::main_application(), Start::Blank),
+            Action::CloseWindow => return owner.close(self.id),
         }
-        self.sync_actions();
+        inspection.sync_actions(root);
         self.update_view(widgets, sender);
         match choice_focus {
             Some(ChoiceFocus::Address) => widgets.address_entry.grab_focus(),
@@ -928,16 +965,25 @@ impl Component for Window {
     }
 
     fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<Self::Output>) {
-        self.state.cancel();
+        self.inspection.state.cancel();
     }
 
-    fn update_cmd(&mut self, reply: Reply, _: ComponentSender<Self>, _: &Self::Root) {
-        match reply {
-            Reply::Replayed(cancel, outcome) => self.state.replayed(cancel, *outcome),
-            Reply::Inspected(report) => self.state.finish(report),
-            Reply::Interrupt => return self.quit(),
+    fn update_cmd_with_view(
+        &mut self,
+        widgets: &mut Self::Widgets,
+        reply: Reply,
+        sender: ComponentSender<Self>,
+        root: &Self::Root,
+    ) {
+        if self.live_owner().is_none() {
+            return;
         }
-        self.sync_actions();
+        match reply {
+            Reply::Replayed(ticket, outcome) => self.inspection.state.replayed(ticket, *outcome),
+            Reply::Inspected(ticket, report) => self.inspection.state.finish(&ticket, report),
+        }
+        self.inspection.sync_actions(root);
+        self.update_view(widgets, sender);
     }
 }
 
@@ -953,7 +999,7 @@ mod tests {
     #[test]
     fn recording_choice_keeps_the_pin_on_refusal_and_retires_it_on_same_folder_commit() {
         let record = fixture::Recording::new("recording-choice");
-        let mut window = Window {
+        let mut window = Inspection {
             pair: None,
             state: State {
                 phase: Phase::Empty(ADDRESS_PROMPT),
@@ -963,7 +1009,7 @@ mod tests {
         };
         let draft = encode("naddr", &named(PUBLISHER, b"koodu-test")).to_ascii_uppercase();
         window.edit_address(&draft);
-        let read = |window: &mut Window, request| {
+        let read = |window: &mut Inspection, request| {
             let state = &mut window.state;
             let read = state.recording.begin(state.phase.draft(), request).unwrap();
             let outcome = crate::replay::resolve(&read.input, &read.directory, || false);
@@ -1047,7 +1093,7 @@ mod tests {
     #[test]
     fn recording_choice_waits_for_a_cancelled_read_and_defers_folder_checks() {
         let record = fixture::Recording::new("recording-choice-held");
-        let mut window = Window {
+        let mut window = Inspection {
             pair: None,
             state: State {
                 phase: Phase::Empty(ADDRESS_PROMPT),
@@ -1098,13 +1144,14 @@ mod tests {
     fn recording_choice_keeps_the_pair_until_commit() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/admission");
         let pair = Pair::new(dir.join("valid.json"), dir.join("index.html"));
-        let mut window = Window {
+        let mut window = Inspection {
             pair: Some(pair.clone()),
             state: State::default(),
         };
-        window.state.finish(pair.inspect());
+        let ticket = window.state.read_pair();
+        window.state.finish(&ticket, pair.inspect());
         let request = window.choose_recording().unwrap();
-        assert!(!window.state.begin());
+        assert!(window.state.begin().is_none());
         assert_eq!(
             window.recording_selected(&request, Err(choose::RECORDING_CANCELLED)),
             Some(ChoiceFocus::Recording)
@@ -1128,7 +1175,7 @@ mod tests {
     #[test]
     fn recording_details_share_the_summary_without_retaining_a_replaced_selection() {
         let fixture = fixture::Recording::new("summary");
-        let mut window = Window {
+        let mut window = Inspection {
             pair: None,
             state: State {
                 phase: Phase::Empty(ADDRESS_PROMPT),
@@ -1193,7 +1240,7 @@ mod tests {
     fn replacement_discards_a_completed_replay_before_presenting_the_new_pin() {
         let record = fixture::Recording::new("held");
         record.add("optional");
-        let mut window = Window {
+        let mut window = Inspection {
             pair: None,
             state: State {
                 phase: Phase::Empty(ADDRESS_PROMPT),
@@ -1204,7 +1251,7 @@ mod tests {
         let address = encode("naddr", &named(PUBLISHER, b"koodu-test"));
         window.edit_address(&address);
         assert!(window.state.can_resolve());
-        let resolve = |window: &mut Window, input| {
+        let resolve = |window: &mut Inspection, input| {
             let read = window
                 .state
                 .recording
@@ -1271,7 +1318,7 @@ mod tests {
     fn recording_history_keeps_refusals_distinct_without_copying_identity() {
         let record = fixture::Recording::new("private-history");
         record.add("required");
-        let mut window = Window {
+        let mut window = Inspection {
             pair: None,
             state: State {
                 phase: Phase::Empty(ADDRESS_PROMPT),
@@ -1329,7 +1376,7 @@ mod tests {
             &[named(PUBLISHER, b"first-address"), tlv(1, hint.as_bytes())].concat(),
         );
         let exact = encode("nevent", &exact(EVENT_ID));
-        let mut window = Window {
+        let mut window = Inspection {
             pair: None,
             state: State {
                 phase: Phase::Empty(ADDRESS_PROMPT),
@@ -1383,7 +1430,7 @@ mod tests {
         let address = encode("nevent", &exact(EVENT_ID));
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/admission");
         let good = Pair::new(dir.join("valid.json"), dir.join("index.html"));
-        let mut window = Window {
+        let mut window = Inspection {
             pair: None,
             state: State {
                 phase: Phase::Empty(ADDRESS_PROMPT),
@@ -1396,7 +1443,7 @@ mod tests {
         assert_eq!(window.state.title(), "Choosing files…");
         assert!(window.state.identity().is_empty());
 
-        let pair = window.selected(&request, Ok(good.clone())).unwrap();
+        let (pair, ticket) = window.selected(&request, Ok(good.clone())).unwrap();
         window.edit_address(&address);
         assert_eq!(window.state.title(), "Verifying build…");
         assert!(window.state.identity().is_empty());
@@ -1404,17 +1451,17 @@ mod tests {
         window.edit_address(&address);
         assert_eq!(window.state.title(), "Cancelling inspection…");
         assert!(window.state.identity().is_empty());
-        window.state.finish(pair.inspect());
+        window.state.finish(&ticket, pair.inspect());
         assert!(window.state.identity().is_empty());
 
-        assert!(window.state.begin());
-        window.state.finish(good.inspect());
+        let ticket = window.state.begin().unwrap();
+        window.state.finish(&ticket, good.inspect());
         assert_eq!(window.state.title(), "Verified build");
         window.edit_address("invalid");
         assert!(window.pair.is_none());
         assert!(window.state.current.is_none());
         assert!(window.state.identity().is_empty());
-        assert!(!window.state.begin());
+        assert!(window.state.begin().is_none());
         assert!(!window.state.timeline().contains(EVENT_ID));
     }
 
@@ -1424,12 +1471,13 @@ mod tests {
         let good = Pair::new(dir.join("valid.json"), dir.join("index.html"));
         let bad = Pair::new(dir.join("valid.json"), dir.join("changed.html"));
         let mut state = State::default();
-        state.finish(good.inspect());
+        let ticket = state.read_pair();
+        state.finish(&ticket, good.inspect());
         assert!(state.current.as_ref().unwrap().verified);
-        assert!(state.begin());
+        let ticket = state.begin().unwrap();
         assert!(state.current.is_none());
-        assert!(!state.begin());
-        state.finish(bad.inspect());
+        assert!(state.begin().is_none());
+        state.finish(&ticket, bad.inspect());
         assert!(!state.current.as_ref().unwrap().verified);
         assert!(
             !state
@@ -1440,8 +1488,8 @@ mod tests {
                 .contains("koodu-test")
         );
         for _ in 0..12 {
-            assert!(state.begin());
-            state.finish(good.inspect());
+            let ticket = state.begin().unwrap();
+            state.finish(&ticket, good.inspect());
         }
         assert_eq!(state.history.len(), 6);
         assert!(!state.timeline().contains("koodu-test"));
@@ -1452,16 +1500,17 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/admission");
         let good = Pair::new(dir.join("valid.json"), dir.join("index.html"));
         let bad = Pair::new(dir.join("valid.json"), dir.join("changed.html"));
-        let mut window = Window {
+        let mut window = Inspection {
             pair: Some(good.clone()),
             state: State::default(),
         };
-        window.state.finish(good.inspect());
+        let ticket = window.state.read_pair();
+        window.state.finish(&ticket, good.inspect());
 
         let old = window.choose().unwrap();
         assert!(window.state.current.is_none());
         assert!(window.pair.is_none());
-        assert!(!window.state.begin());
+        assert!(window.state.begin().is_none());
         assert!(window.choose().is_none());
         window.state.cancel();
         assert!(old.is_cancelled());
@@ -1470,9 +1519,9 @@ mod tests {
         let fresh = window.choose().unwrap();
         assert!(window.selected(&old, Ok(good)).is_none());
         assert!(window.pair.is_none());
-        let selected = window.selected(&fresh, Ok(bad)).unwrap();
+        let (selected, ticket) = window.selected(&fresh, Ok(bad)).unwrap();
         assert!(window.choose().is_none());
-        window.state.finish(selected.inspect());
+        window.state.finish(&ticket, selected.inspect());
         assert_eq!(window.state.title(), "Build refused");
         assert!(!window.pair.unwrap().inspect().verified);
         assert!(!window.state.timeline().contains("koodu-test"));
@@ -1482,14 +1531,27 @@ mod tests {
     fn cancel_discards_the_pending_report() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/admission");
         let good = Pair::new(dir.join("valid.json"), dir.join("index.html"));
+        let bad = Pair::new(dir.join("valid.json"), dir.join("changed.html"));
         let mut state = State::default();
+        let old = state.read_pair();
         state.cancel();
-        assert!(!state.begin());
-        state.finish(good.inspect());
+        assert!(old.is_cancelled());
+        state.finish(&gio::Cancellable::new(), good.inspect());
+        assert_eq!(state.title(), "Cancelling inspection…");
+        assert!(state.begin().is_none());
+        state.finish(&old, good.inspect());
         assert_eq!(state.title(), "Inspection cancelled");
         assert!(state.current.is_none());
-        assert!(state.begin());
-        state.finish(good.inspect());
+
+        let fresh = state.begin().unwrap();
+        let history = state.timeline();
+        state.finish(&old, bad.inspect());
+        assert_eq!(state.title(), "Verifying build…");
+        assert_eq!(state.timeline(), history);
+        assert!(state.current.is_none());
+        state.finish(&fresh, good.inspect());
+        assert_eq!(state.title(), "Verified build");
+        state.finish(&old, bad.inspect());
         assert_eq!(state.title(), "Verified build");
     }
 }

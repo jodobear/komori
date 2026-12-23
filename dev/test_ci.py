@@ -21,6 +21,7 @@ CONTROL_ROWS = [
     "Shutdown controls passed",
     "Recovery controls passed",
     "Chooser controls passed",
+    "Window controls passed",
     "Storage controls passed",
     "Bound storage receipt controls passed",
     "check-grants.py python-opt=0",

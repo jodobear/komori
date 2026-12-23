@@ -25,6 +25,7 @@ if [[ ${1-} != runtime ]]; then
   python3 dev/browser/test_shutdown.py
   python3 dev/browser/test_recovery.py
   python3 dev/test_chooser.py
+  python3 dev/test_windows.py
   python3 dev/browser/test_storage.py
   python3 dev/browser/test_bound_storage.py
   # Observe the actual interpreter mode without editing either sealed checker.

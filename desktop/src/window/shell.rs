@@ -4,11 +4,6 @@ use std::{cell::Cell, rc::Rc};
 
 const HIGH_CONTRAST: &str = "high-contrast";
 
-pub(super) fn attach_appearance(window: &gtk::ApplicationWindow) {
-    let appearance = Cell::new(Appearance::new(window));
-    window.connect_destroy(move |_| drop(appearance.take()));
-}
-
 pub(super) fn set_refusal(widget: impl AsRef<gtk::Widget>, refused: bool) {
     let widget = widget.as_ref();
     if refused {
@@ -18,20 +13,19 @@ pub(super) fn set_refusal(widget: impl AsRef<gtk::Widget>, refused: bool) {
     }
 }
 
-struct Appearance {
+pub(super) struct Appearance {
     palette: Rc<Palette>,
     theme: Option<(gtk::Settings, glib::SignalHandlerId)>,
     contrast: Option<(gio::Settings, glib::SignalHandlerId)>,
 }
 
 impl Appearance {
-    fn new(window: &gtk::ApplicationWindow) -> Option<Self> {
+    pub(super) fn new(display: &gdk::Display) -> Option<Self> {
         // GTK_THEME overrides the effective theme without updating GtkSettings.
         if std::env::var_os("GTK_THEME").is_some_and(|value| !value.is_empty()) {
             return None;
         }
-        let display = WidgetExt::display(window);
-        let theme = gtk::Settings::for_display(&display);
+        let theme = gtk::Settings::for_display(display);
         let contrast = gio::SettingsSchemaSource::default()
             .and_then(|source| source.lookup("org.gnome.desktop.a11y.interface", true))
             .filter(|schema| schema.has_key(HIGH_CONTRAST))
@@ -53,7 +47,7 @@ impl Appearance {
         }
         let palette = Rc::new(Palette {
             provider,
-            display,
+            display: display.clone(),
             installed: Cell::new(false),
         });
 

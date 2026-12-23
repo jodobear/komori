@@ -121,10 +121,12 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        [flag, directory] if flag == "--recording" => window::run(None, Some(directory.into())),
-        [] => window::run(None, None),
+        [flag, directory] if flag == "--recording" => {
+            window::run(window::Start::Recording(directory.into()))
+        }
+        [] => window::run(window::Start::Blank),
         [manifest, html] if !manifest.as_encoded_bytes().starts_with(b"-") => {
-            window::run(Some(Pair::new(manifest, html)), None)
+            window::run(window::Start::Pair(Pair::new(manifest, html)))
         }
         _ => {
             eprintln!(
