@@ -7,6 +7,7 @@ skipped checks, or a change that must refresh the shared caches.
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 LOOKUP = "Look for a passing PR run"
@@ -17,6 +18,27 @@ REFRESH = ("Cargo.lock", "Cargo.toml", "rust-toolchain.toml")
 
 def api(path):
     return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+
+
+def matches_pr(get, repo, run, number, before, head, tree):
+    if run["pull_requests"] != []:
+        return any(pr["number"] == number and pr["base"]["ref"] == "master"
+                   and pr["head"]["sha"] == head for pr in run["pull_requests"])
+
+    # GitHub can clear pull_requests after merge. The called workflow retains
+    # the PR merge ref and commit. Require the exact base, head and tree.
+    refs = run.get("referenced_workflows", [])
+    if len(refs) != 1:
+        return False
+    ref = refs[0]
+    revision = ref.get("sha", "")
+    if (not re.fullmatch("[0-9a-f]{40}", revision)
+            or ref.get("ref") != f"refs/pull/{number}/merge"
+            or ref.get("path") != f"{repo}/.github/workflows/grant-contract.yml@{revision}"):
+        return False
+    commit = get(f"repos/{repo}/git/commits/{revision}")
+    return (commit["sha"] == revision and commit["tree"]["sha"] == tree
+            and [parent["sha"] for parent in commit["parents"]] == [before, head])
 
 
 def decide(get, repo, sha, before, workflow="ci.yml"):
@@ -41,8 +63,7 @@ def decide(get, repo, sha, before, workflow="ci.yml"):
         if not runs or runs[0]["head_sha"] != head or runs[0]["conclusion"] != "success":
             continue
         # The same head can be used for a different PR or base.
-        if not any(pr["number"] == pull["number"] and pr["base"]["ref"] == "master"
-                   and pr["head"]["sha"] == head for pr in runs[0]["pull_requests"]):
+        if not matches_pr(get, repo, runs[0], pull["number"], before, head, tree):
             continue
         page = get(f"repos/{repo}/actions/runs/{runs[0]['id']}/jobs?per_page=100")
         jobs = page["jobs"]

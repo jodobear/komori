@@ -67,6 +67,36 @@ class PassedPr(unittest.TestCase):
                 self.data[self.runs]["workflow_runs"][0]["pull_requests"] = associations
                 self.assertFalse(self.passed())
 
+    def test_post_merge_run_keeps_the_called_workflow_ref(self):
+        revision = "a" * 40
+        path = f"repos/o/r/git/commits/{revision}"
+        workflow = {"ref": "refs/pull/7/merge", "sha": revision,
+                    "path": f"o/r/.github/workflows/grant-contract.yml@{revision}"}
+        run = self.data[self.runs]["workflow_runs"][0]
+        run.update(pull_requests=[], referenced_workflows=[workflow])
+        parents = [{"sha": BEFORE}, {"sha": HEAD}]
+        commit = {"sha": revision, "tree": {"sha": "same"}, "parents": parents}
+        self.data[path] = commit
+        self.assertTrue(self.passed())
+        for refs in ([], [workflow, workflow], [dict(workflow, ref="refs/pull/42/merge")],
+                     [dict(workflow, path="other")], [dict(workflow, sha="bad")]):
+            with self.subTest(refs=refs):
+                run["referenced_workflows"] = refs
+                self.assertFalse(self.passed())
+        run["referenced_workflows"] = [workflow]
+        for bad in (dict(commit, tree={"sha": "other"}), dict(commit, sha=BEFORE),
+                    dict(commit, parents=parents[::-1]), dict(commit, parents=parents[:1]),
+                    dict(commit, parents=[{"sha": "other"}, {"sha": HEAD}])):
+            with self.subTest(commit=bad):
+                self.data[path] = bad
+                self.assertFalse(self.passed())
+        self.data[path] = commit
+        run["pull_requests"] = [dict(self.association, number=42)]
+        self.assertFalse(self.passed())
+        run["pull_requests"] = []
+        self.data[self.jobs]["jobs"][-1]["conclusion"] = "skipped"
+        self.assertFalse(self.passed())
+
     def test_complete_named_job_set(self):
         first, *rest = self.checks
         for jobs in (
