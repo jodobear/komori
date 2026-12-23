@@ -43,6 +43,48 @@ and publisher. For an `nevent`, compare the full event ID and any supplied
 publisher. The Rust API checks these constraints and kind 35129 with
 `VerifiedManifest::verify`.
 
+## Replay an address
+
+Run `komori --replay ADDRESS DIRECTORY` to debug a signed recording offline.
+Use a bare `naddr` to select the newest matching signed event in that
+recording. The lowest event ID breaks a timestamp tie. Use the printed
+`nevent` as the address to repeat the exact selection. A missing pin never
+selects a replacement. Both commands reread and verify the recording.
+
+Try the two signed fixtures from the repository root with the desktop
+binary on your path.
+
+```sh
+recording=$(mktemp -d)
+mkdir "$recording/events"
+cp dev/admission/valid.json dev/admission/optional.json "$recording/events/"
+hash=a714daf7e639bc250b95c83983bfe84d37692a3a170a36a29905a679cc94bcf8
+cp dev/admission/index.html "$recording/$hash"
+address=naddr1qq9xkmm0v36j6ar9wd6qygxlcy27a4t0clnweksqywgmeh37hdrurtw8ejygk6sqwr9ftzp3hypsgqqq3yus9agxma
+komori --replay "$address" "$recording"
+```
+
+Save the printed pin. Move `valid.json` out of `events`. Replaying the pin
+should report no match. Replaying the named address should now show a
+different event ID and optional `shell` request with the same HTML hash.
+Changing the HTML should retain the selected identity and refuse the
+artifact. Restore the original bytes before retrying.
+
+A recording contains a directory called `events` with up to 16 regular
+files, one original JSON event per file, each at most 64 KiB. File names
+do not affect selection. An unreadable or oversized entry stops replay.
+Malformed or unsigned events cannot win. A signed winner with invalid
+declarations stops replay. No older event takes its place.
+
+The artifact is a regular file in the recording root. Its name is exactly
+the signed lowercase SHA-256, without an extension. The reader checks
+the 4 MiB limit, length, encoding and hash. It refuses links and devices.
+Use a stable local directory on Linux with `/proc` mounted. The reader
+checks a five-second deadline between operations. A blocking filesystem
+call can return later. No HTTP requests, relay connections or launches
+occur. Exit 0 means verified, 1 means refused or missing, and 2 means
+incorrect usage.
+
 ## Inspect a local build
 
 Run `komori` to open the GTK window. Select **Open** or press Ctrl+O, choose

@@ -21,6 +21,11 @@ without a display.
 The report shows the requested identity and relay hint count. It contacts
 no relays. A decoded address leaves the publisher and build unverified.
 
+With a [local recording](desktop/README.md#replay-an-address), run
+`komori --replay ADDRESS DIRECTORY`. It selects a signed event, prints an
+exact pin and checks the bytes named by the signed hash. A replay cannot
+tell you whether a newer version exists elsewhere.
+
 To check a local build in the [GTK4 and Relm4 inspector](desktop/), choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Opening a replacement clears the old result, even if you cancel.
 
 With no desktop portal, run `komori MANIFEST HTML`. Use `komori --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
