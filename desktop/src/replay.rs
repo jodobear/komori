@@ -3,7 +3,9 @@ mod artifact;
 
 use crate::{address, inspect, pair};
 use artifact::Failure;
-use komori::admission::{MANIFEST_LIMIT, ManifestTarget, Refusal, VerifiedManifest};
+use komori::admission::{
+    ArtifactAdmission, MANIFEST_LIMIT, ManifestTarget, Refusal, SelectionReason, VerifiedManifest,
+};
 use nostr::{
     event::EventId,
     nips::nip19::{Nip19Event, ToBech32},
@@ -22,15 +24,69 @@ const RECORDING: &str = "Choose a local folder with an events directory.";
 const EVENTS: &str = "Use at most 16 regular event files of up to 64 KiB each.";
 const LAUNCH: &str = "Choose a build without required domains.";
 
-pub(super) struct Outcome {
-    pub report: inspect::Report,
-    pub version: Option<Version>,
+pub(super) struct Outcome(Result<Decoded, address::DecodeError>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Eligibility {
+    Eligible,
+    RequiredUnavailable,
 }
 
-pub(super) struct Version {
-    pub pin: String,
-    pub event_id: String,
-    pub hash: String,
+#[derive(Clone, Copy)]
+struct CheckedArtifact {
+    bytes: usize,
+    eligibility: Eligibility,
+}
+
+struct Decoded {
+    mode: SelectionMode,
+    recording: Result<CompleteRecording, RecordingFailure>,
+}
+
+#[derive(Clone, Copy)]
+enum SelectionMode {
+    Named,
+    Exact,
+}
+
+impl SelectionMode {
+    fn rule(self) -> &'static str {
+        match self {
+            Self::Named => "Newest signed match in this recording, lowest ID on ties",
+            Self::Exact => "Exact event ID",
+        }
+    }
+}
+
+struct CompleteRecording {
+    count: usize,
+    selection: Result<Selected, SelectionFailure>,
+}
+
+#[derive(Clone, Copy)]
+enum RecordingFailure {
+    Directory,
+    Events,
+    Cancelled,
+}
+
+impl RecordingFailure {
+    fn detail(self) -> &'static str {
+        match self {
+            Self::Directory => RECORDING,
+            Self::Events => EVENTS,
+            Self::Cancelled => "Read cancelled. Retry the recording.",
+        }
+    }
+}
+
+enum SelectionFailure {
+    NoMatch,
+    Manifest {
+        reason: SelectionReason,
+        refusal: Refusal,
+    },
+    Pin(&'static str),
 }
 
 // Keep the selected directory open across enumeration and lookup. Resolve
@@ -38,35 +94,35 @@ pub(super) struct Version {
 struct Directory(File);
 
 impl Directory {
-    fn open(path: &Path) -> Result<Self, &'static str> {
+    fn open(path: &Path) -> Result<Self, RecordingFailure> {
         File::options()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
             .open(path)
             .map(Self)
-            .map_err(|_| RECORDING)
+            .map_err(|_| RecordingFailure::Directory)
     }
 
     fn path(&self) -> PathBuf {
         PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
     }
 
-    fn events(&self, cancelled: &impl Fn() -> bool) -> Result<Vec<Vec<u8>>, &'static str> {
+    fn events(&self, cancelled: &impl Fn() -> bool) -> Result<Vec<Vec<u8>>, RecordingFailure> {
         check_cancelled(cancelled)?;
         let directory = Self::open(&self.path().join("events"))?;
-        let entries = fs::read_dir(directory.path()).map_err(|_| RECORDING)?;
+        let entries = fs::read_dir(directory.path()).map_err(|_| RecordingFailure::Directory)?;
         let mut batch = Vec::new();
         for entry in entries {
             check_cancelled(cancelled)?;
             if batch.len() == MAX_EVENTS {
-                return Err(EVENTS);
+                return Err(RecordingFailure::Events);
             }
-            let path = entry.map_err(|_| EVENTS)?.path();
+            let path = entry.map_err(|_| RecordingFailure::Events)?.path();
             let bytes = pair::read_local(&path, MANIFEST_LIMIT);
             check_cancelled(cancelled)?;
-            let bytes = bytes.map_err(|_| EVENTS)?;
+            let bytes = bytes.map_err(|_| RecordingFailure::Events)?;
             if bytes.len() > MANIFEST_LIMIT {
-                return Err(EVENTS);
+                return Err(RecordingFailure::Events);
             }
             batch.push(bytes);
         }
@@ -89,44 +145,31 @@ impl Directory {
     }
 }
 
-fn check_cancelled(cancelled: &impl Fn() -> bool) -> Result<(), &'static str> {
+fn check_cancelled(cancelled: &impl Fn() -> bool) -> Result<(), RecordingFailure> {
     if cancelled() {
-        Err("Read cancelled. Retry the recording.")
+        Err(RecordingFailure::Cancelled)
     } else {
         Ok(())
     }
 }
 
-enum Rejection {
-    Recording(&'static str),
-    NoMatch,
-    Manifest(Refusal),
-    Pin(&'static str),
-    Artifact(Failure),
-}
-
-impl Rejection {
-    fn message(self) -> (&'static str, String) {
+impl SelectionFailure {
+    fn message(&self) -> (&'static str, String) {
         match self {
-            Self::Recording(detail) => ("Recording refused", detail.into()),
             Self::NoMatch => (
                 "No matching manifest",
                 "Check the recording or request a different address.".into(),
             ),
-            Self::Manifest(reason) => (
+            Self::Manifest { refusal, .. } => (
                 "Manifest refused",
-                format!("{reason} Restore a valid signed recording."),
+                format!("{refusal} Restore a valid signed recording."),
             ),
-            Self::Pin(reason) => ("Manifest refused", reason.into()),
-            Self::Artifact(Failure::Refused(Refusal::Required(_))) => {
-                ("Launch refused", format!("Verified artifact. {LAUNCH}"))
-            }
-            Self::Artifact(failure) => ("Artifact refused", artifact_reason(failure)),
+            Self::Pin(reason) => ("Manifest refused", (*reason).into()),
         }
     }
 }
 
-fn artifact_reason(failure: Failure) -> String {
+fn artifact_reason(failure: &Failure) -> String {
     match failure {
         Failure::Denied | Failure::Redirect => {
             "Use a regular file at the signed hash. Links and devices are refused.".into()
@@ -141,20 +184,29 @@ fn artifact_reason(failure: Failure) -> String {
     }
 }
 
-struct Selected {
-    manifest: VerifiedManifest,
-    version: Version,
+pub(super) struct Selected {
+    pub manifest: VerifiedManifest,
+    pub pin: String,
+    reason: SelectionReason,
+    artifact: Result<CheckedArtifact, Failure>,
 }
 
 impl Selected {
+    pub fn eligibility(&self) -> Option<Eligibility> {
+        self.artifact
+            .as_ref()
+            .ok()
+            .map(|checked| checked.eligibility)
+    }
+
     fn identity(&self, selection: &str) -> String {
         format!(
             "Verified manifest\nSelection      {selection}\nIdentifier     {}\nPublisher      {}\nManifest ID    {}\nCreated at     {}\nSHA-256        {}",
             inspect::text(self.manifest.identifier()),
             self.manifest.publisher(),
-            self.version.event_id,
+            self.manifest.manifest_id(),
             self.manifest.created_at(),
-            self.version.hash,
+            self.manifest.hash(),
         )
     }
 
@@ -167,151 +219,221 @@ impl Selected {
     }
 
     fn pin(&self) -> String {
-        format!("Pin            {}", self.version.pin)
+        format!("Pin            {}", self.pin)
     }
 }
 
-#[derive(Default)]
-struct RecordingReport {
-    count: Option<usize>,
-    selected: Option<Selected>,
+fn reason_label(reason: SelectionReason) -> &'static str {
+    match reason {
+        SelectionReason::Exact => "Matched the exact signed event ID",
+        SelectionReason::OnlyMatch => "Only matching signed event",
+        SelectionReason::NewestTimestamp => "Newest matching signed timestamp",
+        SelectionReason::LowestIdAtNewestTimestamp => "Lowest signed event ID at newest timestamp",
+    }
 }
 
-impl RecordingReport {
-    fn verify(
-        &mut self,
+impl CompleteRecording {
+    fn read(
         target: ManifestTarget<'_>,
         path: &Path,
         cancelled: impl Fn() -> bool,
-    ) -> Result<usize, Rejection> {
-        check_cancelled(&cancelled).map_err(Rejection::Recording)?;
-        let directory = Directory::open(path).map_err(Rejection::Recording)?;
-        let events = directory.events(&cancelled).map_err(Rejection::Recording)?;
-        self.count = Some(events.len());
+    ) -> Result<Self, RecordingFailure> {
+        check_cancelled(&cancelled)?;
+        let directory = Directory::open(path)?;
+        let events = directory.events(&cancelled)?;
         let views = events.iter().map(Vec::as_slice).collect::<Vec<_>>();
-        let manifest = VerifiedManifest::select(target, &views)
-            .map_err(Rejection::Manifest)?
-            .ok_or(Rejection::NoMatch)?;
-        let id = EventId::from_hex(manifest.manifest_id())
-            .map_err(|_| Rejection::Pin("Invalid event ID."))?;
-        let pin = Nip19Event::new(id)
-            .to_bech32()
-            .map_err(|_| Rejection::Pin("Cannot encode event pin."))?;
-        let version = Version {
-            pin,
-            event_id: manifest.manifest_id().into(),
-            hash: manifest.hash().into(),
-        };
-        let selected = self.selected.insert(Selected { manifest, version });
-
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let build = artifact::fetch(
-            &selected.manifest,
-            |hash| directory.artifact(hash),
-            cancelled,
-            || Instant::now() >= deadline,
-        )
-        .map_err(Rejection::Artifact)?;
-        Ok(build.artifact().len())
-    }
-
-    fn outcome(self, target: ManifestTarget<'_>, result: Result<usize, Rejection>) -> Outcome {
-        let mut identity = vec![REPLAY.into()];
-        if let Some(count) = self.count {
-            identity.push(format!("Recorded events    {count}"));
-        }
-        let (domains, version) = if let Some(selected) = self.selected {
-            identity.push(selected.identity(selection_rule(target)));
-            identity.push(selected.pin());
-            (selected.domains(), Some(selected.version))
-        } else {
-            identity.push(format!("Selection      {}", selection_rule(target)));
-            (String::new(), None)
-        };
-        let verified = result.is_ok();
-        let title = match result {
-            Ok(bytes) => {
-                identity.push(format!("Verified artifact · {bytes} bytes"));
-                "Verified build"
-            }
-            Err(refusal) => {
-                let (title, reason) = refusal.message();
-                identity.push(reason);
-                title
-            }
-        };
-        Outcome {
-            report: inspect::Report {
-                title,
-                identity: identity.join("\n"),
-                domains,
-                verified,
+        let winner = VerifiedManifest::select_with_reason(target, &views)
+            .map_err(|_| RecordingFailure::Events)?;
+        let selection = match winner {
+            None => Err(SelectionFailure::NoMatch),
+            Some(winner) => match winner.manifest {
+                Ok(manifest) => select_artifact(&directory, manifest, winner.reason, cancelled),
+                Err(refusal) => Err(SelectionFailure::Manifest {
+                    reason: winner.reason,
+                    refusal,
+                }),
             },
-            version,
-        }
+        };
+        Ok(Self {
+            count: events.len(),
+            selection,
+        })
     }
 }
 
-fn selection_rule(target: ManifestTarget<'_>) -> &'static str {
-    match target {
-        ManifestTarget::Named { .. } => "Newest signed match in this recording, lowest ID on ties",
-        ManifestTarget::Exact { .. } => "Exact event ID",
+fn select_artifact(
+    directory: &Directory,
+    manifest: VerifiedManifest,
+    reason: SelectionReason,
+    cancelled: impl Fn() -> bool,
+) -> Result<Selected, SelectionFailure> {
+    let id = EventId::from_hex(manifest.manifest_id())
+        .map_err(|_| SelectionFailure::Pin("Invalid event ID."))?;
+    let pin = Nip19Event::new(id)
+        .to_bech32()
+        .map_err(|_| SelectionFailure::Pin("Cannot encode event pin."))?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let artifact = artifact::fetch(
+        &manifest,
+        |hash| directory.artifact(hash),
+        cancelled,
+        || Instant::now() >= deadline,
+    )
+    .map(|admission| match admission {
+        ArtifactAdmission::Eligible(build) => CheckedArtifact {
+            bytes: build.artifact().len(),
+            eligibility: Eligibility::Eligible,
+        },
+        ArtifactAdmission::RequiredUnavailable { bytes, .. } => CheckedArtifact {
+            bytes,
+            eligibility: Eligibility::RequiredUnavailable,
+        },
+    });
+    Ok(Selected {
+        manifest,
+        pin,
+        reason,
+        artifact,
+    })
+}
+
+impl Outcome {
+    pub fn selected(&self) -> Option<&Selected> {
+        self.0
+            .as_ref()
+            .ok()?
+            .recording
+            .as_ref()
+            .ok()?
+            .selection
+            .as_ref()
+            .ok()
+    }
+
+    pub fn report(&self) -> inspect::Report {
+        let decoded = match &self.0 {
+            Ok(decoded) => decoded,
+            Err(reason) => {
+                return inspect::Report {
+                    title: "Address refused",
+                    identity: format!("{reason} Copy the original bare naddr or nevent."),
+                    domains: String::new(),
+                    verified: false,
+                };
+            }
+        };
+        let mut identity = vec![REPLAY.into()];
+        let mut domains = String::new();
+        let mut verified = false;
+        let title = match &decoded.recording {
+            Err(reason) => {
+                identity.push(format!("Selection      {}", decoded.mode.rule()));
+                identity.push(reason.detail().into());
+                "Recording refused"
+            }
+            Ok(recording) => {
+                identity.push(format!("Recorded events    {}", recording.count));
+                match &recording.selection {
+                    Err(failure) => {
+                        let selection = match failure {
+                            SelectionFailure::Manifest { reason, .. } => reason_label(*reason),
+                            _ => decoded.mode.rule(),
+                        };
+                        identity.push(format!("Selection      {selection}"));
+                        let (title, detail) = failure.message();
+                        identity.push(detail);
+                        title
+                    }
+                    Ok(selected) => {
+                        identity.push(selected.identity(reason_label(selected.reason)));
+                        identity.push(selected.pin());
+                        domains = selected.domains();
+                        match &selected.artifact {
+                            Err(failure) => {
+                                identity.push(artifact_reason(failure));
+                                "Artifact refused"
+                            }
+                            Ok(checked) => {
+                                identity
+                                    .push(format!("Verified artifact · {} bytes", checked.bytes));
+                                match checked.eligibility {
+                                    Eligibility::Eligible => {
+                                        verified = true;
+                                        "Verified build"
+                                    }
+                                    Eligibility::RequiredUnavailable => {
+                                        identity.push(LAUNCH.into());
+                                        "Launch refused"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        inspect::Report {
+            title,
+            identity: identity.join("\n"),
+            domains,
+            verified,
+        }
     }
 }
 
 /// Inspect one local recording. A verified manifest yields a pin even when
 /// its artifact cannot be admitted. Check cancellation around local reads.
 pub(super) fn resolve(input: &str, path: &Path, cancelled: impl Fn() -> bool) -> Outcome {
-    let address = match address::decode(input) {
-        Ok(address) => address,
-        Err(reason) => {
-            return Outcome {
-                report: inspect::Report {
-                    title: "Address refused",
-                    identity: format!("{reason} Copy the original bare naddr or nevent."),
-                    domains: String::new(),
-                    verified: false,
-                },
-                version: None,
-            };
-        }
-    };
+    Outcome(address::decode(input).map(|address| replay(&address, path, cancelled)))
+}
+
+fn replay(address: &address::Address, path: &Path, cancelled: impl Fn() -> bool) -> Decoded {
     let target = address.target();
-    let mut recording = RecordingReport::default();
-    let result = recording.verify(target, path, cancelled);
-    recording.outcome(target, result)
+    let mode = match target {
+        ManifestTarget::Named { .. } => SelectionMode::Named,
+        ManifestTarget::Exact { .. } => SelectionMode::Exact,
+    };
+    Decoded {
+        mode,
+        recording: CompleteRecording::read(target, path, cancelled),
+    }
 }
 
 pub(super) fn run(input: &OsStr, path: &Path) -> Result<(), String> {
     let address = address::decode(input.to_str().ok_or("Address refused. Use UTF-8.")?)
         .map_err(|err| format!("Address refused. {err}"))?;
     println!("{REPLAY}");
-    let target = address.target();
-    let mut recording = RecordingReport::default();
-    let result = recording.verify(target, path, || false);
-    if let Some(count) = recording.count {
-        println!("Recorded events    {count}");
-    }
-    if let Some(selected) = recording.selected {
-        println!(
-            "{}\n{}\n{}",
-            selected.identity(selection_rule(target)),
-            selected.domains(),
-            selected.pin(),
-        );
-    }
-    match result {
-        Ok(bytes) => {
+    let decoded = replay(&address, path, || false);
+    let recording = decoded
+        .recording
+        .map_err(|reason| format!("Recording refused. {}", reason.detail()))?;
+    println!("Recorded events    {}", recording.count);
+    let selected = recording.selection.map_err(|failure| match failure {
+        SelectionFailure::Pin(reason) => reason.into(),
+        _ => {
+            if let SelectionFailure::Manifest { reason, .. } = &failure {
+                println!("Reason         {}", reason_label(*reason));
+            }
+            let (title, reason) = failure.message();
+            format!("{title}. {reason}")
+        }
+    })?;
+    println!(
+        "{}\nReason         {}\n{}\n{}",
+        selected.identity(decoded.mode.rule()),
+        reason_label(selected.reason),
+        selected.domains(),
+        selected.pin(),
+    );
+    match selected.artifact {
+        Ok(CheckedArtifact {
+            bytes,
+            eligibility: Eligibility::Eligible,
+        }) => {
             println!("Verified build · {bytes} bytes");
             Ok(())
         }
-        Err(Rejection::Artifact(Failure::Refused(Refusal::Required(_)))) => {
-            Err(format!("Verified artifact. Launch refused. {LAUNCH}"))
-        }
-        Err(Rejection::Pin(reason)) => Err(reason.into()),
-        Err(refusal) => {
-            let (title, reason) = refusal.message();
-            Err(format!("{title}. {reason}"))
-        }
+        Ok(_) => Err(format!("Verified artifact. Launch refused. {LAUNCH}")),
+        Err(failure) => Err(format!("Artifact refused. {}", artifact_reason(&failure))),
     }
 }

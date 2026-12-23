@@ -56,10 +56,15 @@ reading the recording. Use these actions to check versions.
 | Refresh | Ctrl+R or F5 | Drop the pin and reread the original address. A pasted `nevent` still requests its exact event. |
 | Clear address | Escape | Cancel pending work and clear the address, report and pin. |
 
-The report distinguishes a changed event from a changed HTML hash. A
-missing pin stays pinned. Use Refresh to look for a replacement. A verified
-manifest remains available to pin after an artifact refusal. Restore its
-original bytes and resolve again. Every read verifies the recording anew.
+The report explains why the event won. It compares the event ID, publisher,
+HTML hash, domain declarations and domain check with the previous checked
+artifact. Optional declarations grant no domains. A failed read keeps the
+last checked artifact separate from the current result.
+
+A missing pin stays pinned. Use Refresh to check the original address.
+A verified manifest remains available to pin after an artifact refusal.
+Restore its original bytes and resolve again. Every read verifies the
+recording anew.
 
 Editing the address or opening a local build clears the previous selection.
 A cancelled read must finish before another replay starts. Its result cannot

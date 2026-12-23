@@ -1016,8 +1016,12 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
             'recording fixtures must have distinct event IDs and the same HTML hash')
     local = 'Local recording · Resolve reads the selected folder. Freshness unknown.'
     pinned = 'Pinned event · Resolve retries this pin. Refresh checks the original address.'
-    named = 'Newest signed match in this recording, lowest ID on ties'
-    exact = 'Exact event ID'
+    tied = 'Lowest signed event ID at newest timestamp'
+    named = 'Only matching signed event'
+    exact = 'Matched the exact signed event ID'
+
+    def last_checked(event):
+        return f"Last checked artifact    {event['id']} · No required domains"
 
     def replay_header(count):
         return ['Offline replay · one recording · freshness unknown', f'Recorded events    {count}']
@@ -1039,6 +1043,8 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
         ]
         if comparison:
             identity.append(comparison)
+        if damaged:
+            identity.extend(['Domain check    Unchecked for this read', last_checked(event)])
         return '\n'.join(identity), f'Required       None\nOptional       {optional}'
 
     def capture(stage, title, detail, report, *, address=NAMED_ADDRESS, enabled=None, files=()):
@@ -1113,19 +1119,21 @@ def recording_trial(press, tree, send, recording, pending, actions, events, mode
             send('close')
             print('HELD', before, time.time_ns(), *tasks, flush=True)
         return
-    capture('verified', 'Verified build', local, verified(first, FIRST_PIN, 'None', 2, named), files=(5, 6, 7))
+    capture('verified', 'Verified build', local, verified(first, FIRST_PIN, 'None', 2, tied), files=(5, 6, 7))
     press('pin')
     capture('pinned', 'Verified build', pinned,
             verified(first, FIRST_PIN, 'None', 2, exact, 'Same signed event'), files=(5, 6, 7))
     # Keep the inode watched after removing it from the recording.
     (recording / 'events' / 'valid.json').rename('/tmp/retired.json')
     press('preview')
-    miss = '\n'.join([*replay_header(1), f'Selection      {exact}',
-                      'Check the recording or request a different address.'])
+    miss = '\n'.join([*replay_header(1), 'Selection      Exact event ID',
+                      'Check the recording or request a different address.', last_checked(first)])
     capture('pinned miss', 'No matching manifest', pinned, [miss, ''], files=(6,))
     press('reload')
     capture('alternate', 'Verified build', local,
-            verified(alternate, ALTERNATE_PIN, 'shell', 1, named, 'Different signed event · same HTML hash'),
+            verified(alternate, ALTERNATE_PIN, 'shell', 1, named,
+                     'Different signed event · same HTML hash\n'
+                     'Optional declarations    Added shell · Removed None'),
             files=(6, 7))
     original = Path('index.html').read_bytes()
     artifact = recording / tags['x']
