@@ -43,7 +43,7 @@ impl Pair {
     }
 }
 
-fn read_local(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+pub(crate) fn open_local(path: &Path) -> io::Result<File> {
     if !path.symlink_metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -55,6 +55,11 @@ fn read_local(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     if !file.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    Ok(file)
+}
+
+pub(crate) fn read_local(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    let file = open_local(path)?;
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     Ok(bytes)

@@ -1,4 +1,4 @@
-//! Inspect a local signed pair or decode an offline address.
+//! Inspect a local pair, decode an address or replay a signed recording.
 #![forbid(unsafe_code)]
 
 mod address;
@@ -8,6 +8,7 @@ mod pair;
 #[cfg(test)]
 #[path = "../tests/support/pointers.rs"]
 mod pointers;
+mod replay;
 mod window;
 use inspect::Pair;
 use std::process::ExitCode;
@@ -18,6 +19,7 @@ Usage: komori
        komori MANIFEST HTML
        komori --inspect MANIFEST HTML
        komori --inspect-address ADDRESS
+       komori --replay ADDRESS DIRECTORY
        komori --help
 
 Run without arguments to open GTK. Paste a bare naddr or nevent to inspect
@@ -30,6 +32,11 @@ permissions or contacts relays.
 It reports requested identity and relay hint count. It opens no input files
 or display, contacts no relays, and verifies no event. On refusal, copy the
 bare address again without a URL prefix or surrounding whitespace.
+
+--replay checks one local recording. Put up to 16 original event files in
+DIRECTORY/events and store each original HTML file under its signed SHA-256
+in DIRECTORY, without an extension. Replay never follows a relay hint.
+Exit codes for --replay: 0 verified, 1 refused or missing, 2 usage error.
 
 Build inputs must be local regular files, not final symlinks or devices.
 Limits: manifest 64 KiB; HTML 4 MiB; UTF-8 HTML.
@@ -82,13 +89,25 @@ fn main() -> ExitCode {
                 }
             }
         }
+        [flag, input, directory] if flag == "--replay" => {
+            let result = replay::run(input, directory.as_ref());
+            if let Err(message) = &result {
+                println!("{message}");
+            }
+            println!("{}", inspect::POLICY);
+            if result.is_ok() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         [] => window::run(None),
         [manifest, html] if !manifest.as_encoded_bytes().starts_with(b"-") => {
             window::run(Some(Pair::new(manifest, html)))
         }
         _ => {
             eprintln!(
-                "Usage: komori | komori [--inspect] MANIFEST HTML | komori --inspect-address ADDRESS | komori --help"
+                "Usage: komori | komori [--inspect] MANIFEST HTML | komori --inspect-address ADDRESS | komori --replay ADDRESS DIRECTORY | komori --help"
             );
             ExitCode::from(2)
         }

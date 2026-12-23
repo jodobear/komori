@@ -98,7 +98,7 @@ impl Report {
 }
 
 // A signed name can contain markup, bidi controls, terminal escapes or line breaks.
-fn text(source: &str) -> String {
+pub(crate) fn text(source: &str) -> String {
     let mut value = String::new();
     for c in source.chars() {
         let start = value.len();
@@ -115,7 +115,7 @@ fn text(source: &str) -> String {
     value
 }
 
-fn domains(names: &[String]) -> String {
+pub(crate) fn domains(names: &[String]) -> String {
     if names.is_empty() {
         return "None".into();
     }
