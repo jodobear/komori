@@ -517,6 +517,50 @@ descriptor counts at capture. It times Close through disconnection and
 owner exit against a five-second lab budget. The [C8 decision](../../docs/CONTAINMENT.md#c8-decision)
 lists unobserved effects and remaining product requirements.
 
+## Bound-frame storage
+
+Use the [isolated demo prerequisites](#isolated-relm4-demo). Run each case
+with the fixture verifier built and the pinned `KEHTO_WEB` set.
+
+```sh
+python3 -B dev/browser/test_bound_storage.py
+python3 -B dev/browser/trial.py author-replacement --bound-storage --replay
+python3 -B dev/browser/trial.py author-first --bound-storage --replay
+```
+
+The replacement trial probes A while its host test prompt is pending. It
+requires A's port close and frame release before refusing B. Blank refusal
+and retries have no store observations. The restored A and both reloads
+need fresh observations. The immediate Close trial runs `author-first`
+twice in one private home, network namespace and compositor. It sends
+Close on the existing capture schedule. It starts the second owner only
+after the first owner and helpers exit and the pending HTTP peer sees EOF.
+
+After the signed fixture binds, the native extension runs the
+[fixed probe](bound_storage.js) in a private script world of the actual
+child. It checks the native frame URI and the window's effective origin
+before probing. Prepared bytes stay intact. The probe adds no document
+interface and makes no requests. Each store gets a fresh marker scoped to
+the trial, process launch, binding generation and store name.
+
+Each store reports a read before the write attempt, the write outcome and
+a separate readback. IndexedDB waits for transaction completion and reopens
+the database. Cache Storage awaits the put and reopens the cache to match
+the response body. The verifier requires explicit denial of all three
+operations or prior absence plus readback of the fresh marker. Sync denial
+and promise rejection have distinct records. Empty cookie reads with a
+silent setter, unavailable APIs, and unknown results fail the isolation
+check. A denial establishes the observed API behavior. Cleanup of blocked
+stores stays unknown.
+
+Replay checks renderer PID, page, frame, generation, marker and monotonic
+order against native lifecycle and supervisor shortcut evidence. It also
+requires the existing signed build, navigation, retirement and teardown
+checks. Offline controls reject missing, replayed, wrong-frame,
+out-of-order and contradictory samples. Run the [top-level positive and
+delayed HTTP-cache controls](#storage-across-restart) separately. A second
+qualified build and comparable Paja bound-frame observations are absent.
+
 ## Storage across restart
 
 Run `python3 -B dev/browser/storage.py` with the private KWin prerequisites

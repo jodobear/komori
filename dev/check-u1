@@ -24,6 +24,7 @@ if [[ ${1-} != runtime ]]; then
   python3 dev/browser/test_ownership.py
   python3 dev/test_chooser.py
   python3 dev/browser/test_storage.py
+  python3 dev/browser/test_bound_storage.py
   # Observe the actual interpreter mode without editing either sealed checker.
   for checker in dev/check-grants.py dev/check-headless.py; do
     python3 dev/run-control.py "$checker"

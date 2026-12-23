@@ -1,0 +1,132 @@
+"""Check fixed bound-frame storage receipts against the native and supervisor traces."""
+
+import json
+import re
+
+CASES = ("author-replacement", "author-first")
+STORES = ("cookie", "local", "idb", "cache")
+DENIED = {"denied-sync", "denied-async"}
+NATIVE = r"([0-9a-f]{32}-[12]-[1-4]) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*) ([1-4]) ([1-9][0-9]*)"
+
+
+def check_nonce(nonce):
+    if not re.fullmatch("[0-9a-f]{32}", nonce):
+        raise ValueError("invalid storage nonce")
+
+
+def split(case, output, log):
+    outputs, logs, starts = [], [], []
+    start = 0
+    for index, line in enumerate(output):
+        if line.startswith("RESULT "):
+            outputs.append(output[start:index + 1])
+            start = index + 1
+    for line in log:
+        if "KSTORE phase" in line:
+            match = re.fullmatch(r"KSTORE phase ([12]) ([1-9][0-9]*)", line)
+            if not match or int(match[1]) != len(starts) + 1:
+                raise ValueError("invalid storage phase")
+            starts.append(int(match[2]))
+            logs.append([])
+        elif logs:
+            logs[-1].append(line)
+        elif any(marker in line for marker in ("KSTORE", "KFRAME", "KSESSION")):
+            raise ValueError("observations before storage phase")
+    expected = 2 if case == "author-first" else 1
+    if (len(outputs) != expected or len(logs) != expected
+            or any(line.startswith(("STATE ", "PNG ")) for line in output[start:])):
+        raise ValueError("missing or extra storage phase")
+    return outputs, logs, starts
+
+
+def check_stores(attempt, rows):
+    if (not isinstance(rows, list) or len(rows) != len(STORES)
+            or any(not isinstance(row, list) or len(row) != 4
+                   or any(type(value) is not str for value in row) for row in rows)
+            or tuple(row[0] for row in rows) != STORES):
+        raise ValueError("missing or swapped store observations")
+    for name, before, write, after in rows:
+        # DOM cookie and localStorage operations return synchronously.
+        denials = {"denied-sync"} if name in ("cookie", "local") else DENIED
+        if before in denials and write in denials and after in denials:
+            continue
+        absent = "empty" if name == "cookie" else "absent"
+        if before == absent and write == "done" and after == f"{attempt}-{name}":
+            continue
+        raise ValueError(f"unproven {name} storage isolation: {before!r}, {write!r}, {after!r}")
+
+
+def check(case, phase, nonce, record, lines, start):
+    check_nonce(nonce)
+    if case not in CASES or phase not in ((1, 2) if case == "author-first" else (1,)):
+        raise ValueError("unexpected storage trial")
+    count = 4 if case == "author-replacement" else 1
+    if type(record.get("storage_pid")) is not int or record["storage_pid"] <= 0:
+        raise ValueError("missing renderer namespace PID")
+    sent = record.get("storage_shortcuts")
+    if (not isinstance(sent, list) or len(sent) != count
+            or any(type(value) is not int for value in sent)
+            or sent[-1] != record["timeline"]["shortcut"]):
+        raise ValueError("missing or inconsistent storage shortcuts")
+    rows = [(index, line) for index, line in enumerate(lines) if "KSTORE" in line]
+    if len(rows) != 3 * count:
+        raise ValueError("missing or extra bound storage observations")
+
+    main, = [line.split()[2] for line in lines
+             if re.fullmatch(r"KFRAME window [1-9][0-9]* [1-9][0-9]* 1", line)]
+    frames = [line.split()[3] for line in lines
+              if re.fullmatch(rf"KFRAME window {main} [1-9][0-9]* 0", line)]
+    if len(frames) != count or len(set(frames)) != count:
+        raise ValueError("wrong storage frame count")
+    previous_release = -1
+    previous_edge = start
+    results = []
+    for generation, frame in enumerate(frames, 1):
+        first, result, edge = rows[(generation - 1) * 3:generation * 3]
+        begin_match = re.fullmatch(r"KSTORE begin " + NATIVE + r" about:srcdoc null", first[1])
+        result_match = re.fullmatch(r"KSTORE result " + NATIVE + r" (.{1,1024})", result[1])
+        edge_match = re.fullmatch(rf"KSTORE edge {generation} ([1-9][0-9]*)", edge[1])
+        if not begin_match or not result_match or not edge_match:
+            raise ValueError("missing origin, observer result or supervisor edge")
+        attempt = f"{nonce}-{phase}-{generation}"
+        identity = (attempt, str(record["storage_pid"]), main, frame, str(generation))
+        if begin_match.groups()[:5] != identity or result_match.groups()[:5] != identity:
+            raise ValueError("storage observation has the wrong frame, process or attempt")
+
+        opened = lines.index(f"KSESSION open {generation}")
+        pending = lines.index("KSESSION expired" if generation == 1 else "KSESSION stale rejected", opened)
+        disconnected = lines.index(f"KSESSION disconnect {generation}")
+        release = lines.index(f"KFRAME release {main} {frame} 0")
+        key = ("retire" if case == "author-first" or generation == 4
+               else "open" if generation == 1 else "reload")
+        shortcut = next((line for line in lines[edge[0] + 1:disconnected]
+                         if line.startswith("KSESSION key ")), None)
+        if not (previous_release < lines.index(f"KFRAME window {main} {frame} 0")
+                < lines.index(f"KFRAME gate {frame} observed") < opened < pending
+                < first[0] < result[0] < edge[0] < disconnected < release
+                and shortcut == f"KSESSION key {key}"):
+            raise ValueError("storage observation outside bound lifetime")
+        previous_release = release
+
+        begin, end, advance = map(int, (begin_match[6], result_match[6], edge_match[1]))
+        dispatched = sent[generation - 1] // 1000
+        if not (previous_edge < begin <= end < advance <= dispatched):
+            raise ValueError("storage observation outside supervisor interval")
+        previous_edge = dispatched
+        stores = json.loads(result_match[7])
+        check_stores(attempt, stores)
+        results.append(stores)
+    return results
+
+
+def check_restart(records, starts):
+    first, restart = records
+    initial, restarted = starts
+    first_pids = {first["client"], first["renderer"], first["owner"]["pid"]}
+    restart_pids = {restart["client"], restart["renderer"], restart["owner"]["pid"]}
+    if (first["kwin"] != restart["kwin"] or first_pids & restart_pids
+            or not (initial < first["timeline"]["close"] // 1000
+                    < min(first["owner"]["exited"], first["timeline"]["disconnect"]) // 1000
+                    <= max(first["owner"]["exited"], first["timeline"]["disconnect"]) // 1000
+                    < restarted < restart["timeline"]["close"] // 1000)):
+        raise ValueError("restart overlaps prior owner or peer")

@@ -20,6 +20,7 @@ CONTROL_ROWS = [
     "Ownership controls passed",
     "Chooser controls passed",
     "Storage controls passed",
+    "Bound storage receipt controls passed",
     "check-grants.py python-opt=0",
     "Checker controls PASS: 1 positive, 32 negative. Coverage gap",
     "check-grants.py python-opt=1",

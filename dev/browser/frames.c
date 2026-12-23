@@ -1,6 +1,7 @@
 // Fixed lab observer. Staging trials also install a single-use listener.
 #include <webkit/webkit-web-process-extension.h>
 #include <string.h>
+#include <unistd.h>
 
 static void marker(gpointer record)
 {
@@ -103,6 +104,9 @@ static void disposed(gpointer data, GObject *object)
 // A second window before disposal invalidates this experiment immediately.
 static WebKitFrame *active;
 static guint generation;
+static WebKitScriptWorld *storage_world;
+static char *storage_nonce;
+static const char *storage_phase;
 
 static void property_read(const char *caller, gpointer id)
 {
@@ -133,6 +137,51 @@ static JSCValue *evaluate_file(JSCContext *context, const char *path)
     if (jsc_context_get_exception(context) || !jsc_value_is_function(result))
         g_error("invalid lab program");
     return result;
+}
+
+static void storage_result(const char *result, gpointer identity)
+{
+    if (!result || strlen(result) > 1024 || strpbrk(result, "\r\n"))
+        g_error("invalid bound storage result");
+    g_printerr("KSTORE result %s %" G_GINT64_FORMAT " %s\n",
+        (char *)identity, g_get_monotonic_time(), result);
+}
+
+static gboolean observe_storage(WebKitWebPage *page, WebKitUserMessage *message, gpointer unused)
+{
+    const char *name = webkit_user_message_get_name(message);
+    if (!g_str_has_prefix(name, "bound-storage-"))
+        return FALSE;
+    g_autofree char *expected = g_strdup_printf("bound-storage-%u", generation);
+    if (page != fixture_page || !active || !g_str_equal(name, expected)
+        || webkit_user_message_get_parameters(message)
+        || !g_object_steal_data(G_OBJECT(active), "storage-eligible"))
+        g_error("storage request outside bound generation");
+
+    g_autoptr(JSCContext) context = webkit_frame_get_js_context_for_script_world(active, storage_world);
+    g_autoptr(JSCValue) origin = jsc_context_evaluate(context, "parent !== self && parent === top && self.origin", -1);
+    g_autofree char *effective = jsc_value_is_string(origin) ? jsc_value_to_string(origin) : NULL;
+    if (g_strcmp0(effective, "null") || g_strcmp0(webkit_frame_get_uri(active), "about:srcdoc"))
+        g_error("bound storage expected an opaque srcdoc child");
+
+    g_autofree char *attempt = g_strdup_printf("%s-%s-%u", storage_nonce, storage_phase, generation);
+    char *identity = g_strdup_printf("%s %d %" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT " %u",
+        attempt, (int)getpid(), webkit_web_page_get_id(page), webkit_frame_get_id(active), generation);
+    g_printerr("KSTORE begin %s %" G_GINT64_FORMAT " about:srcdoc null\n",
+        identity, g_get_monotonic_time());
+    g_autoptr(JSCValue) callback = jsc_value_new_function(context, NULL,
+        G_CALLBACK(storage_result), identity, g_free, G_TYPE_NONE, 1, G_TYPE_STRING);
+    g_autoptr(JSCValue) probe = evaluate_file(context, "/lab/bound_storage.js");
+    g_autoptr(JSCValue) result = jsc_value_function_call(probe,
+        G_TYPE_STRING, attempt, JSC_TYPE_VALUE, callback, G_TYPE_NONE);
+    if (jsc_context_get_exception(context))
+        g_error("bound storage probe failed");
+    return TRUE;
+}
+
+static void observe_storage_page(WebKitWebProcessExtension *extension, WebKitWebPage *page, gpointer unused)
+{
+    g_signal_connect(page, "user-message-received", G_CALLBACK(observe_storage), NULL);
 }
 
 static gboolean replacement_trial(void)
@@ -169,6 +218,8 @@ static char *release_fixture(gint number, gpointer unused)
     if (g_str_equal(verdict, "observed")) {
         if (!fixture_page || !valid_hello)
             g_error("missing fixture handoff");
+        if (storage_world)
+            g_object_set_data(G_OBJECT(active), "storage-eligible", GINT_TO_POINTER(1));
         g_autofree char *name = replacement_trial()
             ? g_strdup_printf("workspace-bound-%u", generation)
             : g_strdup(generation == 1 ? "fixture-first" : "fixture-second");
@@ -245,5 +296,14 @@ static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *
 G_MODULE_EXPORT void webkit_web_process_extension_initialize(WebKitWebProcessExtension *extension)
 {
     g_printerr("KFRAME init\n");
+    if (g_file_test("/lab/bound_storage.js", G_FILE_TEST_EXISTS)) {
+        storage_phase = g_getenv("KOMORI_STORAGE_PHASE");
+        if ((g_strcmp0(storage_phase, "1") && g_strcmp0(storage_phase, "2"))
+            || !g_file_get_contents("/lab/storage-nonce", &storage_nonce, NULL, NULL)
+            || !g_regex_match_simple("\\A[0-9a-f]{32}\\z", storage_nonce, 0, 0))
+            g_error("invalid bound storage configuration");
+        storage_world = webkit_script_world_new();
+        g_signal_connect(extension, "page-created", G_CALLBACK(observe_storage_page), NULL);
+    }
     g_signal_connect(webkit_script_world_get_default(), "window-object-cleared", G_CALLBACK(cleared), NULL);
 }

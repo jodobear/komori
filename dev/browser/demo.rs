@@ -97,6 +97,14 @@ mod webkit {
         fn webkit_permission_request_deny(request: Ptr);
         fn webkit_web_view_load_uri(view: Ptr, uri: *const c_char);
         fn webkit_web_view_stop_loading(view: Ptr);
+        fn webkit_user_message_new(name: *const c_char, parameters: Ptr) -> Ptr;
+        fn webkit_web_view_send_message_to_page(
+            view: Ptr,
+            message: Ptr,
+            cancellable: Ptr,
+            callback: gtk::gio::ffi::GAsyncReadyCallback,
+            data: Ptr,
+        );
         fn webkit_web_view_evaluate_javascript(
             view: Ptr,
             script: *const c_char,
@@ -359,6 +367,23 @@ mod webkit {
             }
         }
 
+        pub(super) fn observe_storage(&self, generation: u8) {
+            if Path::new("/lab/bound_storage.js").is_file() {
+                let name = std::ffi::CString::new(format!("bound-storage-{generation}")).unwrap();
+                // SAFETY: The live view consumes the floating message reference.
+                unsafe {
+                    let message = webkit_user_message_new(name.as_ptr(), null_mut());
+                    webkit_web_view_send_message_to_page(
+                        self.0.as_ptr().cast(),
+                        message,
+                        null_mut(),
+                        None,
+                        null_mut(),
+                    );
+                }
+            }
+        }
+
         pub(super) fn admit_frame(&self) {
             assert!(!self.1.replace(true));
         }
@@ -459,6 +484,7 @@ impl FixtureSessions {
             eprintln!("KSESSION stale rejected");
             self.record(Event::StalePromptRejected);
             self.held = Some(fresh);
+            view.observe_storage(generation);
             if replacement::active() {
                 replacement::script(view, "confirmFixture", generation);
             } else {
@@ -486,6 +512,7 @@ impl FixtureSessions {
         eprintln!("KSESSION expired");
         self.record(Event::TestPromptExpired);
         self.held = Some(self.pending(Duration::from_secs(20)));
+        view.observe_storage(1);
         view.evaluate(c"globalThis.confirmFixture(1)");
     }
 

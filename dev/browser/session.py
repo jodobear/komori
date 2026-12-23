@@ -19,10 +19,21 @@ from pathlib import Path
 
 import sys
 
+case = os.environ["CASE"]
+storage = Path("/lab/storage-nonce").is_file()
+if storage and "KOMORI_STORAGE_PHASE" not in os.environ:
+    # Restart inside the same private home, namespace, origin and compositor.
+    # Each ordinary supervisor must exit after reaping its own client and helpers.
+    phases = (1, 2) if case == "author-first" else (1,)
+    for phase in phases:
+        print("KSTORE phase", phase, time.monotonic_ns() // 1000, file=sys.stderr, flush=True)
+        sp.run([sys.executable, "-IB", __file__], check=True,
+               env=dict(os.environ, KOMORI_STORAGE_PHASE=str(phase)))
+    raise SystemExit(0)
+
 sys.path.insert(0, "/lab")
 from kwin import focus, owner, verify
 
-case = os.environ["CASE"]
 # Only the supervisor knows which keys and file edits are coming.
 sequences = {
     "author-idle": [("idle", "retire")],
@@ -72,6 +83,7 @@ else:
     ).encode()
 hits, port_times = [], []
 timeline = {}
+storage_shortcuts = []
 barrier = threading.Event()
 armed = threading.Event()
 pending = threading.Event()
@@ -82,6 +94,10 @@ connections = []
 class Connection(socketserver.BaseRequestHandler):
     def handle(self):
         connections.append(self.client_address[1])
+
+
+class Sink(socketserver.TCPServer):
+    allow_reuse_address = storage
 
 
 class Witness(http.server.BaseHTTPRequestHandler):
@@ -168,14 +184,14 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 38765), Witness)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 if case.startswith("author-"):
     # Count accepts even when a connection never produces an HTTP request.
-    sink = socketserver.TCPServer(("127.0.0.1", 38766), Connection)
+    sink = Sink(("127.0.0.1", 38766), Connection)
     listener = threading.Thread(target=sink.serve_forever, args=(0.05,), daemon=True)
     listener.start()
 if workspace:
     from picker import keyboard
     recording = Path("/tmp/recording")
     events = recording / "events"
-    events.mkdir(parents=True)
+    events.mkdir(parents=True, exist_ok=storage and os.environ["KOMORI_STORAGE_PHASE"] == "2")
     manifest = events / "original"
     alternative = events / "substitute"
     held = recording / "held"
@@ -336,8 +352,12 @@ if Path("demo").is_file():
             elif number in ("blocked", "refusal"):
                 html.write_bytes(original)
             verify(client)
+            if storage and number.isdigit():
+                print("KSTORE edge", number, time.monotonic_ns() // 1000, file=sys.stderr, flush=True)
             print("KSESSION key", action, file=sys.stderr, flush=True)
             sent = press({"replace": "preview", "retry": "reload", "retire": "quit"}.get(action, action))
+            if storage and number.isdigit():
+                storage_shortcuts.append(sent)
             if action == "retire":
                 timeline["shortcut"] = sent
         else:
@@ -394,6 +414,12 @@ else:
         pid = renderer()
         fd = os.pidfd_open(pid)
     stat = Path(f"/proc/{pid}/status")
+    if storage:
+        # The extension reports getpid() from WebKit's innermost namespace.
+        namespaced, = [line.split()[1:] for line in stat.read_text().splitlines()
+                       if line.startswith("NSpid:")]
+        require(int(namespaced[0]) == pid, "wrong renderer namespace")
+        storage_pid = int(namespaced[-1])
 if bound:
     # WebKit runs the renderer below a sandbox helper. Record its direct
     # parent before signaling. A random abnormal helper exit is not proof.
@@ -512,6 +538,7 @@ print(
             **({"gtk_samples": samples} if Path("demo").is_file() else {}),
             **({"web_samples": web_samples} if case.startswith("author-") else {}),
             "renderer": pid,
+            **({"storage_pid": storage_pid, "storage_shortcuts": storage_shortcuts} if storage else {}),
             "status": exit_code,
             "adopted": reaped,
             **({"owner": ownership} if bound else {}),
