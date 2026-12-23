@@ -188,6 +188,10 @@ def sessions(case, lines):
             trace.append(line)
         elif line in ("KNAV start", "KNAV srcdoc", "KNAV refused"):
             trace.append(line)
+        elif case in WORKSPACE and line == "KFRAME init":
+            trace.append("init")
+        elif case in WORKSPACE and line.startswith("KFRAME window ") and line.endswith(" 1"):
+            trace.append("main")
         elif line.startswith("KFRAME window ") and line.endswith(" 0"):
             trace.append("window")
         elif re.fullmatch(r"KFRAME read [1-9][0-9]* \S+(?: \S+)*", line):
@@ -232,6 +236,10 @@ def sessions(case, lines):
         expected.insert(expected.index("KSESSION admitted 2"), "KSESSION key retry")
         expected.insert(expected.index("KSESSION disconnect 2"), "KSESSION key retire")
         expected.insert(expected.index("KSESSION stopped"), "KSESSION release confirmed")
+    if case in WORKSPACE and case not in NO_PREVIEW:
+        # A blank capture alone cannot rule out a transient renderer.
+        start = expected.index("KNAV start")
+        expected[start:start + 1] = ["init", "KNAV start", "main"]
     if trace != expected:
         raise ValueError("Rust session lifecycle mismatch")
 

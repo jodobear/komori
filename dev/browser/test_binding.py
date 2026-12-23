@@ -207,16 +207,21 @@ class BindingTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sessions(case, bad)
 
+        launch = [first[0], HOST[0], first[1], HOST[1], *first[2:-1]]
         workspace = [
             "KSESSION key open", "KSESSION address refused", "KSESSION key open", "KSESSION unqualified",
             "KSESSION key open", "KSESSION inspected", "KSESSION key preview",
             "KSESSION identity refused", "KSESSION key preview",
-            "KSESSION preview refused", "KSESSION key preview", *first[:-1],
+            "KSESSION preview refused", "KSESSION key preview", *launch,
             "KSESSION key reload", first[-1], "KSESSION rejected bytes", *RELEASE,
             "KSESSION refusal captured", "KSESSION key retry", "KSESSION admitted 2",
             *second, "KSESSION key retire", *end, release, "KSESSION release confirmed", stopped,
         ]
         sessions("author-workspace", workspace)
+        early = [line for line in workspace if line not in HOST]
+        early[1:1] = HOST
+        with self.assertRaisesRegex(ValueError, "Rust session lifecycle mismatch"):
+            sessions("author-workspace", early)
         # DOM removal used to let the owner stop before the wrapper was released.
         for bad in [workspace[:-3] + [stopped, release], *mutations(workspace)]:
             with self.assertRaises(ValueError):
@@ -226,7 +231,7 @@ class BindingTest(unittest.TestCase):
         for case, trace in [
             ("author-idle", ["KSESSION key retire", "KSESSION empty", stopped]),
             ("author-inspect", inspect + ["KSESSION key retire", "KSESSION empty", stopped]),
-            ("author-first", inspect + ["KSESSION key preview", *first[:-1], "KSESSION key retire",
+            ("author-first", inspect + ["KSESSION key preview", *launch, "KSESSION key retire",
                                         first[-1], "KSESSION empty", *RELEASE,
                                         "KSESSION release confirmed", stopped]),
         ]:
