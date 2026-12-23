@@ -112,6 +112,8 @@ def verify(directory, keep, case):
         else:
             paints.append((n or "refusal", False))
     check_paint(log.splitlines(), paints)
+    if case in binding.WORKSPACE:
+        check_title_probe(log.splitlines(), case not in binding.NO_PREVIEW)
     if len(frames) != 2 * len(expected_frames):
         raise ValueError("missing or repeated captured frame")
     for index, (generation, expected) in enumerate(expected_frames, start=1):
@@ -122,29 +124,103 @@ def verify(directory, keep, case):
         keep(f"demo-{index}.png", data)
         text = subprocess.check_output(["/usr/bin/tesseract", "stdin", "stdout", "--psm", "6", "-l", "eng"],
                                        input=data, timeout=15).decode()
-        if generation in ("idle", "miss", "unqualified", "inspect", "swapped", "blocked"):
-            check_inspection(text, generation)
+        if case in binding.WORKSPACE:
+            check_workspace_labels(text, case, generation)
             continue
-        reason = IDENTITY_REFUSAL if case == "author-selection" else BYTES_REFUSAL
-        check_labels(text, generation, second, reason)
+        check_labels(text, generation, second)
         if case in binding.PARSER:
-            if "Host navigation blocked" not in text or "Only the local preview is allowed" not in text:
-                raise ValueError(f"missing host navigation refusal in {text!r}")
+            check_navigation_label(text)
             if generation and ("Publisher" not in text or "No grant" not in text):
                 raise ValueError(f"missing publisher or authority in {text!r}")
 
 
+def check_title_probe(lines, bound):
+    probes = [(i, line) for i, line in enumerate(lines) if "KDIAG" in line]
+    if not bound and not probes:
+        return
+    denied = [i for i, line in enumerate(lines) if line == "KNAV refused"]
+    paints = [i for i, line in enumerate(lines) if line.startswith("KPAINT /tmp/demo-1.png ")]
+    if (not bound or len(probes) != 1 or probes[0][1] != "KDIAG title probe"
+            or len(denied) != 1 or not paints or not denied[0] < probes[0][0] < paints[0]):
+        raise ValueError("title probe missing or outside first bound capture")
+
+
+def check_workspace_labels(text, case, stage):
+    # Expected text is fixed by the staged actions and native observations.
+    # Join OCR line breaks, then compare the complete history, including order.
+    selected, inspected = "Event selected", "Build inspected"
+    open_refused, preview_refused = "Open refused", "Preview refused"
+    reload_refused = "Reload refused"
+    first_open, first_closed = "Generation 1 open", "Generation 1 closed"
+    pending, expired = "Test prompt pending", "Test prompt expired"
+    nav = "Navigation denied"
+    prefix = [open_refused, selected, open_refused, selected, inspected]
+    histories = {
+        "idle": ["No host events"],
+        "miss": prefix[:1],
+        "unqualified": prefix[:3],
+        "inspect": [selected, inspected] if case in ("author-inspect", "author-first") else prefix,
+        "swapped": prefix + [preview_refused],
+        "blocked": prefix + [preview_refused, selected, preview_refused],
+        1: [inspected if case == "author-first" else preview_refused,
+            selected, "Preview admitted", first_open, pending, expired, pending, nav],
+    }
+    if case == "author-selection":
+        histories[None] = ["Preview admitted", first_open, pending, expired, pending, nav,
+                           first_closed, reload_refused]
+        tail = [nav, first_closed, reload_refused]
+        reason = IDENTITY_REFUSAL
+    else:
+        histories[None] = [first_open, pending, expired, pending, nav, first_closed,
+                           selected, reload_refused]
+        tail = [first_closed, selected, reload_refused]
+        reason = BYTES_REFUSAL
+    histories[2] = tail + [selected, "Reload admitted", "Generation 2 open", pending,
+                           "Stale prompt rejected"]
+
+    body, heading, history = " ".join(text.split()).partition("Host history")
+    if (not heading or history.strip() != " ".join(histories[stage])
+            or re.search(r"untrusted\s*title\s*marker|\b(?:bind|observed|remove)-[12]\b",
+                         text, re.IGNORECASE)):
+        raise ValueError(f"wrong native history for {stage}: {text!r}")
+
+    if isinstance(stage, str):
+        check_inspection(body, stage)
+    elif stage is None:
+        check_reload_refusal(body, reason, first_closed)
+        check_navigation_label(body)
+    else:
+        labels = ["napplet-web", "Verified fixture", "SHA-256", "4163", "No domains",
+                  "Publisher", "Close", "No grant", "Conformant napplet fixture",
+                  "Host test prompt pending", f"Frame {stage} bound"]
+        if stage == 1:
+            labels.append("Reload")
+        if (any(label not in body for label in labels)
+                or f"Frame {3 - stage} bound" in body or "No bound document" in body):
+            raise ValueError(f"wrong bound status for {stage}: {text!r}")
+        check_navigation_label(body)
+
+
+def check_navigation_label(text):
+    if "Host navigation blocked" not in text or "Only the local preview is allowed" not in text:
+        raise ValueError(f"missing host navigation refusal in {text!r}")
+
+
+def check_reload_refusal(text, reason, closed):
+    if [label for label in (IDENTITY_REFUSAL, BYTES_REFUSAL) if label in text] != [reason]:
+        raise ValueError("missing or contradictory reload reason")
+    if any(label in text for label in ("Verified fixture", "SHA-256", "napplet-web", "Publisher",
+                                       "4163", "Conformant napplet fixture", "Host test prompt pending",
+                                       "Frame 1 bound", "Frame 2 bound", "No prepared preview for this event")):
+        raise ValueError("stale build after failed reload")
+    for label in ("Reload refused", reason, "No bound document", "No grant", closed, "Retry", "Close"):
+        if label not in text:
+            raise ValueError(f"missing refusal label {label!r} in {text!r}")
+
+
 def check_labels(text, index, second, reload_reason=BYTES_REFUSAL):
     if index is None:
-        if [reason for reason in (IDENTITY_REFUSAL, BYTES_REFUSAL) if reason in text] != [reload_reason]:
-            raise ValueError("missing or contradictory reload reason")
-        if any(label in text for label in ("Verified fixture", "SHA-256", "napplet-web", "Publisher",
-                                           "4163", "Conformant napplet fixture")):
-            raise ValueError("stale build after failed reload")
-        for label in ("Reload refused", "No bound document",
-                      "No grant", "Frame 1 retired", "Retry", "Close"):
-            if label not in text:
-                raise ValueError(f"missing refusal label {label!r} in {text!r}")
+        check_reload_refusal(text, reload_reason, "Frame 1 retired")
         return
     labels = ["napplet-web", "Verified fixture", "SHA-256", "4163", "No domains",
               "Close", "Fixture timeline"]
@@ -228,25 +304,28 @@ def check_keyboard(log, case="author-workspace"):
 
 def check_inspection(text, stage):
     required = ["Open", "Preview", "No bound document", "No grant"]
-    forbidden = ["Conformant napplet fixture", "Frame 1 bound", "Host navigation blocked"]
+    forbidden = ["Conformant napplet fixture", "Frame 1 bound", "Frame 2 bound",
+                 "Host test prompt pending", "Host navigation blocked"]
     identity = ["Verified fixture", "SHA-256", "Publisher", "napplet-web", "4163"]
     if stage == "unqualified":
         required.extend(["Open refused", "No prepared preview for this event", "No code ran"])
-        forbidden.extend(identity + ["Manifest does not match"])
+        forbidden.extend(identity)
     elif stage in ("miss", "swapped"):
         required.extend(["Manifest does not match", "No code ran"])
         required.extend(["Open refused"] if stage == "miss" else
                         ["Preview refused", "Restore the signed manifest"])
-        forbidden.extend(identity + ["HTML differs from the signed hash"])
+        forbidden.extend(identity)
     elif stage == "blocked":
         required.extend(["Preview refused", "HTML differs from the signed hash", "No code ran",
                          "Restore the signed HTML"])
-        forbidden.append("Manifest does not match")
         forbidden.extend(identity)
     elif stage == "idle":
         required.append("Open staged build")
         forbidden.extend(identity)
     else:
         required.extend(identity + ["Ready to preview", "Required: none", "Optional: none", "Available: none"])
+    states = ("Open refused", "Preview refused", "Open staged build", "Ready to preview",
+              "No prepared preview for this event", "Manifest does not match", BYTES_REFUSAL)
+    forbidden.extend(label for label in states if label not in required)
     if any(s not in text for s in required) or any(s in text for s in forbidden):
         raise ValueError(f"wrong {stage} capture: {text!r}")

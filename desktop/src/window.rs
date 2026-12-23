@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 const HISTORY_LIMIT: usize = 6;
+const RECORDING_POLICY: &str = "No grant · No bound document · No available domains\nPermissions never requested · Execution never attempted.";
 const ADDRESS_PROMPT: &str = "Inspect an address";
 const NO_RESOLVER: &str = "No resolver configured.";
 // GTK caps characters, while the decoder caps bytes. Keep one extra character
@@ -139,7 +140,7 @@ struct State {
     recording: Recording,
     current: Option<Report>,
     phase: Phase,
-    history: VecDeque<&'static str>,
+    history: VecDeque<String>,
 }
 
 impl State {
@@ -157,8 +158,8 @@ impl State {
     }
 
     fn replayed(&mut self, cancel: gio::Cancellable, outcome: crate::replay::Outcome) {
-        if let Some(report) = self.recording.finish(cancel, outcome) {
-            self.note(report.title);
+        if let Some((report, decision)) = self.recording.finish(cancel, outcome) {
+            self.note(decision);
             self.current = Some(report);
         }
     }
@@ -220,6 +221,16 @@ impl State {
             .map_or("", |report| report.identity.as_str())
     }
 
+    fn policy(&self) -> &'static str {
+        if self.recording.directory.is_some()
+            && matches!(self.phase, Phase::Address(_) | Phase::Empty(ADDRESS_PROMPT))
+        {
+            RECORDING_POLICY
+        } else {
+            POLICY
+        }
+    }
+
     fn show_identity(&self) -> bool {
         self.recording.summary.is_empty() || self.recording.details_expanded
     }
@@ -233,16 +244,16 @@ impl State {
     fn timeline(&self) -> String {
         self.history
             .iter()
-            .copied()
+            .map(String::as_str)
             .collect::<Vec<_>>()
             .join("   ·   ")
     }
 
-    fn note(&mut self, label: &'static str) {
+    fn note(&mut self, label: impl Into<String>) {
         if self.history.len() == HISTORY_LIMIT {
             self.history.pop_back();
         }
-        self.history.push_front(label);
+        self.history.push_front(label.into());
     }
 
     fn begin(&mut self) -> bool {
@@ -444,7 +455,8 @@ impl Component for Window {
                         gtk::Label {
                             set_wrap: true,
                             set_xalign: 0.0,
-                            set_label: POLICY,
+                            #[watch]
+                            set_label: model.state.policy(),
                         },
 
                         gtk::Label {
@@ -753,7 +765,58 @@ mod tests {
         assert_eq!(window.state.title(), "Verified build");
         assert!(window.state.identity().contains(fixture::OTHER));
         assert!(!window.state.identity().contains(EVENT_ID));
-        assert_eq!(window.state.timeline(), "Verified build");
+        assert_eq!(
+            window.state.timeline(),
+            "Resolve: Verified build (First signed event)"
+        );
+    }
+
+    #[test]
+    fn recording_history_keeps_refusals_distinct_without_copying_identity() {
+        let record = fixture::Recording::new("private-history");
+        record.add("required");
+        let mut window = Window {
+            pair: None,
+            state: State {
+                phase: Phase::Empty(ADDRESS_PROMPT),
+                ..State::default()
+            },
+        };
+        window.state.recording.directory = Some(record.0.clone());
+        std::fs::remove_file(record.0.join("events/valid")).unwrap();
+        let artifact = record.0.join(fixture::HASH);
+        std::fs::remove_file(&artifact).unwrap();
+        let address = encode(
+            "naddr",
+            &[
+                named(PUBLISHER, b"koodu-test"),
+                tlv(1, b"wss://hint.example/private"),
+            ]
+            .concat(),
+        );
+        window.edit_address(&address);
+        let replay = |state: &mut State, request| {
+            let read = state.recording.begin(&address, request).unwrap();
+            let outcome = crate::replay::resolve(&read.input, &read.directory, || false);
+            state.replayed(read.cancel, outcome);
+        };
+        replay(&mut window.state, Request::Resolve);
+        assert_eq!(window.state.title(), "Artifact refused");
+        assert!(window.state.identity().contains("Verified manifest"));
+        assert!(window.state.recording.can_pin());
+        assert_eq!(
+            window.state.timeline(),
+            "Resolve: Verified manifest, artifact refused (First signed event)"
+        );
+
+        std::fs::write(artifact, fixture::HTML).unwrap();
+        replay(&mut window.state, Request::Pin);
+        assert_eq!(window.state.title(), "Launch refused");
+        assert_eq!(
+            window.state.timeline(),
+            "Pin: Verified artifact, required domains unavailable (Same signed event)   ·   \
+             Resolve: Verified manifest, artifact refused (First signed event)"
+        );
     }
 
     #[test]
