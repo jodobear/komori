@@ -1,4 +1,5 @@
 //! GTK owns controls and text only. No renderer or message bridge.
+mod drawer;
 mod duplicate;
 mod keyboard;
 mod recording;
@@ -560,6 +561,19 @@ impl Component for Window {
                         set_margin_all: 12,
                         set_spacing: 8,
 
+                        #[name(sessions_button)]
+                        gtk::MenuButton {
+                            set_halign: gtk::Align::End,
+                            set_label: "Sessions",
+                            set_tooltip_text: Some("Sessions (Ctrl+Shift+S)"),
+                            update_property: &[
+                                gtk::accessible::Property::Label("Sessions"),
+                                gtk::accessible::Property::KeyShortcuts("Control+Shift+s"),
+                            ],
+                            #[watch]
+                            set_sensitive: !model.inspection.state.choosing_recording() && !matches!(model.inspection.state.phase, Phase::Choosing(_)),
+                        },
+
                         gtk::Box {
                             set_spacing: 8,
                             gtk::Button {
@@ -876,12 +890,15 @@ impl Component for Window {
         model.inspection.sync_actions(&root);
 
         let widgets = view_output!();
+        let drawer = drawer::attach(&root, &widgets.sessions_button, &model.owner, id);
         keyboard::attach(
             &root,
             &widgets.keys_button,
             &widgets.address_entry,
             &widgets.report,
             &app,
+            &widgets.sessions_button,
+            &drawer,
         );
         if let Some(viewport) = widgets.report.child().and_downcast::<gtk::Viewport>() {
             viewport.set_scroll_to_focus(true);
@@ -1021,6 +1038,7 @@ impl Component for Window {
             }
             Action::FocusAddress => {
                 if inspection.state.can_edit_address() {
+                    widgets.sessions_button.popdown();
                     widgets.keys_button.popdown();
                     entry.grab_focus();
                     entry.select_region(0, -1);
@@ -1031,6 +1049,7 @@ impl Component for Window {
                     let previous = inspection.clone();
                     let request = inspection.choose().expect("open is available");
                     self.transaction = Some(snapshot(&request, previous, false));
+                    widgets.sessions_button.popdown();
                     widgets.keys_button.popdown();
                     // Let GtkText receive focus-out before the entry becomes insensitive.
                     if gtk::prelude::GtkWindowExt::focus(root)
@@ -1067,6 +1086,7 @@ impl Component for Window {
             },
             Action::ChooseRecording => {
                 if let Some(request) = inspection.choose_recording() {
+                    widgets.sessions_button.popdown();
                     widgets.keys_button.popdown();
                     let input = sender.input_sender().clone();
                     let window = owner.chooser_owner(self.id);
@@ -1166,6 +1186,7 @@ impl Component for Window {
             {
                 let matching = owner.matching(self.id, event);
                 if !matching.is_empty() {
+                    widgets.sessions_button.popdown();
                     let prompt = Prompt::new(root, matching, &ticket, &sender);
                     transaction.prompt = Some((candidate, prompt));
                     return;
