@@ -96,8 +96,25 @@ def check(case, phase, nonce, record, lines, start):
     # Each Saved duration includes all earlier retries for that image.
     saved = {i: int(line.rsplit(" end_us=", 1)[1]) for i, line in enumerate(lines)
              if line.startswith("KPAINT ") and " Saved " in line}
+    # Capture and read observations come from different processes. Require
+    # the image before its corresponding file report, then the next key.
+    stages = []
+    for i, line in enumerate(lines):
+        if i in saved:
+            stages.append(("paint", line.split()[1].removeprefix("/tmp/").removesuffix(".png").removeprefix("demo-")))
+        elif line.startswith("KFILES "):
+            stages.append(("files", line.split()[1]))
+        elif line.startswith("KSESSION key "):
+            stages.append(("key", None))
+    expected = []
+    for kind, stage in stages:
+        if kind == "files":
+            expected.extend([("paint", stage), ("files", stage), ("key", None)])
+    if stages != expected:
+        raise ValueError("storage capture outside its file and input sequence")
+
     previous_release = -1
-    previous_edge = start
+    previous_edge, previous_row = start, -1
     results, unproven = [], []
     for generation, frame in enumerate(frames, 1):
         first, result, edge = rows[(generation - 1) * 3:generation * 3]
@@ -132,7 +149,12 @@ def check(case, phase, nonce, record, lines, start):
                               else f"KREPLACE prompt live {generation}")
         if not (pending < trigger < paint[0] < access < edge[0] and first[0] < paint[0]):
             raise ValueError("storage edge outside capture order")
-        prior = sum(duration for i, duration in saved.items() if previous_release < i < opened)
+        # Opening another candidate captures its details while the old frame
+        # is still bound. Count that time from the shortcut, before release.
+        prior = sum(duration for i, duration in saved.items() if previous_row < i < opened)
+        if generation == 1:
+            # expire() must first revoke the initial 150 ms test prompt.
+            prior += 150_000
         elapsed = saved[paint[0]]
         previous_release = release
 
@@ -154,7 +176,7 @@ def check(case, phase, nonce, record, lines, start):
             close = record["timeline"]["close"]
             if type(close) is not int or not earliest_capture <= close // 1000 <= advance:
                 raise ValueError("Close outside final storage interval")
-        previous_edge = dispatched
+        previous_edge, previous_row = dispatched, edge[0]
         stores = json.loads(result_match[7])
         try:
             check_stores(attempt, stores)
