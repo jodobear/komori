@@ -9,6 +9,7 @@ import subprocess
 import tomllib
 import replacement
 import recovery
+import request_review
 
 IDENTITY_REFUSAL = "Manifest does not match the requested identity"
 BYTES_REFUSAL = "HTML differs from the signed hash"
@@ -45,6 +46,8 @@ def build(root):
 
 
 def capture_count(case):
+    if case in request_review.CASES:
+        return len(request_review.captures(case))
     if case in binding.RECOVERIES:
         return len(recovery.STAGES)
     if case in binding.REPLACEMENTS:
@@ -60,6 +63,9 @@ def resources(record, process="client", field="gtk_samples"):
     if record.get("case") in binding.RECOVERIES and field == "web_samples":
         count = 2
         pids = [record["recovery"]["renderer"], record["renderer"]]
+    elif record.get("case") in request_review.CASES and field == "web_samples":
+        count -= 2
+        pids = [record[process]] * count
     elif record.get("case") in binding.WORKSPACE and field == "web_samples":
         if record["case"] in binding.REPLACEMENTS:
             count -= 2

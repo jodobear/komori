@@ -139,14 +139,15 @@ def validate(name, log):
     if name in ("native", "controls"):
         # Count all summaries, including contradictory rows and repeated modes.
         summaries = [line for line in log.splitlines()
-                     if line.startswith(("Native frame controls", "Containment controls", "Binding controls", "Replacement controls",
+                     if line.startswith(("Native frame controls", "Containment controls", "Binding controls",
+                                         "Request review controls", "Replacement controls",
                                          "Ownership controls", "Shutdown controls", "Recovery controls",
                                          "Chooser controls", "Window controls", "Sessions controls", "Storage controls",
                                          "Bound storage receipt controls",
                                          "Checker controls", "PASS:",
                                          "check-grants.py ", "check-headless.py "))]
         required = [r"Native frame controls passed", r"Containment controls passed",
-                    r"Binding controls passed", r"Replacement controls passed",
+                    r"Binding controls passed", r"Request review controls passed", r"Replacement controls passed",
                     r"Ownership controls passed", r"Shutdown controls passed", r"Recovery controls passed",
                     r"Chooser controls passed", r"Window controls passed", r"Sessions controls passed",
                     r"Storage controls passed", r"Bound storage receipt controls passed"]

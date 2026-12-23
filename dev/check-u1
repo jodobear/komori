@@ -20,6 +20,7 @@ if [[ ${1-} != runtime ]]; then
   python3 dev/browser/test_frames.py
   python3 dev/browser/test_containment.py
   python3 dev/browser/test_binding.py
+  python3 dev/browser/test_request_review.py
   python3 dev/browser/test_replacement.py
   python3 dev/browser/test_ownership.py
   python3 dev/browser/test_shutdown.py

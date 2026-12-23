@@ -196,22 +196,23 @@ def sibling(case, lines):
     return primary
 
 
-def sessions(case, lines):
+def sessions(case, lines, *, request=False):
     # The native checker verifies frame identity. Preserve the relative order
     # of its gates and child releases with Rust events in the same log.
+    workspace = case in WORKSPACE or request
     trace = []
     for line in lines:
         if not isinstance(line, str):
             raise ValueError("invalid session event")
         if "KSESSION" in line:
             trace.append(line)
-        elif case in WORKSPACE and line.startswith("KBUILD bind-"):
+        elif workspace and line.startswith("KBUILD bind-"):
             trace.append(line)
         elif line in ("KNAV start", "KNAV srcdoc", "KNAV refused"):
             trace.append(line)
-        elif case in WORKSPACE and line == "KFRAME init":
+        elif workspace and line == "KFRAME init":
             trace.append("init")
-        elif case in WORKSPACE and line.startswith("KFRAME window ") and line.endswith(" 1"):
+        elif workspace and line.startswith("KFRAME window ") and line.endswith(" 1"):
             trace.append("main")
         elif line.startswith("KFRAME window ") and line.endswith(" 0"):
             trace.append("window")
@@ -252,6 +253,11 @@ def sessions(case, lines):
         if case == "author-first":
             expected.append("KSESSION release confirmed")
         expected.append("KSESSION stopped")
+    elif request:
+        expected = inspect + ["KSESSION key preview"] + expected
+        expected.insert(expected.index("KSESSION disconnect 1"), "KSESSION key reload")
+        expected.insert(expected.index("KSESSION disconnect 2"), "KSESSION key retire")
+        expected.insert(expected.index("KSESSION stopped"), "KSESSION release confirmed")
     elif case in FULL_WORKSPACE:
         expected = ["KSESSION key open", "KSESSION address refused",
                     "KSESSION key open", "KSESSION unqualified"] + inspect + [
@@ -262,7 +268,7 @@ def sessions(case, lines):
         expected.insert(expected.index("KSESSION admitted 2"), "KSESSION key retry")
         expected.insert(expected.index("KSESSION disconnect 2"), "KSESSION key retire")
         expected.insert(expected.index("KSESSION stopped"), "KSESSION release confirmed")
-    if case in WORKSPACE and case not in NO_PREVIEW:
+    if workspace and case not in NO_PREVIEW:
         # A blank capture alone cannot rule out a transient renderer.
         start = expected.index("KNAV start")
         expected[start:start + 1] = ["init", "KNAV start", "main"]
