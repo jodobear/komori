@@ -92,6 +92,10 @@ def check(case, phase, nonce, record, lines, start):
               if re.fullmatch(rf"KFRAME window {main} [1-9][0-9]* 0", line)]
     if len(frames) != count or len(set(frames)) != count:
         raise ValueError("wrong storage frame count")
+    # demo.check_paint has already checked image order and retry durations.
+    # Each Saved duration includes all earlier retries for that image.
+    saved = {i: int(line.rsplit(" end_us=", 1)[1]) for i, line in enumerate(lines)
+             if line.startswith("KPAINT ") and " Saved " in line}
     previous_release = -1
     previous_edge = start
     results, unproven = [], []
@@ -124,16 +128,24 @@ def check(case, phase, nonce, record, lines, start):
         paint, = [(i, line) for i, line in enumerate(lines)
                   if line.startswith(f"KPAINT /tmp/demo-{generation}.png Saved ")]
         access, = [i for i, line in enumerate(lines) if line.startswith(f"KFILES {generation} ")]
-        if not first[0] < paint[0] < access < edge[0]:
+        trigger = lines.index("KDIAG title probe" if case == "author-first"
+                              else f"KREPLACE prompt live {generation}")
+        if not (pending < trigger < paint[0] < access < edge[0] and first[0] < paint[0]):
             raise ValueError("storage edge outside capture order")
-        elapsed = int(paint[1].rsplit(" end_us=", 1)[1])
+        prior = sum(duration for i, duration in saved.items() if previous_release < i < opened)
+        elapsed = saved[paint[0]]
         previous_release = release
 
         begin, end, advance = map(int, (begin_match[6], result_match[6], edge_match[1]))
         dispatched = sent[generation - 1] // 1000
-        if not (previous_edge < begin <= end < advance <= dispatched):
+        if not (previous_edge + prior < begin <= end < advance <= dispatched):
             raise ValueError("storage observation outside supervisor interval")
-        earliest_capture = max(begin, previous_edge + elapsed)
+        # A native row written before the trigger predates the entire capture.
+        # Later rows can overlap it, including an asynchronous store result.
+        earliest_capture = previous_edge + prior + elapsed
+        for index, stamp in ((first[0], begin), (result[0], end)):
+            if index < paint[0]:
+                earliest_capture = max(earliest_capture, stamp + (elapsed if index < trigger else 0))
         if advance < earliest_capture:
             raise ValueError("storage edge before capture could finish")
         if generation == count:
