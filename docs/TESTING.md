@@ -131,18 +131,15 @@ Failed stages retain their logs. Controls-only runs create no full-CI receipt.
 U1, mutation and SDK replay raw observations still need explicit export from
 scratch before cleanup when required for review.
 
-## Fleet controls
+## Synthetic controls
 
-Run `dev/ci --controls` locally with Bash, Git and Python 3. The same selection
-runs on Fleet. It checks the CI harness, frame, chooser and storage trace parsers, grant and headless
-observers. It runs the last two under normal and optimized Python. A pass
-creates no full CI receipt. Rust, GTK, actual browser trials and mutations
-remain separate.
+[Hosted CI](#hosted-ci) runs `dev/ci --controls` on every PR. Run the same
+command locally with Bash, Git and Python 3. It checks the CI harness,
+frame, chooser and storage trace parsers, and the grant and headless
+observers. Both observers run under normal and optimized Python.
 
-[Hosted CI](#hosted-ci) runs this selection on every PR. The manual
-[Fleet controls](../.github/workflows/fleet-controls.yml) workflow accepts only
-a private repository, so it skips while this one is public. Merging does not
-need it.
+This command creates no full CI receipt. Rust, GTK, browser trials and
+mutations run separately.
 
 ## Independent acceptance
 
