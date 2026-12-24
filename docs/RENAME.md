@@ -13,10 +13,9 @@ The packages, inspector command and repository now use `komori`.
 | 2. Desktop identity | Implemented |
 | 3. Build and environment variables | Implemented |
 | 4. Scripts and temporary paths | Implemented |
-| 5. Fleet | Verify existing controls. No runner rename required |
-| 6. GitHub repository | Renamed to `jodobear/komori` |
-| 7. Kakko split | Deferred until a consumer needs it |
-| 8. Publication | Disabled |
+| 5. GitHub repository | Renamed to `jodobear/komori` |
+| 6. Kakko split | Deferred until a consumer needs it |
+| 7. Publication | Disabled |
 
 ## Migration
 
@@ -60,30 +59,21 @@ observer control](../dev/browser/README.md) after changes to this prefix.
 
 ## Repository and release decisions
 
-### 5. Fleet verification
-
-[Fleet controls](../.github/workflows/fleet-controls.yml) checks repository
-ID, owner and visibility. It reads the current repository name at run time.
-The workflow checks the exact runner registration before checkout.
-The owner verifies [runner enrollment and dispatch](TESTING.md#fleet-controls)
-before and after a repository rename. Changing registration would require
-separate coordination with the owner.
-
-### 6. GitHub repository
+### 5. GitHub repository
 
 The repository moved to `jodobear/komori`. Update existing Git remotes.
 Check old issue and revision links.
 [GitHub redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
 can break if the old name is reused.
 
-### 7. Kakko split
+### 6. Kakko split
 
 Follow the [consumer criteria](ARCHITECTURE.md#growing-the-kakko-sdk).
 A future `kakko` library and `kakko-cli` package could move
 `komori --inspect` to `kakko inspect`. Keep inspection available in Komori
 until a separately approved migration covers callers, refusals and cleanup.
 
-### 8. Publication
+### 7. Publication
 
 Keep [publication disabled](RELEASING.md). No placeholder uploads.
 Recheck registry names and [crates.io policy](https://crates.io/policies)
