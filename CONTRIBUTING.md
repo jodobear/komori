@@ -59,9 +59,21 @@ For authorized delivery only, verify the remote pair, feedback and required chec
 Record potential contributions with a reproducer and expected result in
 [upstream opportunities](docs/UPSTREAM.md). Replace each filed note with a link.
 
-Use one GitHub issue in the repository that owns the fix. Search first. Either team's agents can file actionable reports within their granted scope.
+Follow the shared [cross-project coordination rules](https://github.com/jodobear/applecider/blob/master/CONTRIBUTING.md#cross-project-coordination)
+for Applecider, Kili, Pipsqueak and Komori. An authorized task includes its
+necessary issue reports, technical comments, cross-links and scoped fixing PRs
+across these four repositories. Use each project's existing owner and continue
+within the approved scope without requesting the same permission again.
 
-- [Applecider issues](https://github.com/jodobear/rustic-applesauce/issues) cover failures reproducible through Applecider's public library or SDK and missing reusable Nostr operations. Supply the smallest public caller and a passing control. Avoid a local Applecider fork.
+Use one GitHub issue in the repository that owns the fix. Search first.
+
+- [Applecider issues](https://github.com/jodobear/applecider/issues) cover failures reproducible through Applecider's public library or SDK and missing reusable Nostr operations. Supply the smallest public caller and a passing control. Avoid a local Applecider fork.
 - [Komori issues](https://github.com/jodobear/komori/issues) cover the Kakko SDK and CLI, browser behavior, policy, integration and adoption. Keep sensitive reports private.
 
 Include exact revisions, command, expected and observed effects, cleanup and what is blocked. Link the fixing PR. Return verification results on that issue or PR, including paired replay for Applecider adoption. Close after verification. A second linked issue needs a separate action. Use direct coordination for a time-sensitive blocker. Skip status mirrors, routine cross-posts and unrelated SDK updates.
+
+When merge is authorized, require independent review and
+required CI to pass on the current head, then verify the merged tree. Publish only
+project facts and redacted evidence. Third-party repositories, tags, releases,
+public network trials and permission changes retain separate approval requirements.
+Resolve tool approval failures through the normal approval process.
