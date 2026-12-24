@@ -315,8 +315,8 @@ going offline. Use a separate absolute target for the desktop package. Run
 | Check Debian's installed portal UI | [Installed KDE chooser](#installed-kde-chooser) |
 
 The headless check prints its test log directory. The GTK runners below
-retain private input hashes and saved stdout/stderr. Read their `RESULT`
-and `BOUNDS` records in saved stdout. Inspect stderr on failure. After
+retain private input hashes and saved stdout/stderr. Read `RESULT`
+in saved stdout. Inspect stderr on failure. After
 exporting required evidence, remove only the directories from your runs.
 Never run saved inner scripts or use a live display.
 
@@ -388,8 +388,9 @@ position all return.
 ### Three-window trial
 
 Run `python3 -B dev/windows.py /absolute/path/to/komori` with the
-[private desktop prerequisites](#private-desktop-prerequisites) and `strace`. Start with a blank inspector.
-Press Ctrl+N twice. Ctrl+W should close window 3, then 2, then 1.
+[private desktop prerequisites](#private-desktop-prerequisites) and `strace`.
+The trial starts with a blank inspector and sends Ctrl+N twice, then
+Ctrl+W three times to close windows 3, 2 and 1.
 The trial checks each key against the active window, the surviving
 windows' identities, and the order of Wayland surface creation and
 destruction. Each closed window must lose every command even if GTK still
@@ -420,7 +421,8 @@ when reviewing that behavior.
 | Mode | What to check |
 |---|---|
 | `--empty-cancel` | Cancel with omitted response fields. The default case returns an empty URI list. Keep both controls. |
-| `--pair`, `--no-portal`, `--lost-portal` | Read an initial pair. Check recovery with an absent portal or a portal that loses its name during selection. |
+| `--pair` | Read an initial pair. |
+| `--no-portal`, `--lost-portal` | Check **File chooser unavailable** with an absent portal or loss during selection. |
 | `--pending-quit`, `--pending-close`, `--pending-interrupt`, `--pending-f12` | Hold the HTML reply. Require one matching portal Close, neither input opened, owner exit within five seconds and no children. |
 | `--restart-quit`, `--restart-close`, `--restart-interrupt` | Restart on the same private home and bus. Require empty history and disabled Reload. The retired HTML reply keeps the new chooser pending. |
 | `--keyboard`, `--keyboard-2x` | Repeat the picker sequence with Wayland input at 1× and 2×. Add `--cpu-load` to either run for contended cancellation. |
