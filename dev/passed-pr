@@ -16,6 +16,10 @@ CHECKS = (
 )
 GUIDES = ("AGENTS.md", "CONTRIBUTING.md")
 LINKS = {f"https://github.com/jodobear/{repo}" for repo in ("applecider", "kili", "pipsqueak", "komori")}
+LINKS.update({
+    "https://github.com/jodobear/applecider/blob/master/CONTRIBUTING.md#cross-project-coordination",
+    "https://github.com/jodobear/applecider/issues",
+})
 
 if __name__ == "__main__":
     main(WORKFLOW, CHECKS, GUIDES, LINKS)
