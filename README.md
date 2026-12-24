@@ -62,3 +62,9 @@ dev/check
 | How do I change it? | [Contributing](CONTRIBUTING.md), [Rust style](STYLE.md) and [release limits](docs/RELEASING.md) |
 
 The unpublished Cargo package is `komori`. Komori owns its product and delivery. Applecider is a [pinned dependency](Cargo.toml).
+
+## License
+
+Komori uses the [MIT License](LICENSE). The [signed test fixtures](dev/admission/README.md)
+have separate terms, including local-use limits for the probe, its one-byte variant
+and their manifests.
