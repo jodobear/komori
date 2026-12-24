@@ -56,8 +56,8 @@ stores, indefinite suspension and product-owned cleanup open.
 ### Kakko consumer trials
 
 In the [help-only trial](HANDOFF.md#working-toward-kakko), a fresh agent
-classified all four shuffled signed pairs, kept declarations unknown
-after refusal and gave safe retries. The agent used the CLI without reading
+classified all four shuffled signed pairs, marked unreported declarations
+unknown and gave safe retries. The agent used the CLI without reading
 source or input contents or executing HTML. Keep unknown requests distinct
 from empty requests and report availability separately from verification.
 Domain semantics, publisher trust and author behavior remain outside this result.
