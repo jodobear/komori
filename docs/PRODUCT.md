@@ -1,5 +1,9 @@
 # Kakko and Komori
 
+Komori currently verifies signed builds and replays local recordings on
+Linux. It executes no HTML. Prepared builds run only in the separate
+[WebKitGTK lab](../dev/browser/README.md). See [current evidence](VERIFICATION.md).
+
 ## Product direction
 
 Our goal is to make Kakko the first choice for building napplet tools and
@@ -8,7 +12,7 @@ users we design the SDK and CLI for, including agents working in other repos.
 An agent should be able to discover a supported operation, use it correctly
 and recover from failure using the shipped examples, help and diagnostics.
 
-| Name | Intended use |
+| Planned component | Intended use |
 |---|---|
 | Kakko SDK | The Rust core. Verifies builds and owns grants, sessions, expiry and cleanup order. Has no browser engine and no UI. Komori and other hosts build on it. |
 | `kakko` CLI | A developer tool built on the SDK. Inspects and validates builds offline. Add testing workflows when real projects need them. It does not run napplets. |
@@ -61,6 +65,10 @@ relays directly. If authors need automated tests in a real engine, add them
 as a Kakko workflow, not a separate product.
 
 ## 3. First useful workflow
+
+The inspector covers local verification in step 1 and read-only reload
+and close. The remaining execution workflow describes the milestone.
+See the [handoff](HANDOFF.md#product-roadmap) for its gates.
 
 1. Open a local signed manifest and its self-contained HTML artifact. Show
    author, build hash and required versus optional domains in native controls.

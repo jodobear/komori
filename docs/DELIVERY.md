@@ -4,7 +4,7 @@
 
 ## Retired desktop coverage
 
-The [last fixture revision](https://github.com/jodobear/koodu/tree/147203e007ae167d00b6d02138285254be32a603) preserves the Qt panels, fixed A/B pipe owner and their tests. The inspector replaces file inspection only. Keep headless isolation and native lifecycle obligations below. The private pipe protocol stays retired. Track the desktop work in [issue #9](https://github.com/jodobear/komori/issues/9). Ghostty testing belongs to Timeline.
+The [last fixture revision](https://github.com/jodobear/koodu/tree/147203e007ae167d00b6d02138285254be32a603) preserves the Qt panels, fixed A/B pipe owner and their tests. The inspector replaces file inspection only. Keep headless isolation and native lifecycle obligations below. The private pipe protocol stays retired. Track the desktop work in [issue #9](https://github.com/jodobear/komori/issues/9).
 
 Retain the [scripted grant regressions](host-replay.md#native-endpoint-lifecycle). Before claiming desktop support, exercise these cases again at the real application interface.
 

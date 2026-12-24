@@ -1,44 +1,88 @@
-# Komori orchestrator handoff
+# Komori handoff
 
-**Keep WebKitGTK. Continue isolated development at [measured Kehto parity](CONTAINMENT.md#development-decision).** See the [C9 decision](CONTAINMENT.md#c9-decision), [C8 evidence](CONTAINMENT.md#c8-decision) and [author trial](../dev/browser/README.md#offline-author-trial). The [inspector](../desktop/) verifies builds without running them. The isolated parser trial now opens Rust sessions. [Current evidence](VERIFICATION.md) covers one third-party initialization and installed inspector measurements. U3 containment, parts of U4, broader U5 compatibility and U7 product qualification remain open. U6 uses isolated loopback only. Keep public relays and publication out of scope.
+Keep WebKitGTK at [measured Kehto parity](CONTAINMENT.md#development-decision)
+under the [C9 isolation decision](CONTAINMENT.md#c9-decision). The milestone
+is the [offline author workflow](PRODUCT.md#3-first-useful-workflow) on
+Debian/KDE Wayland. Use [verification results](VERIFICATION.md) to choose
+the first unmet outcome. This roadmap grants no implementation or release authority.
 
-## Assignment
-
-Deliver the [offline author workflow](PRODUCT.md#3-first-useful-workflow) on Debian/KDE Wayland. Open one existing signed build unchanged. Explain what ran and why a request was refused. Retire it safely on reload and close. A useful first build requires no network or optional domains. Authoring tools, a daemon, signing, publishing and a second engine stay outside this milestone.
-
-Own the Komori repository, roadmap, release decisions and dependency pin. Use [one issue where the fix belongs](../CONTRIBUTING.md#applecider-feedback) for concrete cross-project work. No shared task selector. A blocked network operation leaves the entire offline workflow available.
-
-For desktop UX, follow the [design principles](DESIGN.md) and use the
-[Aurora Black study](VISUAL_DESIGN.md) as a visual reference. The study
-does not change the execution milestones below.
+Keep arbitrary execution disabled until independent prevention and cleanup
+review. Keep public relays, a daemon, signing, publication, a shared task
+selector and a second engine outside the milestone. A blocked network
+operation leaves offline work available. Use [one issue at the owner](../CONTRIBUTING.md#applecider-feedback)
+for a concrete cross-project fix.
 
 ## Product roadmap
 
-Use U0–U7 for delivery. C numbers record containment investigations within
-U3. [C9](CONTAINMENT.md#c9-decision) settled how to proceed in isolation.
-It left production containment open. Use [current evidence](VERIFICATION.md)
-to find the first unmet outcome. Rerun affected U0–U2 checks when inputs change.
+Recheck affected [U0–U2 controls](#u0-independently-review-architecture-and-verification)
+when their inputs change. C numbers record containment investigations within U3.
+Use the [delivery matrix](DELIVERY.md#product-cases) for product acceptance.
 
-| Work | When to proceed | Evidence needed |
-|---|---|---|
-| [U3 execution](#u3-real-webkitgtk-execution) | Start with measured Kehto parity in isolation. | Compare parser timing with delayed C8 release. Bind a verified document to Rust, retire it on replacement or loss and observe fresh delivery with no stale effects. |
-| U3 containment and recovery | Alongside integration, using the [coverage inventory](CONTAINMENT.md#c1-coverage-inventory). | Distinguish prevention, detection and outer isolation. Verify storage across restart, external effects, process-tree limits and cleanup under loss and suspension. Leave unobserved cases open. |
-| [U4 desktop](#u4-native-author-workflow) | Exercise read-only controls now and execution in isolation. | An author can identify the build, understand a refusal, reload and close. Verify keyboard, focus, scaling and clean restart with pending work. |
-| [U5 compatibility](#u5-independent-compatibility) | Select an original signed pair now. Execute only under verified lab isolation. | Compare the unchanged pair in a named Paja mode. Separately test [optional shell](PROTOCOL.md#6-capability-policy) absence, readiness and duplicate readiness without granting authority. |
-| [U6 host read](#u6-controlled-applecider-sdk-read) | Independent of offline launch. Use approved loopback only. | Independently observe scoped results, denied contact, dropped inserts, sibling progress and final driver shutdown. Keep the web relay domain unavailable. |
-| [U7 qualification](#u7-qualification) | Measure individual paths early. Qualify the installed workflow only after integration. | Repeat the [product cases](DELIVERY.md#product-cases) on target. Include failed runs, visible startup, reload, idle cost, whole-process memory and shutdown. |
-| [Kakko SDK and CLI](#working-toward-kakko) | Run consumer trials as interfaces change. | A fresh agent can use public help or a compiling example, explain a refusal and recover without private source. Require cleanup evidence and recurring external use before [promotion](../CONTRIBUTING.md#developing-with-agents). |
+### U3. Real WebKitGTK execution
 
-Keep the inspector read-only pending independent prevention and cleanup
-review. The [development decision](CONTAINMENT.md#development-decision)
-allows isolated work while stronger guarantees remain open. Pause only the
-affected path. Continue independent work within the assignment. Product
-qualification and [release](RELEASING.md) remain separate decisions.
+Use one GTK4 adapter. Keep native decisions separate from frame messages.
+Require the [launch contract](PROTOCOL.md#first-launch-profile) before
+admitting untrusted content. Observe containment independently of the page
+and outer lab. Record the effective engine version and settings. Block launch
+when enforcement is unproven.
+
+| Work | Input | Success | Refusal and cleanup | Status and limits |
+|---|---|---|---|---|
+| Parser timing and binding | Original signed local pair with no required domains. Compare normal module timing with the delayed [C8 control](CONTAINMENT.md#c8-decision). | Verify exact bytes, bind one document and port to a fresh Rust generation, observe module timing. | Reproduce reference admission failures before execution. On replacement, close the port and observe release. | Fixed prepared builds in the [lab](../dev/browser/README.md#offline-author-trial). Optional shell has a separate U5 gate. |
+| Loss and retirement | Healthy, slow, closed, silent and revoked peers with a pending result and an independent sibling. Kill the renderer and suspend scheduling separately. | Drive deadlines from Rust and measure cancellation latency under pending work. Fresh authorization delivers and the eligible sibling progresses. | Retire on direct loss. Use deadlines for silence. Observe explicit close, zero stale callbacks and child removal. | Fixed interruption and replacement trials exist. [Full port retirement](PROTOCOL.md#port-retirement) and product-owned cleanup remain open. The lab's 650 ms threshold sets no product deadline. No implicit heartbeat, authority renewal or privileged idle session. |
+| Prevention and limits | Guarded inputs, unlocked child controls, storage across restart, external I/O and process-tree resource controls. | Distinguish prevention, detection and outer isolation. Observe effects at the engine and OS boundaries. | Preserve unobserved cases and counterexamples. Require cleanup under loss, suspension and resource exhaustion. | [Coverage inventory](CONTAINMENT.md#c1-coverage-inventory) covers named cases. General prevention, external effects, storage isolation, process-tree limits and cleanup remain open. |
+
+Continue prevention research alongside isolated integration. Keep the
+[Kehto comparison](KEHTO.md) and [upstream opportunities](UPSTREAM.md)
+tied to reproducible controls.
+
+### U4. Native author workflow
+
+Use trusted GTK controls with Relm4. Follow the [design principles](DESIGN.md)
+and [Aurora Black study](VISUAL_DESIGN.md) within the execution gates.
+
+| Work | Input | Success | Refusal and cleanup | Status and limits |
+|---|---|---|---|---|
+| Offline inspection | Signed manifest and HTML, or a bare address with its local recording. Include required and optional domain declarations. | Inspect identity and domain availability. Compare exact selections across reload or replay with keyboard, focus and scaling checks. | Check changed bytes, unavailable required domains, chooser cancellation, duplicate rollback and shutdown with pending work. Restart with empty transient state. | [Read-only inspector](../desktop/) and virtual KWin observations exist. Physical input, readable layout, document portal mounts and kernel-blocked reads remain open. |
+| Prepared preview and retry | Same pinned pair before and after byte replacement, renderer loss and deadline. | Show identity and bounded redacted decisions. Retry or reload into a fresh binding after cleanup. | A failed reload leaves no previous session. Observe close, quit and clean restart with pending work. | [Isolated author window](../dev/browser/README.md#integrated-author-window). Installed inspector execution stays disabled pending U3. |
+| Trusted authority and shutdown | Verified build and scoped pending request with a live sibling. Exercise the [retired desktop obligations](DELIVERY.md#retired-desktop-coverage) under load. | Show identity, required and available domains, active grant and decision in native controls. | Deny or cancel, retire before shutdown and observe zero stale delivery. Test OS sleep, explicit suspension and compositor behavior separately. | Host test prompt review exists in the lab. Production grant controls and production shutdown qualification remain open. |
+
+## U5. Independent compatibility
+
+Run an unchanged signed third-party pair under verified lab isolation and
+compare equivalent behavior in a named Paja mode. An inlined or locally
+signed fixture cannot close this case. Preserve the [canvas initialization
+comparison](VERIFICATION.md#compatibility-comparison) when the adapter changes.
+Broader behavior remains open. Separately test [optional shell](PROTOCOL.md#6-capability-policy)
+absence, one-shot readiness and duplicate readiness. Readiness grants no
+authority. Stop and describe the missing contract if no compatible build qualifies.
+
+## U6. Controlled Applecider SDK read
+
+Proceed independently of offline launch, on approved loopback only. Use
+a test relay and a denied destination. Observe subscription, verified kind-0
+result, scoped cache and source, rejection before contact, timeout, loss,
+cancellation, last-driver shutdown and sibling progress. Distinguish an
+empty result from a dropped insert followed by EOSE. Keep SDK observations
+separate after the host stops on loss. Applecider owns verification and store
+semantics. Preserve the [drop, sibling and driver checks](../dev/relay/)
+across SDK changes. The trials grant no web relay access.
+
+If blocked, submit the minimal public caller with one working control.
+Use [paired replay](TESTING.md#sdk-replay) before adoption. Keep the old pin
+until an independently reviewed commit is reachable and the normal locked
+build passes.
+
+## U7. Qualification
+
+Measure individual paths early. Qualify the installed workflow after
+integration on the named target. Compare optimized launch, visible startup,
+reload, idle cost, whole-process memory and shutdown under matched conditions.
+Include failed and incomplete runs. [Inspector measurements](VERIFICATION.md#installed-inspector)
+cover read-only use. Follow [release limits](RELEASING.md) separately.
+Tags and publication require explicit approval.
 
 ## Working toward Kakko
-
-Keep Linux first. Follow the [C9 decision](CONTAINMENT.md#c9-decision)
-and keep arbitrary builds disabled until prevention and cleanup are proven.
 
 Offline inspection is the first candidate for the [Kakko CLI](PRODUCT.md#product-direction).
 For a [discoverability trial](../CONTRIBUTING.md#developing-with-agents),
@@ -62,22 +106,16 @@ Compare the answer with the [CLI output](../desktop/src/inspect.rs) and
 A byte mismatch hides domain declarations. A verified build can request
 an unavailable optional domain. Exit status alone cannot establish either.
 
-Fresh help-only trial classified all four shuffled pairs, preserved unknown
-declarations after refusal and gave safe retries. No source or input contents
-read; no HTML executed. Keep unknown distinct from empty requests. Report
-availability separately from verification. Domain semantics, publisher trust
-and executable author behavior remain outside this inspection result.
-
-External Rust caller exercised public admission and Sessions outside checkout.
-Expiry rejected held work; sibling progressed; fresh grant delivered; close
-cancelled before disconnect; stop cleared sessions. Its standard `?` caller
-exposed missing `Refusal: Error`. Admission now owns redacted Display messages
-and implements Error. Same caller compiles; inspector reuses those messages.
-No package extraction or new SDK pin follows.
-
 Keep [shared logic](ARCHITECTURE.md#growing-the-kakko-sdk) in this repo.
-Package extraction, public SDK stability and release each need
-their own evidence. These are future decisions, outside the current assignment.
+Require recurring external use, a compiling SDK example or CLI help, and
+evidence of refusal, recovery and cleanup before promotion. Package extraction,
+public SDK stability and release need separate decisions.
+
+### Later platforms
+
+Keep Linux first. Use a second port when a consumer needs it. Compare the
+same signed inputs and lifecycle cases with independent observers for each
+engine and OS. See [SDK extraction criteria](ARCHITECTURE.md#growing-the-kakko-sdk).
 
 ## U0. Independently review architecture and verification
 
@@ -134,38 +172,6 @@ The U1 review exposed stale prompts in the scripted reference. Preserve those tr
 Keep policy independent of display and renderer scheduling. Use Applecider's verified event conversion and a maintained hash implementation. Separately validate manifest semantics, exact artifact bytes and domain availability. A signature cannot grant permission.
 
 Bind an opaque host generation to the verified build, document and port. Recheck authority on admission, effect, cache commit and delivery. Invalidate before cancelling. Test held callbacks and unanswered approval prompts across rejection, expiry and replacement. Repeat launch and retirement beyond two registrations while a sibling stays open. Observe bounded work and resources returning to baseline. Preserve all applicable U1 cases before retiring any scripted code.
-
-## U3. Real WebKitGTK execution
-
-Start with the [C8 findings](CONTAINMENT.md#c8-decision). Connect the Rust
-owner in isolation. Compare normal module timing with the delayed C8 control.
-Keep unconditional prevention research separate from this work. Keep the [Kehto comparison](KEHTO.md)
-and [upstream opportunities](UPSTREAM.md) tied to reproducible controls.
-Reproduce the reference admission cases. Keep no-domain transport separate
-from optional shell, and collect independent evidence for both before claiming
-support. Keep production execution disabled pending independent prevention and cleanup review.
-
-Use one GTK4 adapter. Keep native decisions separate from frame messages. Require the [launch contract](PROTOCOL.md#first-launch-profile) before admitting untrusted content. Observe containment independently of the page and the outer lab. Record effective engine version and settings. Block launch when enforcement cannot be demonstrated.
-
-Exercise [port retirement](PROTOCOL.md#port-retirement) with healthy, slow, closed, silent and revoked peers, a pending result and an independent sibling. Also terminate the renderer and suspend scheduling. Observe the host's explicit close, fresh authorization, zero stale callbacks and removal of children. Do not use the lab's 650 ms threshold as product policy. No implicit heartbeat, authority renewal or privileged idle session.
-
-## U4. Native author workflow
-
-Use trusted GTK controls with Relm4 as the starting point. Show build identity, required and available domains, active grant and bounded redacted decisions. Verify keyboard, focus, scaling, refusal, cancellation and application shutdown on Debian/KDE Wayland. Exercise the [retired desktop obligations](DELIVERY.md#retired-desktop-coverage) under load. A failed reload leaves no previous session. Repeat open, reload, close and clean restart. Separate OS sleep, explicit suspension and compositor-specific results.
-
-## U5. Independent compatibility
-
-Run an existing compatible signed third-party artifact without rebuilding or resigning it. Compare equivalent behavior in a named Paja mode. An inlined, locally signed fixture is useful but cannot close this case. Qualify optional shell discovery and one-shot readiness separately. No authority follows from readiness. Stop and describe the missing contract if no compatible build qualifies.
-
-## U6. Controlled Applecider SDK read
-
-Use an explicitly approved test relay and a denied destination. Observe actual subscription, verified kind-0 result, scoped cache and source, rejection before contact, timeout, loss, cancellation, last-driver shutdown and sibling progress. Distinguish an empty result from a dropped insert followed by EOSE. Keep SDK observations separate when the host has already stopped on loss. No advertised relay domain follows from a read.
-
-If blocked, submit the minimal public caller with one working control. Use [paired replay](TESTING.md#sdk-replay) before adoption. Keep the old pin until an independently reviewed commit is reachable and the normal locked build passes.
-
-## U7. Qualification
-
-Compare optimized launches, idle cost, memory, reload and cleanup under matched conditions. Include failed and incomplete runs. Test the installed application on the target. Revisit [release limits](RELEASING.md) separately. No approval for tags or publication is implied.
 
 ## Working rhythm
 

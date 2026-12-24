@@ -53,6 +53,22 @@ and [external cgroup limits](../dev/browser/README.md#whole-process-limits)
 cover specific effects. They leave general external I/O, exhaustion, other
 stores, indefinite suspension and product-owned cleanup open.
 
+### Kakko consumer trials
+
+In the [help-only trial](HANDOFF.md#working-toward-kakko), a fresh agent
+classified all four shuffled signed pairs, marked unreported declarations
+unknown and gave safe retries. The agent used the CLI without reading
+source or input contents or executing HTML. Keep unknown requests distinct
+from empty requests and report availability separately from verification.
+Domain semantics, publisher trust and author behavior remain outside this result.
+
+An external Rust caller used public admission and Sessions outside the
+checkout. Expiry rejected held work. A sibling progressed and a fresh
+grant delivered. Close cancelled before disconnect, and stop cleared the
+sessions. The caller's use of `?` exposed a missing `Refusal: Error`
+implementation. Admission now implements `Error` and owns the redacted
+`Display` messages the inspector uses. The same caller compiles.
+
 ### Compatibility comparison
 
 The MIT-licensed napplet/web tree at `f9e9af50227a140ae3982ec78283805796fd089a`
@@ -317,16 +333,4 @@ the original unguarded browser counterexample.
   preserve a case where sampling alone missed a child. A qualifying observer
   for every allocation, navigation and process transition remains open.
 
-## Remaining application sequence
-
-1. Keep verified builds and single-use prompts in Rust. Drive the host clock independently of the renderer and measure cancellation latency with actual pending work.
-2. Follow the [development decision](CONTAINMENT.md#development-decision). Require evidence of
-   prevention and cleanup before connecting the adapter to the inspector.
-   Direct signals retire immediately. Deadlines establish unresponsiveness.
-   Keep idle privileges disabled. Acknowledgements cannot renew authority.
-3. Extend the [virtual KWin checks](../desktop/README.md) to physical input
-   and readable layout. Preserve the [Paja
-   comparison](#compatibility-comparison) when the adapter changes.
-4. Keep controlled relay work separate. Applecider owns verification and store
-   semantics. Preserve the [drop, sibling and driver checks](../dev/relay/)
-   across SDK changes. Follow [paired replay](TESTING.md#sdk-replay).
+See the [roadmap](HANDOFF.md#product-roadmap) for remaining work.
