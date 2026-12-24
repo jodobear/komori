@@ -65,7 +65,7 @@ necessary issue reports, technical comments, cross-links and scoped fixing PRs
 across these four repositories. Use each project's existing owner and continue
 within the approved scope without requesting the same permission again.
 
-Use one GitHub issue in the repository that owns the fix. Search first.
+When an issue is needed, use one in the repository that owns the fix. Search first.
 
 - [Applecider issues](https://github.com/jodobear/applecider/issues) cover failures reproducible through Applecider's public library or SDK and missing reusable Nostr operations. Supply the smallest public caller and a passing control. Avoid a local Applecider fork.
 - [Komori issues](https://github.com/jodobear/komori/issues) cover the Kakko SDK and CLI, browser behavior, policy, integration and adoption. Keep sensitive reports private.
