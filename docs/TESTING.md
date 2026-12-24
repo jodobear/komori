@@ -24,7 +24,8 @@ The release fixture asks Cargo to clone a temporary local Git repository. Clear 
 env -u CARGO_NET_OFFLINE python3 -B dev/test-release.py
 ```
 
-Run [the isolated relay checks](../dev/relay/) with `dev/relay/check`. Add `--manifest` for a named lookup and exact pin, or `--gtk` for the KWin grant trial. Each mode requires a disposable network namespace.
+Choose an [isolated relay check](../dev/relay/README.md#run) for profile
+reads, manifest lookup or the private KWin grant trial.
 
 Run [the local U1 gate](VERIFICATION.md#local-gate) with `dev/check-u1`. Check [unmet acceptance](VERIFICATION.md#unmet-acceptance) separately.
 
@@ -168,7 +169,7 @@ Choose the observable result and forbidden effects before implementation. Freeze
 | Scope and cancellation | [Scripted replay](host-replay.md#replay) and [correlation](host-replay.md#independent-correlation) | Verify actual requests, provenance, callbacks and worker shutdown. No sockets |
 | Deadlines and permissions | [Native lifecycle](host-replay.md#native-endpoint-lifecycle) | Simulated clock and signed input. No browser scheduling |
 | Retention | [Rank cases](scoped-rank-retention.md) | Distinguish SDK history from a grant stopped on loss |
-| Desktop and browser | [Desktop isolation and shutdown](DELIVERY.md#desktop-isolation-and-shutdown) and [product cases](DELIVERY.md#product-cases) | [Inspector checks](../desktop/README.md) and [isolated WebKit lab](../dev/browser/README.md) cover different executables |
+| Desktop and browser | [Desktop isolation and shutdown](DELIVERY.md#desktop-isolation-and-shutdown) and [product cases](DELIVERY.md#product-cases) | [Inspector checks](../desktop/README.md#verification) and [isolated WebKit lab](../dev/browser/README.md) cover different executables |
 
 Use the [local gate](#before-pushing) for the full selection. Start process replay and fault checks on a clean committed checkout. Give each source tree and fault its own Cargo target. For instance, run `python3 -B dev/mutate-host.py approval-expiry-boundary`. The [mutation runner](../dev/mutate-host.py) selects full test names with `--exact`. Every selected case must fail in its own test with the expected diagnostic. The runner repeats that selection on the clean checkout and requires all cases to pass. Inspect the failing assertions. A diagnostic alone cannot identify the cause. Missing cases, build errors and unexpected failures earn no credit. Run without names for all defined faults. Budget a separate build per fault. Local CI selects a subset. Keep raw evidence private and retain failed attempts.
 

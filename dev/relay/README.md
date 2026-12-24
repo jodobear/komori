@@ -1,40 +1,40 @@
 # Isolated profile read
 
-Use a fresh network namespace containing only loopback. No relay URL comes
-from the caller. The controlled WebSocket listener must see the exact author
-and kind-0 filter and a corresponding CLOSE. The denied listener must see no
-connection until a separate observer control proves it can accept one.
-
-- Send the frozen HIGH_42 event followed by EOSE. Expect one accepted
-  result and only the connected source. An empty EOSE leaves no result.
-- With the same input and no room, require a reported drop, unchanged
-  revision and no matching local profile. EOSE alone cannot prove success.
-- Keep a silent request live while its sibling completes. Require separate
-  timeout and explicit cancellation trials. Confirm both requests close,
-  await the pool driver and observe socket disposal from the peer.
-
-This checks the pinned public SDK and a trusted test caller. It grants no
-browser capability. The production host must stop delivery on loss.
+Each mode uses fixed IPv4 loopback listeners in a fresh network namespace.
+Run only the outer command. It checks the locked SDK against the host
+pin, verifies fixture digests and builds offline. Missing namespace
+support blocks the trial. Caller addresses and relay hints cannot select
+destinations. The installed inspector reads local files.
 
 ## Run
 
-On Linux with util-linux, iproute2, GNU coreutils, Python 3.11+, Git, Rust
-1.100.1 and the locked crates cached, run `dev/relay/check` at repository
-root. Requires unprivileged user and network namespaces. The command uses
-a temporary Cargo target unless given a separate absolute CARGO_TARGET_DIR.
-It verifies the fixture digest and resolved SDK, builds offline and refuses
-the trial if namespace creation fails. It prints the evidence directory.
-The client and relay run in one process. The network observer checks the
-wire filter, CLOSE and TCP EOF for all seven subscriptions. A changed-body
-event must fail verification. The denied listener is a separate TCP socket.
+From the repository root, use Linux with unprivileged user and network
+namespaces, util-linux, iproute2, GNU coreutils, Git, Python 3.11+, Rust
+1.100.1 and the relay lock's dependencies cached. For `--gtk`, cache
+the GTK dependency graph as well. Install GTK 4.12+ development files,
+bubblewrap, virtual KWin, D-Bus, AT-SPI and system Python with dbus and PyGObject.
 
-The full and allowed stores each begin with Bob in the only slot. Watching
-Bob pins that slot and forces a drop. Without the watch Alice displaces him.
-Both relays send the same signed bytes and EOSE. The probe checks the
-report, exact event, revision and observed source independently.
+| Command | Use it to check |
+|---|---|
+| `dev/relay/check` | SDK profile reads, store loss and headless Komori session cancellation. Client and peers share one process. |
+| `dev/relay/check --manifest` | Named and exact-pin lookup, per-source limits and incomplete coverage. |
+| `dev/relay/check --gtk` | Finite approval, expiry and owner teardown on private KWin with separate peer and client processes. |
 
-Keep this trial local. It cannot establish behavior under OS sleep, real
-relay latency, application grant revocation or browser isolation.
+The command prints `Logs` followed by the private run directory. The
+default target is inside that directory. Give concurrent runs separate
+absolute targets. Inspect `log` for the headless modes and each case's
+`output`, `log` and `status` for GTK. Keep failed
+inputs and logs for diagnosis. After exporting required evidence, remove
+only your run directory and any separate target you created for it.
+
+In the default mode, the peer checks the kind-0 author filter and CLOSE
+for all seven subscriptions. HIGH_42 followed by EOSE yields one verified
+profile from the approved source. Empty EOSE and a changed-body event
+yield none. The full-store and allow cases start with Bob in the only
+slot. A watch pins Bob in the full store, forcing a reported drop with
+unchanged revision. Without the watch, Alice replaces him. The denied
+listener sees no connection before its positive accept control. Require
+TCP EOF on all seven subscriptions' sockets and a joined pool driver.
 
 ## Named manifest lookup
 
@@ -60,23 +60,22 @@ controlled trial only. The desktop does not contact a relay.
 
 ## Komori effects
 
-Also require a verified Komori build, native prompt and finite approval per
-document. Check every requested destination against the active read scope
-before SDK work. After the signed reply require the exact event ID and
-source through Sessions::commit, deliver and profile. A reported drop must
-retire the grant without exposing a result. Keep one silent read open
-while a sibling delivers. Require the silent operation to remain live at
-its original source after delivery. Deny it before the five-second host
-timeout and check the hook on both sides of denial. An early timeout
-also fires the hook and cannot count as explicit cancellation. Require
-the registered hook to cancel the SDK read and observe CLOSE. Require no
-retired profile, no surviving document and no ambient approval.
+The default mode also exercises `Sessions` with a verified fixture and
+trusted test approvals. `passed sessions` includes destination refusal
+before SDK work, exact ID and source through commit, delivery and profile,
+and grant retirement after a dropped insert. Use `--gtk` for native
+prompts. Both use test-only callers.
+
+In the cancellation case, the silent read must still be live at its
+original source after its sibling delivers. The host denies it before
+the five-second read deadline. Timeout would fire the same hook, so hook
+invocation alone cannot establish denial. Require the matching CLOSE,
+revoked profile lookup, empty host and joined driver.
 
 ## GTK grant trial
 
-Run `dev/relay/check --gtk` with cached GTK dependencies, GTK 4.12+,
-Bubblewrap, virtual KWin, D-Bus, the AT-SPI registry and system Python with dbus and PyGObject.
-Each run gets a private display, bus, home and loopback namespace.
+Run `dev/relay/check --gtk` with the [prerequisites above](#run).
+Each case gets a private display, bus, home and loopback namespace.
 Separate processes check the exact REQ, matching CLOSE, TCP EOF and exit.
 The supervisor verifies window ownership and focus before sending input.
 
@@ -128,10 +127,10 @@ cannot report cancellation, send CLOSE or join its driver. The new owner
 must do its own cleanup. This does not test persistent stores, desktop
 session restoration or automatic relaunch.
 
-Immediate pool shutdown raced the queued NIP-01 CLOSE in the first trial.
-The SDK attempts CLOSE on drop without waiting for a flush. The supervisor
-therefore releases pool shutdown only after the peer observes CLOSE. This
-barrier belongs to the lab. Real relays need not acknowledge cancellation.
+The SDK attempts CLOSE on drop without waiting for a flush. Immediate
+pool shutdown can race that CLOSE. The GTK supervisor waits for the peer's
+CLOSE observation before releasing shutdown. Real relays need not
+acknowledge cancellation.
 
 This trusted test owner has no web input. It exercises a verification burst
 across expiry. It cannot date expiry inside one verification or establish
