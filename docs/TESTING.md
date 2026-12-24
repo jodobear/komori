@@ -93,14 +93,31 @@ browser or Lean credit.
 
 ## Hosted CI
 
-[CI](../.github/workflows/ci.yml) runs on every PR. It covers the release,
-synthetic, native and desktop checks and every named mutation. A new push cancels
-the older PR run. Hosted jobs check release, runtime and mutation logs for missing
-or repeated results. Each job checks out the PR head and verifies that the
-checkout stays clean. After a merge, master repeats the checks unless the same
-files passed all four jobs on that PR's latest run. Dependency and workflow changes always run in
-full, and so do release candidates. Run focused checks before pushing and
-leave the full gate to CI.
+[CI](../.github/workflows/ci.yml) runs on every PR. The full gate covers the
+release fixtures, synthetic, native and desktop checks and all 26 mutations.
+A new push cancels the older PR run. The full jobs check out the PR head and
+verify that the checkout stays clean. Hosted jobs check release, runtime and
+mutation logs for missing or repeated results.
+
+The base revision can select a guidance-only check for plain prose edits to
+root `AGENTS.md` or `CONTRIBUTING.md`. CI checks references and leaves factual
+claims to review. Mixed changes, executable examples and uncertain
+classification require the full gate. Dependency, workflow and CI tool changes
+run full checks on the PR and after merge. The [final result](../.github/workflows/ci.yml)
+checks every expected job in the current attempt. Master reuses a passing PR
+only when the latest attempt, exact job results, merge parents and tested tree
+match. Missing evidence requires fresh checks.
+
+The [shared CI tools](../dev/shared/REVISION) are pinned to an Applecider commit.
+Update them with `dev/export-shared` from the matching reviewed Applecider
+checkout. Use its `--check` option to compare against that commit. To verify
+and test a standalone Komori checkout with no network or sibling checkout, run:
+
+```sh
+python3 -IB dev/shared/pin.py
+python3 -B dev/test-passed-pr.py
+python3 -OB dev/test-passed-pr.py
+```
 
 ## Before pushing
 
@@ -133,7 +150,7 @@ scratch before cleanup when required for review.
 
 ## Synthetic controls
 
-[Hosted CI](#hosted-ci) runs `dev/ci --controls` on every PR. Run the same
+The [full CI gate](#hosted-ci) runs `dev/ci --controls`. Run the same
 command locally with Bash, Git and Python 3. It checks the CI harness,
 frame, chooser and storage trace parsers, and the grant and headless
 observers. Both observers run under normal and optimized Python.
