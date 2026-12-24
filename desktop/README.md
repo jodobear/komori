@@ -301,8 +301,9 @@ No renderer, child driver or network task is started.
 
 ## Verification
 
-From the repository root, cache both locked graphs before going offline.
-Use a separate absolute target for the desktop package. Run
+From the repository root, use the [local check prerequisites](../docs/TESTING.md#local-checks),
+plus pkg-config and GTK development files. Cache both locked graphs before
+going offline. Use a separate absolute target for the desktop package. Run
 [`dev/check-desktop`](../dev/check-desktop) for format, lint and headless tests.
 
 | Task | Check |
@@ -313,8 +314,9 @@ Use a separate absolute target for the desktop package. Run
 | Check chooser failure, cancellation, replay recovery or accessible bounds | [Offline picker trial](#offline-picker-trial) |
 | Check Debian's installed portal UI | [Installed KDE chooser](#installed-kde-chooser) |
 
-The automated trials print private evidence directories. Keep the input
-hashes and stdout/stderr for review. Inspect stderr on failure. After
+The headless check prints its test log directory. The GTK runners below
+retain private input hashes and saved stdout/stderr. Read their `RESULT`
+and `BOUNDS` records in saved stdout. Inspect stderr on failure. After
 exporting required evidence, remove only the directories from your runs.
 Never run saved inner scripts or use a live display.
 
@@ -400,7 +402,8 @@ Run `python3 -B dev/test_windows.py` to check the observer without a display.
 From the repository root, set `binary` to the absolute path of the built
 `komori` inspector. Use the [private desktop prerequisites](#private-desktop-prerequisites).
 The outer runner creates the private display, bus and namespaces.
-Install strace 6.13 for the address, report, folder and delayed-read cases.
+Install strace 6.13 for compact, guide, sessions, address, recording,
+folder, `--cancel-read` and KDE chooser cases.
 Use the GNOME desktop settings schemas for the compact and popup cases.
 
 Run the default case with the scripted portal and an empty inspector.

@@ -1,11 +1,13 @@
 # Isolated WebKit trial
 
-Run on Debian 13 amd64 with unprivileged namespaces, bubblewrap, dbus-daemon,
+Use a clean Git checkout. Run on Debian 13 amd64 with WebKitGTK 2.54.3,
+unprivileged namespaces, bubblewrap, dbus-daemon,
 kwin-wayland, python3-dbus, python3-gi, gir1.2-gtk-4.0 and gir1.2-webkit-6.0.
 For separately unpacked matching WebKit, JavaScriptCore and Soup typelibs,
 set GI_TYPELIB_PATH to their single directory. Web transport trials also
 need a C compiler, pkg-config and matching WebKitGTK 6 development files
-(`webkitgtk-web-process-extension-6.0`). Start at repository root with
+(`webkitgtk-web-process-extension-6.0`). Set an absolute CARGO_TARGET_DIR
+outside the checkout. Start at repository root with
 [locked dependencies](../../docs/TESTING.md#local-checks) cached.
 
 ```sh
