@@ -7,10 +7,11 @@ dependencies cached for offline builds. From this directory run
 
 ```sh
 cargo +1.100.1 build --locked --offline
-cargo +1.100.1 test --locked --offline
-cargo +1.100.1 clippy --all-targets --locked --offline -- -D warnings
 "$CARGO_TARGET_DIR/debug/komori" --inspect ../dev/admission/valid.json ../dev/admission/index.html
 ```
+
+The fixture passes offline verification. For tests and lint, see
+[Verification](#verification).
 
 ## Compare inspections in separate windows
 
@@ -162,8 +163,9 @@ recording. The lowest event ID breaks a timestamp tie. Use the printed
 `nevent` as the address to repeat the exact selection. A missing pin never
 selects a replacement. Both commands reread and verify the recording.
 
-Try the two signed fixtures from the repository root with the desktop
-binary on your path.
+From the repository root, put the built inspector on PATH and use a stable
+local directory with `/proc` mounted. This example writes only to a new
+temporary recording. Keep the shell variables for the script example below.
 
 ```sh
 recording=$(mktemp -d)
@@ -180,10 +182,15 @@ Copy the `nevent` printed beside **Pin**. Run
 For the window, run `komori` and paste the value of `address`. Choose
 **Recording…** and select the folder printed by `echo "$recording"`.
 Choose Resolve, then Pin.
-Move `valid.json` out of `events`. Replaying the pin should report no match. Replaying the named address should now show a
-different event ID and optional `shell` request with the same HTML hash.
-Changing the HTML should retain the selected identity and refuse the
-artifact. Restore the original bytes before retrying.
+The initial run selects `valid.json` by event ID at a timestamp tie.
+To reproduce a pin miss, move that file out of `events`. The exact pin
+must report no match and exit 1. Replay the named address to select
+`optional.json`, which requests `shell` with the same HTML hash. Move the
+file back before trying the script below.
+
+To reproduce an artifact refusal, copy `dev/admission/changed.html` over
+`"$recording/$hash"`. Replay keeps the selected identity and refuses the
+artifact. Copy `dev/admission/index.html` back, then retry the same pin.
 
 A recording contains a directory called `events` with up to 16 regular
 files, one original JSON event per file, each at most 64 KiB. File names
@@ -229,9 +236,10 @@ print(first["event_id"], again["event_id"])
 PYTHON
 ```
 
+Close any GTK inspection of this recording before removing the temporary folder.
+
+Parse stdout on exit 0 or 1. Usage errors exit 2 with help on stderr.
 Use `stage` and `reason` for decisions. The wording of `action` can change.
-Usage errors exit 2 with help on stderr. Check the exit status before
-parsing a report.
 
 | Stage | Meaning |
 |---|---|
@@ -293,19 +301,34 @@ No renderer, child driver or network task is started.
 
 ## Verification
 
-From the repository root, fetch both locked graphs before going offline.
-Use a fresh absolute target for the desktop package. Run `dev/check-desktop`
-for format, lint, admission, file types, portal reply decoding, cancellation
-and reload checks.
+From the repository root, use the [local check prerequisites](../docs/TESTING.md#local-checks),
+plus pkg-config and GTK development files. Cache both locked graphs before
+going offline. Use a separate absolute target for the desktop package. Run
+[`dev/check-desktop`](../dev/check-desktop) for format, lint and headless tests.
 
-After installing the binary in a private test directory, run
-`python3 -B dev/desktop.py /absolute/path/to/komori`. This requires the
-[private KWin prerequisites](../dev/browser/README.md) except WebKit and its
-typelibs. The test starts the inspector twice on a fresh virtual display.
-It observes input opens, ownership and focus, then compositor close and
-SIGINT, process exit and no remaining children. It records startup through
-focus, RSS and one second of idle CPU ticks. Those measurements omit actual
-paint, keyboard interaction and renderer cost. Never substitute a live session.
+| Task | Check |
+|---|---|
+| Review window navigation, screen reader labels or duplicate selection | [Sessions](#sessions), [bar modes](#session-bar-modes) and [duplicate choice](#duplicate-choice) |
+| Check input opens, compositor close and SIGINT | Run `python3 -B dev/desktop.py /absolute/path/to/komori` with the [private desktop prerequisites](#private-desktop-prerequisites). |
+| Check keyboard window ownership and last close | [Three-window trial](#three-window-trial) |
+| Check chooser failure, cancellation, replay recovery or accessible bounds | [Offline picker trial](#offline-picker-trial) |
+| Check Debian's installed portal UI | [Installed KDE chooser](#installed-kde-chooser) |
+
+The headless check prints its test log directory. The GTK runners below
+retain private input hashes and saved stdout/stderr. Read `RESULT`
+in saved stdout. Inspect stderr on failure. After
+exporting required evidence, remove only the directories from your runs.
+Never run saved inner scripts or use a live display.
+
+`dev/desktop.py` starts the built inspector twice on virtual KWin. Its
+`RESULT` records RSS, startup through focus, idle CPU ticks
+and teardown. Startup through focus excludes paint and keyboard interaction.
+
+### Private desktop prerequisites
+
+Use Debian 13 with unprivileged namespaces, bubblewrap, dbus-run-session,
+virtual KWin Wayland, python3-dbus, python3-gi and gir1.2-gtk-4.0. Use the
+built inspector, named `komori`. For picker trials, add `at-spi2-core`.
 
 ### Sessions
 
@@ -364,9 +387,10 @@ position all return.
 
 ### Three-window trial
 
-Run `python3 -B dev/windows.py /absolute/path/to/komori` with the same
-private display prerequisites and `strace`. Start with a blank inspector.
-Press Ctrl+N twice. Ctrl+W should close window 3, then 2, then 1.
+Run `python3 -B dev/windows.py /absolute/path/to/komori` with the
+[private desktop prerequisites](#private-desktop-prerequisites) and `strace`.
+The trial starts with a blank inspector and sends Ctrl+N twice, then
+Ctrl+W three times to close windows 3, 2 and 1.
 The trial checks each key against the active window, the surviving
 windows' identities, and the order of Wayland surface creation and
 destruction. Each closed window must lose every command even if GTK still
@@ -376,189 +400,57 @@ Run `python3 -B dev/test_windows.py` to check the observer without a display.
 
 ### Offline picker trial
 
-From the repository root set `binary` to the absolute path of the installed
-Komori inspector. Use the [private desktop prerequisites](../dev/browser/README.md)
-plus `at-spi2-core`. WebKit and its type libraries are unnecessary. The trial
-requires bubblewrap, private namespaces, KWin Wayland, dbus-run-session,
-python3-dbus and python3-gi. Use only this outer runner. Never run a saved
-session script directly or on a live display.
+From the repository root, set `binary` to the absolute path of the built
+`komori` inspector. Use the [private desktop prerequisites](#private-desktop-prerequisites).
+The outer runner creates the private display, bus and namespaces.
+Install strace 6.13 for compact, guide, sessions, address, recording,
+folder, `--cancel-read` and KDE chooser cases.
+Use the GNOME desktop settings schemas for the compact and popup cases.
+
+Run the default case with the scripted portal and an empty inspector.
+It checks two-file selection, verification, refused replies, a stale reply
+after cancellation and reload after restoring the HTML.
 
 ```sh
 python3 -B dev/picker.py "$binary"
-python3 -B dev/picker.py "$binary" --empty-cancel
-python3 -B dev/picker.py "$binary" --pair
-python3 -B dev/picker.py "$binary" --no-portal
-python3 -B dev/picker.py "$binary" --lost-portal
-python3 -B dev/picker.py "$binary" --pending-quit
-python3 -B dev/picker.py "$binary" --pending-close
-python3 -B dev/picker.py "$binary" --pending-interrupt
-python3 -B dev/picker.py "$binary" --pending-f12
-python3 -B dev/picker.py "$binary" --restart-quit
-python3 -B dev/picker.py "$binary" --restart-close
-python3 -B dev/picker.py "$binary" --restart-interrupt
-python3 -B dev/picker.py "$binary" --keyboard
-python3 -B dev/picker.py "$binary" --keyboard-2x
-python3 -B dev/picker.py "$binary" --keyboard --cpu-load
-python3 -B dev/picker.py "$binary" --keyboard-2x --cpu-load
 ```
 
-The first two runs launch without paths. Each uses real GTK actions with
-a test-only file chooser portal on a private bus. The portal returns an
-empty URI list on cancellation in the first run and no fields in the second.
-Require both. Check missing and replaced identity, rejected multi-file and
-nonlocal answers, a late HTML reply after cancellation, changed and restored
-HTML on reload, and quit while choosing. Require the correct portal Close on
-cancel and quit. The pair and portal failure runs start with both paths, then check initial
-inspection, an absent portal and loss of the portal name while choosing.
+Use one mode per run. Append each flag in a row in a separate invocation
+when reviewing that behavior.
 
-The four pending cases return the manifest and hold the HTML choice.
-Send the GTK Quit action, close the focused window through KWin, send
-SIGINT or press F12. Require one Close for that HTML request before
-the client leaves the bus. Check both inputs stay unopened and the process
-exits normally within five seconds with no surviving children. These cases
-cover a pending chooser. They do not exercise a blocked filesystem read.
+| Mode | What to check |
+|---|---|
+| `--empty-cancel` | Cancel with omitted response fields. The default case returns an empty URI list. Keep both controls. |
+| `--pair` | Read an initial pair. |
+| `--no-portal`, `--lost-portal` | Check **File chooser unavailable** with an absent portal or loss during selection. |
+| `--pending-quit`, `--pending-close`, `--pending-interrupt`, `--pending-f12` | Hold the HTML reply. Require one matching portal Close, neither input opened, owner exit within five seconds and no children. |
+| `--restart-quit`, `--restart-close`, `--restart-interrupt` | Restart on the same private home and bus. Require empty history and disabled Reload. The retired HTML reply keeps the new chooser pending. |
+| `--keyboard`, `--keyboard-2x` | Repeat the picker sequence with Wayland input at 1× and 2×. Add `--cpu-load` to either run for contended cancellation. |
+| `--address`, `--address-2x` | Check paste, checksum refusal, pin replacement, Escape and retry. Require zero traced IP socket or connect calls. |
+| `--compact` | Check focus and refusal bounds on a 480-pixel output with doubled text and reduced motion. |
+| `--sessions`, `--guide`, `--guide-toggle`, `--guide-details`, `--guide-shortcut`, `--guide-report` | Check popup ownership and keyboard focus. Verify restoration to address or details, plus the guide's report focus action. |
+| `--recording-folder`, `--recording-folder-2x`, `--recording-folder-no-portal`, `--recording-folder-held` | Check cancellation, portal loss and late replies. Folder changes clear the pin and history. No recording access before Resolve or fallback to the old folder. Pending reads block folder changes. |
+| `--recording`, `--recording-2x` | Pin, miss, Refresh to a different event with identical HTML, then refuse and repair the artifact. Check event and artifact comparisons, required-domain refusal and zero artifact opens on pin miss. |
+| `--recording-cancel`, `--recording-close-event`, `--recording-close-html` | Delay a read four seconds. Check cancellation drains before retry. Close cases require an interrupted read, exit and no children. |
+| `--recording-timeout` | Delay the first artifact read seven seconds. Resolve stays disabled past the five-second deadline. Require read return and close before timeout, then successful retry with EOF and close. |
+| `--cancel-read` | Delay the first manifest read three seconds. Check cancelling state, disabled Open and Reload, discarded identity, then successful reload of changed signed input. |
 
-The three restart cases first verify a signed pair. Stop the inspector
-while the next HTML request waits. After the process exits, start a new
-inspector with the same home, compositor, bus and scripted portal.
-Require an empty history and disabled Reload. Start a different signed
-pair, then send the first pair's HTML reply to the new client on the
-retired request path. The chooser must stay pending with no file opens.
-Only the current reply should open the second pair and show its identity.
+The runner prints `PASS` and the case after checking its output and
+teardown. Read `RESULT` for shutdown status and `BOUNDS` for sampled
+accessible geometry. GTK reported wrong character positions after middle dots.
+The checker tests character layout for ASCII and checks text and label
+bounds for other labels. Review paint, contrast and scroll clipping
+separately. Inotify detects opens of copied fixtures and cannot identify
+the reader. Traced read delays model pending work and can delay process exit.
+They cannot measure normal exit latency or shutdown during a kernel stall.
 
-With strace 6.13 on PATH, run the isolated address trials.
-
-```sh
-python3 -B dev/picker.py "$binary" --address
-python3 -B dev/picker.py "$binary" --address-2x
-```
-
-Each trial types a fixture address, copies and pastes it inside the private
-session, then replaces it with an event pin. Check requested fields, focus,
-control bounds, checksum refusal, Escape and retry. Open a local build, then
-replace it with the pin. Check both chooser prompts clear the entry. Close
-the window with the pin active. Require disabled Reload and no IPv4 or IPv6
-socket or connect calls in the inspector trace.
-
-Run `python3 -B dev/picker.py "$binary" --compact` with the GNOME desktop
-settings schemas installed. The private session uses a 480-pixel output,
-doubled text and reduced motion. Resolve a signed recording and Tab to
-details. Press Ctrl+L and replace the address with invalid input. Check the
-client fits the output, focused controls are visible and the new refusal
-and recovery text appear inside the report. This checks accessible bounds.
-Inspect the painted focus indicator separately.
-
-Repeat with a popup option in place of `--compact`. Each trial checks
-the popup parent, keyboard delivery, focus and unchanged selected event.
-
-| Option | Expected result |
-| --- | --- |
-| `--sessions` | Ctrl+Shift+S focuses **New window**. Tab reaches **Show Komori #1**, **Close Komori #1** and **Session bar**. Escape restores the address. The report keeps its size. |
-| `--guide` | F6 opens the guide. Tab and Shift+Tab move between buttons. Escape returns to the address. |
-| `--guide-toggle` | A second F6 closes the guide and restores address focus. |
-| `--guide-details` | Escape returns to the recording details button. |
-| `--guide-shortcut` | Ctrl+L from the guide over recording details selects the address. |
-| `--guide-report` | Space on **Focus report** moves focus into the report. |
-
-Run the folder chooser trials from a plain launch.
-
-```sh
-python3 -B dev/picker.py "$binary" --recording-folder
-python3 -B dev/picker.py "$binary" --recording-folder-2x
-python3 -B dev/picker.py "$binary" --recording-folder-no-portal
-python3 -B dev/picker.py "$binary" --recording-folder-held
-```
-
-The scripted portal returns two folders with different signed events and
-identical HTML. Check the pin, report and focus through cancellation, invalid
-replies and portal loss. A late reply must leave the next chooser pending.
-Changing folders must clear the pin and history. The inspector trace must
-show no recording access before Resolve and no fallback to the old folder.
-Check that a missing portal leaves the address editable and that a held
-read blocks folder selection until cancellation finishes.
-
-Run `python3 -B dev/picker.py "$binary" --recording` and repeat with
-`--recording-2x`. Check Resolve before and after pasting, select the signed
-event, pin it, remove it and retry. Refresh should select the other event
-with the same HTML hash and a different optional request. The trial uses Tab
-and Space to expand and collapse details, checks focus and report bounds,
-and retries with details collapsed. File watches
-require no recording files to open on paste and no artifact to open on a
-pin miss. They cannot identify the reader. Damage the HTML, Pin, restore
-and retry. Repeat the damage and repair on the same pin. F5 checks the
-original address again. Each repair must restore the same event and hash.
-Check the collapsed stage and last checked artifact on a named miss and an
-invalid selected manifest. A verified artifact with unavailable required
-domains must show the declaration change and refuse launch. Restore the
-eligible event and resolve again. Replace the address with invalid text, then
-an exact pointer, and check that the prior pin and comparison disappear.
-
-For pending recording reads run the same command with each of
-`--recording-cancel`, `--recording-close-event` and `--recording-close-html`.
-These cases trace one file instead of sockets. They delay the first read
-for four seconds. Check the worker belongs to the inspector. Escape must
-clear the old address. Entering another pin must keep Resolve disabled
-until the cancelled read finishes. Verify the new event on retry. For each
-Close case, require an interrupted read, successful exit and no children.
-Trace delays model pending work. They cannot measure normal exit latency.
-
-Run `python3 -B dev/picker.py "$binary" --recording-timeout` to delay the
-first real artifact read by seven seconds. Require Resolve to stay disabled
-past the five-second deadline while the read is pending. The trace must put
-the worker's read return and close before the observed timeout refusal.
-Resolve the same address again without editing the recording. Require
-a full artifact read, EOF and close before successful verification. The
-trial checks keyboard input, collapsed and expanded reports, and clean exit.
-
-For delayed file reads, run `python3 -B dev/picker.py "$binary" --cancel-read`.
-The scripted portal returns both paths. The tracer delays the worker
-at entry to the first manifest read for three seconds. Require the GTK
-Cancel action, the cancelling label and disabled Open and Reload actions
-within that interval. Both files must still reach EOF and close. Check
-that the inspector reports cancellation without an identity, then reload
-a different signed manifest at the same path and verify its identity.
-This models a slow worker. It leaves shutdown during a kernel stall open.
-Use the delay for cancellation checks only. A tracer can hold a process
-after it requests exit.
-
-Each run prints a private evidence directory with input hashes, stdout
-and stderr. KWin checks focus and owner. AT-SPI exposes reported text.
-At every recorded state, compare the decision history with the six most
-recent scripted decisions, newest first. Require exact local inspection
-titles and exact recording actions, outcomes and event comparisons.
-A late reply must leave the list unchanged. Restart must clear it.
-This checks accessible text at each sample, not intervening frames.
-For each settled build or refusal, `BOUNDS` records the current status,
-policy, identity or reason, and any declarations before the history section.
-Require nonoverlapping label rectangles inside the report viewport and
-the 760×640 logical window.
-For ASCII labels, check both ends of each line and the start of each
-field value. Samples must fit the label in reading order without overlap.
-Each new line must start below the previous line's end.
-For other labels, check exact text and label
-bounds only. GTK reported wrong character positions after middle dots.
-These checks cannot establish paint, contrast or visibility through a scroll clip.
-
-Inotify watches private copies. The keyboard runs repeat the full picker
-sequence at 1× and 2× on virtual KWin. Only the isolated observer receives
-KWin's emulated input interface. Check the inspector's Wayland trace for
-Ctrl+O, Ctrl+R, Escape and Ctrl+Q, logical geometry, scaled buffers and
-presentation feedback. This excludes physical hardware, pixel readability,
-the installed portal UI, subscription memory reclamation and document execution.
-Keep the separate desktop shutdown trials.
-
-`--cpu-load` pins the observer and inspector to one allowed CPU. While the
-second chooser waits for HTML, a worker competes on that CPU for at most
-15 seconds. Require at least 10 ms of worker CPU time in each interval
-from readiness through the held request and from Escape injection through
-the accessibility check for "Open cancelled". The observer reaps the worker
-before sending the stale reply. A sleeping worker must fail.
-
-`LOAD` reports the CPU number and first interval's worker time in ns.
-`CANCEL` reports elapsed ns from Escape injection to observing the matching
-portal Close, then the second interval's worker time in ns. The latter
-includes polling the GTK labels. Neither interval measures physical input
-or time to paint.
+On `--cpu-load`, a worker competes with the inspector and observer on one
+CPU. The checker requires at least 10 ms of worker CPU time while the
+chooser waits for HTML and again during cancellation. A sleeping worker
+must fail. `LOAD` gives the CPU and first interval's worker time in ns.
+`CANCEL` gives elapsed ns from Escape injection to portal Close and the
+second interval's worker time in ns. The second CPU sample includes label
+polling. Neither interval measures physical input or time to paint.
 
 ### Installed KDE chooser
 
