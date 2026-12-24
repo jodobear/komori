@@ -1,12 +1,35 @@
 name: Grant controls and hosted E5 evidence
 on:
   workflow_call:
+    inputs:
+      guidance:
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
   KOMORI_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
+  guidance:
+    name: Guidance
+    if: github.event_name == 'pull_request' && inputs.guidance
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check guidance with the base revision
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git checkout --detach "$BEFORE"
+          dev/passed-pr guidance
+
   checker-controls-only:
+    if: github.event_name != 'pull_request' || !inputs.guidance
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -14,13 +37,17 @@ jobs:
           ref: ${{ env.KOMORI_REVISION }}
           persist-credentials: false
       - name: Check when CI may reuse a PR result
-        run: python3 -B dev/test-passed-pr.py
+        run: |
+          python3 -IB dev/shared/pin.py
+          python3 -B dev/test-passed-pr.py
+          python3 -OB dev/test-passed-pr.py
       - name: CI gate, synthetic grant and headless controls
         run: |
           python3 -B dev/ci --controls
           dev/ci --check-source "$KOMORI_REVISION"
 
   hosted-slice:
+    if: github.event_name != 'pull_request' || !inputs.guidance
     runs-on: ubuntu-latest
     env:
       PYTHONDONTWRITEBYTECODE: 1
@@ -62,6 +89,7 @@ jobs:
 
   # Dependencies build once. Each mutation still compiles its own Komori.
   mutations:
+    if: github.event_name != 'pull_request' || !inputs.guidance
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -92,6 +120,7 @@ jobs:
           dev/ci --check-source "$KOMORI_REVISION"
 
   offline-inspector:
+    if: github.event_name != 'pull_request' || !inputs.guidance
     runs-on: ubuntu-24.04
     env:
       CARGO_BUILD_JOBS: 4
