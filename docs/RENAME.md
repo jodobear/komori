@@ -1,21 +1,10 @@
-# Rename plan
+# Rename history
 
-Koodu became Komori, the Linux runtime. The planned Rust SDK and offline
-CLI changed from nappr to Kakko.
+Koodu became Komori. The planned Rust SDK and offline CLI changed from
+nappr to Kakko.
 [PR #63](https://github.com/jodobear/koodu/pull/63) renamed them in prose.
-The packages, inspector command and repository now use `komori`.
-
-## Status
-
-| Step | State |
-|---|---|
-| 1. Packages and binary | Implemented |
-| 2. Desktop identity | Implemented |
-| 3. Build and environment variables | Implemented |
-| 4. Scripts and temporary paths | Implemented |
-| 5. GitHub repository | Renamed to `jodobear/komori` |
-| 6. Kakko split | Deferred until a consumer needs it |
-| 7. Publication | Disabled |
+The package, inspector command, desktop identity, build variables,
+scripts and repository now use the Komori name. The Kakko split is deferred. Publication remains disabled.
 
 ## Migration
 

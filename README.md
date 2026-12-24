@@ -1,42 +1,29 @@
 # Komori
 
-Komori is a native runtime for signed web napplets on Linux. It is built on
-[Kakko](docs/PRODUCT.md#product-direction), our planned Rust toolkit for napplet hosts.
+Komori is a Linux napplet runtime under development. Its desktop app
+currently inspects signed builds and local recordings without executing HTML.
+The [isolated WebKitGTK lab](dev/browser/README.md#integrated-author-window)
+previews prepared builds. See [verification results](docs/VERIFICATION.md)
+and [containment gaps](docs/CONTAINMENT.md) for the limits of those trials.
 
-| Part | What it is | Runs napplets |
-|---|---|---|
-| Kakko SDK | Rust library that verifies builds and owns grants, sessions, expiry and cleanup rules | No |
-| `kakko` CLI | Inspects and validates builds offline | No |
-| Komori | The app. Adds a browser engine, containment and trusted approval UI to Kakko | Yes |
+[Kakko](docs/PRODUCT.md#product-direction), the planned Rust toolkit for
+napplet hosts, has no separate release. Komori currently owns build
+verification and session policy. Use the [napplet CLI](https://github.com/napplet/web)
+to write and publish napplets.
 
-To write and publish napplets, use the [napplet CLI](https://github.com/napplet/web).
-Kakko is the Rust counterpart of the [Kehto](https://github.com/kehto/web) runtime toolkit.
+## Quick start
 
-There is no separate `kakko` release yet. See the [rename plan](docs/RENAME.md).
+Run `komori` to [inspect a local recording](desktop/README.md#debug-a-recording-in-gtk).
+Paste a bare `naddr` or `nevent`, choose **Recording…** (Ctrl+Shift+O),
+select the folder, then press Ctrl+Enter. Escape dismisses open panels before it can clear
+the address. For offline CLI use, see [recording replay](desktop/README.md#replay-an-address)
+and [address decoding](desktop/README.md#inspect-an-address-offline).
 
-Run `komori` and paste a bare `naddr` or `nevent` in the address field.
-Choose **Recording…** (Ctrl+Shift+O), select a local recording folder,
-then press Ctrl+Enter to resolve the address. Ctrl+L selects the address
-for replacement. Escape clears it when the chooser is closed.
-You can also start with `komori --recording DIRECTORY`.
-Use `komori --inspect-address ADDRESS` without a display.
-The report shows the requested identity and relay hint count. It contacts
-no relays. A decoded address leaves the publisher and build unverified.
-
-With a [local recording](desktop/README.md#replay-an-address), run
-`komori --replay ADDRESS DIRECTORY`. It selects a signed event, prints an
-exact pin and checks the bytes named by the signed hash. A replay cannot
-tell you whether a newer version exists elsewhere.
-
-To check a local build in the [GTK4 and Relm4 inspector](desktop/), choose **Open**, then the signed JSON manifest and its HTML file. The inspector checks the signature and exact bytes, shows identity and domain requirements, and supports reload. Cancelling file selection clears the old result. If another window already shows the same signed event, a separate prompt lets you show that window, keep another copy or cancel. Cancelling this prompt restores your previous inspection.
-
-With no desktop portal, run `komori MANIFEST HTML`. Use `komori --inspect MANIFEST HTML` without a display. Neither mode runs the HTML or grants permissions.
-
-**The inspector cannot execute napplets.** The [isolated author window](dev/browser/README.md#integrated-author-window) previews one prepared build from a signed recording. It checks the pinned event, publisher and exact HTML again before each launch. A different event with identical HTML still needs its own prepared build. After [renderer loss or a deadline](dev/browser/README.md#retry-an-interrupted-workspace-preview), the window shows the reason and lets the author retry the pin.
-
-The parser trial connects the verified build to Rust sessions. It observes the module reading the empty namespace before DOMContentLoaded. [C8](docs/CONTAINMENT.md#c8-decision) delays that read until after load.
-
-The [isolated WebKitGTK lab](dev/browser/README.md#guarded-fixtures) pairs Kehto preparation with native observation. Guards refused five named child cases. Each unlocked control produced an extra window. [Coverage and cleanup gaps](docs/CONTAINMENT.md) still block arbitrary builds. [Applecider SDK tests](docs/VERIFICATION.md) use a separate loopback network. No web domain is available.
+Run `komori` and choose **Open**, then the signed JSON manifest and its HTML
+file. Cancelling either file choice clears the old inspection. Cancelling
+the duplicate-event prompt restores it. See [local build inspection](desktop/README.md#inspect-a-local-build)
+for reload and chooser behavior. Without a portal, run `komori MANIFEST HTML`.
+Without a display, use `komori --inspect MANIFEST HTML`.
 
 ## Start here
 

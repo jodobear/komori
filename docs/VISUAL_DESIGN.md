@@ -5,6 +5,7 @@ Open [the study](design-study.html) locally in a browser. Three drawings
 represent separate napplet windows. Orbit shows a feed, Atlas maps
 relays and Wave plays a track. All data, requests and playback are simulated.
 No network, persistence or desktop changes.
+See the [design principles](DESIGN.md) for which controls exist in the inspector.
 
 **Try the panel first.** Switch Floating to Static, then Collapse. Hover or
 click the handle, or press F6 inside the study. The panel opens over the tiles.

@@ -16,13 +16,19 @@ python3 -B dev/browser/trial.py all
 python3 -B dev/browser/trial.py valid --disable-observer
 ```
 
-Add `--replay` to any enabled case or group to rebuild and check each receipt
-immediately. Separate selections cover 13 original, 22 containment, 22 binding
-and fifteen [author trials](#offline-author-trial). A skipped group leaves that evidence open.
+Add `--replay` to a fresh case or group to check each receipt immediately
+after launch. See the [runner selections](trial.py#L711) for group names
+and [binding case lists](binding.py#L81) for the author and workspace
+members. Run each relevant group separately.
 
-The last command must fail with `first script or execution witness missing or unexpected`.
-A setup error gives no credit. Substitute any case below for `all`.
-Replay saved records with `python3 -B dev/browser/trial.py ports --verify DIRECTORY` using the original directory and case. The port trial challenges fourteen altered observations. Keep printed directories private. Each preserves arguments, hashes, start time,
+The disabled-observer control above must fail with
+`first script or execution witness missing or unexpected`.
+A setup error gives no credit. To check existing records, run
+`python3 -B dev/browser/trial.py ports --verify DIRECTORY` with the
+original individual case, directory and case-specific options.
+Use `--replay` and `--verify` separately. Both require observers.
+The port trial challenges fourteen altered observations. Keep printed
+directories private. Each preserves arguments, hashes, start time,
 raw observations, logs and wrapper status on completion. Never launch inner
 scripts separately. Missing isolation or missing evidence blocks the trial.
 
@@ -302,8 +308,8 @@ root with the fixture verifier built and `KEHTO_WEB` set, run
 python3 -B dev/browser/trial.py workspace --replay
 ```
 
-The group runs seven independent sessions. Select any case in place of
-`workspace` to replay it alone. The supervisor sends Ctrl+Q immediately
+The [workspace selection](binding.py#L81) runs independent sessions.
+Use an individual case name in place of `workspace` to replay it alone. The supervisor sends Ctrl+Q immediately
 in `author-idle`, after Ctrl+O in `author-inspect` and after Ctrl+O and
 Ctrl+Enter in `author-first`. The first two must exit without navigation
 or a pending request. The third must bind the unchanged pair once and
@@ -378,8 +384,9 @@ installed inspector still runs no HTML.
 
 ### Review a host test request
 
-Run each case separately with the [lab prerequisites](#isolated-webkit-trial)
-and the AT-SPI registry from the [desktop test setup](../../desktop/README.md).
+Run each case separately with the [Relm4 demo prerequisites](#isolated-relm4-demo)
+and the [guarded fixture setup](#guarded-fixtures) for pinned Kehto and Node.
+Use the AT-SPI registry from the [offline picker trial](../../desktop/README.md#offline-picker-trial).
 
 ```sh
 python3 -B dev/browser/trial.py author-request-red --replay

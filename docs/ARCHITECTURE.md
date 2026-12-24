@@ -1,5 +1,10 @@
 # Runtime boundaries
 
+The installed [inspector](../desktop/) verifies signed local inputs and
+binds no browser document. The [lab adapter](../dev/browser/README.md)
+exercises prepared builds in isolation. This page defines the boundaries
+required for the runtime.
+
 ## 5. Security model
 
 Treat the artifact, its author, every relay, incoming messages and all rendered
@@ -30,7 +35,7 @@ tests. Scripted frame limits do not bound browser memory.
 
 ## 7. Runtime architecture
 
-| Owner | Responsibility |
+| Planned owner | Responsibility |
 |---|---|
 | Rust core | Verified build selection, policy, grants, lifecycle, timers, scoped work and terminal outcomes. Runs without GTK or a display |
 | Trusted execution adapter | Create isolated document, bind browser source and port to an opaque endpoint, validate envelopes, report replacement or failure, destroy resources |
@@ -51,9 +56,8 @@ projection. Native approval prompts travel separately from napplet messages.
 
 ### Kakko and the runtime
 
-The Kakko SDK holds the Rust core from the table above. The `kakko` CLI and
-Komori call it. The trusted execution adapter and native client belong to
-Komori.
+The planned Kakko SDK would hold the Rust core. Komori, the `kakko` CLI
+and other hosts would call it. Komori owns its execution adapter and native UI.
 
 ```text
 Kakko SDK        rules, no engine, no UI
@@ -67,9 +71,9 @@ belongs to Komori. A rule about bytes, identity or grant state
 belongs to the SDK. A developer workflow that needs no engine belongs to the
 CLI.
 
-Today the core lives in the `komori` crate, and `komori --inspect` hosts the
-first CLI workflow. Both move to Kakko when it splits out. Komori's command
-line then keeps only runtime options.
+Today the core lives in the `komori` crate. `komori --inspect` is the first
+CLI workflow. Moving either to Kakko requires a consumer and a migration
+that covers existing callers.
 
 ### Growing the Kakko SDK
 

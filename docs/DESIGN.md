@@ -8,6 +8,12 @@ This is the product direction. See the [current scope](../README.md) for what
 runs today. The [Aurora Black study](VISUAL_DESIGN.md) illustrates these
 principles. Its measurements, sample widgets and shortcuts are examples.
 
+The inspector has a session list and Static, Floating and Collapsed bar
+modes. See [desktop controls](../desktop/README.md#compare-inspections-in-separate-windows).
+Automatic tiling, workspaces and napplet permissions remain design goals.
+This mapping comes from source. See [verification](VERIFICATION.md) for
+observed behavior.
+
 ## Give space to the work
 
 - **Tile on open.** The first window fills the workspace. The second opens

@@ -58,7 +58,8 @@ Launching `komori` again starts a separate process.
 
 Run `komori` and paste an address into the focused entry. Each edit
 replaces the report. Ctrl+L selects the address for replacement. Escape
-or **Clear address** clears it. Invalid input clears the requested identity
+dismisses an open panel first. With panels and choosers closed, Escape or
+**Clear address** clears the entry. Invalid input clears the requested identity
 and shows the reason.
 Resolve needs a valid address and a local recording. Choose **Recording…**
 (Ctrl+Shift+O) to select the folder without leaving the window.
@@ -194,7 +195,9 @@ The artifact is a regular file in the recording root. Its name is exactly
 the signed lowercase SHA-256, without an extension. The reader checks
 the 4 MiB limit, length, encoding and hash. It refuses links and devices.
 Use a stable local directory on Linux with `/proc` mounted. The reader
-checks a five-second deadline between operations. A blocking filesystem
+starts a five-second deadline when it fetches the selected artifact.
+Directory enumeration and manifest selection happen before that deadline.
+The reader checks the deadline between operations. A blocking filesystem
 call can return later. No HTTP requests, relay connections or launches
 occur. Exit 0 means verified, 1 means refused or missing, and 2 means
 incorrect usage.
