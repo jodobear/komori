@@ -3,6 +3,7 @@ name = "komori-desktop"
 edition = "2024"
 rust-version = "1.100.1"
 version = "0.1.0"
+license = "MIT"
 publish = false
 
 [dependencies]
